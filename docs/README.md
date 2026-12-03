@@ -11,5 +11,7 @@
 
 - Figma (дизайн): https://www.figma.com/design/r54xR3rQYtzAA3YfbcEfs6/Promocode-Checker?node-id=12-8
 - [ARD](ARD.md) — анализ и требования
+- [ROADMAP](ROADMAP.md) — поэтапный план реализации и декомпозиция задач
+- [backend/ARCHITECTURE.md](backend/ARCHITECTURE.md) — верхнеуровневая архитектура бэкенда и фермы проверок
 - [DESIGN_SPEC](DESIGN_SPEC.md) — спецификация дизайна
 - [research/](research/) — исследования
