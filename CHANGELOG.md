@@ -6,6 +6,7 @@
 ## [Unreleased]
 
 ### Added
+- `BR-782`: миграции PostgreSQL для каталога, присланных кодов, отзывов и результатов проверок.
 - `BR-781`: верхнеуровневая архитектура бэкенда и фермы проверок (`Core Service` + `Checker Farm Control Plane` + `gRPC` Runner Nodes) в `docs/backend/ARCHITECTURE.md`.
 - `BR-781`: подробный план реализации проекта по фазам в `docs/ROADMAP.md`.
 - `BR-781`: добавлен `CHANGELOG.md` и правило его обязательного обновления в `AGENTS.md`.
