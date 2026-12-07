@@ -6,6 +6,7 @@
 ## [Unreleased]
 
 ### Added
+- `BR-809`: Go API с проверками `/health` и `/ready`, локальный запуск с PostgreSQL через Docker Compose и CI для бэкенда.
 - `BR-781`: верхнеуровневая архитектура бэкенда и фермы проверок (`Core Service` + `Checker Farm Control Plane` + `gRPC` Runner Nodes) в `docs/backend/ARCHITECTURE.md`.
 - `BR-781`: подробный план реализации проекта по фазам в `docs/ROADMAP.md`.
 - `BR-781`: добавлен `CHANGELOG.md` и правило его обязательного обновления в `AGENTS.md`.
