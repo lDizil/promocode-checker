@@ -11,9 +11,11 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/lDizil/promocode-checker/backend/internal/catalog"
 	"github.com/lDizil/promocode-checker/backend/internal/config"
 	"github.com/lDizil/promocode-checker/backend/internal/database"
 	"github.com/lDizil/promocode-checker/backend/internal/httpapi"
+	"github.com/lDizil/promocode-checker/backend/internal/storage/postgres"
 )
 
 func main() {
@@ -33,6 +35,11 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		return err
 	}
 
+	writeToken := os.Getenv("PROMOCODE_CATALOG_WRITE_TOKEN")
+	if writeToken != "" && len(writeToken) < 32 {
+		return errors.New("PROMOCODE_CATALOG_WRITE_TOKEN must be at least 32 bytes")
+	}
+
 	startup, cancel := context.WithTimeout(ctx, cfg.Database.StartupTimeout)
 	pool, err := database.OpenPool(startup, cfg.Database.URL, cfg.Database.MaxConns)
 	cancel()
@@ -41,9 +48,19 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	}
 	defer pool.Close()
 
+	store := postgres.NewCatalog(pool)
+	service := catalog.New(store)
+	editor := catalog.NewEditor(store)
+	handler, err := httpapi.New(service, editor, writeToken, func(ctx context.Context) error {
+		return database.Ready(ctx, pool)
+	}, logger)
+	if err != nil {
+		return err
+	}
+
 	server := &http.Server{
 		Addr:              cfg.HTTP.Addr,
-		Handler:           httpapi.New(pool.Ping, logger),
+		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      15 * time.Second,

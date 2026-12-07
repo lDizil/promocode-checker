@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -27,6 +28,12 @@ type Database struct {
 	URL            string
 	MaxConns       int32
 	StartupTimeout time.Duration
+}
+
+type Migrator struct {
+	DatabaseURL   string
+	MigrationsDir string
+	Timeout       time.Duration
 }
 
 func LoadCoreService() (CoreService, error) {
@@ -72,6 +79,36 @@ func LoadCoreService() (CoreService, error) {
 			MaxConns:       int32(maxConns),
 			StartupTimeout: startup,
 		},
+	}, nil
+}
+
+func LoadMigrator() (Migrator, error) {
+	env, err := read()
+	if err != nil {
+		return Migrator{}, err
+	}
+
+	timeout, err := duration(env, "migration_timeout", "PROMOCODE_MIGRATION_TIMEOUT")
+	if err != nil {
+		return Migrator{}, err
+	}
+
+	dir := strings.TrimSpace(env.GetString("migrations_dir"))
+	if dir == "" {
+		return Migrator{}, fmt.Errorf("migrations_dir must not be empty")
+	}
+	if !filepath.IsAbs(dir) {
+		dir = filepath.Join(filepath.Dir(env.ConfigFileUsed()), dir)
+	}
+	url, err := databaseURL()
+	if err != nil {
+		return Migrator{}, err
+	}
+
+	return Migrator{
+		DatabaseURL:   url,
+		MigrationsDir: dir,
+		Timeout:       timeout,
 	}, nil
 }
 

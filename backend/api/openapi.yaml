@@ -1,0 +1,372 @@
+openapi: 3.0.3
+info:
+  title: Promocode Checker Catalog
+  version: 1.0.0
+paths:
+  /api/v1/merchants:
+    get:
+      operationId: listMerchants
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200':
+          description: Страница магазинов
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MerchantPage'
+        '400':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/merchants/{id}:
+    get:
+      operationId: getMerchant
+      parameters:
+        - $ref: '#/components/parameters/ID'
+      responses:
+        '200':
+          description: Магазин
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Merchant'
+        '400':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/Error'
+    patch:
+      operationId: updateMerchant
+      security:
+        - AdminBearer: []
+      parameters:
+        - $ref: '#/components/parameters/ID'
+      description: Размер JSON-тела не более 64 КиБ.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MerchantPatch'
+      responses:
+        '204':
+          description: Магазин обновлён.
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/Error'
+    delete:
+      operationId: hideMerchant
+      security:
+        - AdminBearer: []
+      parameters:
+        - $ref: '#/components/parameters/ID'
+      responses:
+        '204':
+          description: Магазин скрыт из каталога.
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/promocodes:
+    get:
+      operationId: listPromoCodes
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+        - name: merchant_id
+          in: query
+          description: UUID магазина.
+          schema:
+            type: string
+        - name: category
+          in: query
+          schema:
+            type: string
+        - name: search
+          in: query
+          description: Поиск по коду или названию магазина.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Страница промокодов
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PromoCodePage'
+        '400':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/promocodes/{id}:
+    get:
+      operationId: getPromoCode
+      parameters:
+        - $ref: '#/components/parameters/ID'
+      responses:
+        '200':
+          description: Промокод
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PromoCode'
+        '400':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/Error'
+    patch:
+      operationId: updatePromoCode
+      security:
+        - AdminBearer: []
+      parameters:
+        - $ref: '#/components/parameters/ID'
+      description: Размер JSON-тела не более 64 КиБ.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PromoCodePatch'
+      responses:
+        '204':
+          description: Промокод обновлён.
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/Error'
+    delete:
+      operationId: hidePromoCode
+      security:
+        - AdminBearer: []
+      parameters:
+        - $ref: '#/components/parameters/ID'
+      responses:
+        '204':
+          description: Промокод скрыт из каталога.
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/Error'
+components:
+  securitySchemes:
+    AdminBearer:
+      type: http
+      scheme: bearer
+  parameters:
+    ID:
+      name: id
+      in: path
+      required: true
+      description: UUID ресурса.
+      schema:
+        type: string
+    Limit:
+      name: limit
+      in: query
+      description: Размер страницы, от 1 до 100. По умолчанию 20.
+      schema:
+        type: integer
+    Offset:
+      name: offset
+      in: query
+      description: Смещение, от 0 до 10000. По умолчанию 0.
+      schema:
+        type: integer
+  responses:
+    Error:
+      description: Запрос не удалось обработать.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: Токен администратора отсутствует или недействителен.
+      headers:
+        WWW-Authenticate:
+          required: true
+          schema:
+            type: string
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string }
+    Merchant:
+      type: object
+      required: [id, name, site_url]
+      properties:
+        id: { type: string, description: UUID }
+        name: { type: string }
+        site_url: { type: string }
+        description: { type: string }
+    MerchantPatch:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        name: { type: string }
+        site_url: { type: string }
+        description:
+          type: string
+          nullable: true
+          description: Укажите null, чтобы очистить описание.
+    MerchantPage:
+      type: object
+      required: [items, limit, offset, has_more]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Merchant'
+        limit: { type: integer }
+        offset: { type: integer }
+        has_more: { type: boolean }
+    PromoCode:
+      type: object
+      required: [id, merchant_id, code, category, benefit, conditions, apply_url]
+      properties:
+        id: { type: string, description: UUID }
+        merchant_id: { type: string, description: UUID }
+        code: { type: string }
+        category: { type: string }
+        benefit:
+          $ref: '#/components/schemas/Benefit'
+        conditions:
+          $ref: '#/components/schemas/Conditions'
+        valid_from:
+          type: string
+          format: date-time
+          x-ogen-time-format: '2006-01-02T15:04:05.999999999Z07:00'
+        valid_until:
+          type: string
+          format: date-time
+          x-ogen-time-format: '2006-01-02T15:04:05.999999999Z07:00'
+        apply_url: { type: string }
+        source_url: { type: string }
+        latest_check:
+          $ref: '#/components/schemas/LatestCheck'
+    PromoCodePatch:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        benefit:
+          description: Полная замена выгоды.
+          allOf:
+            - $ref: '#/components/schemas/Benefit'
+        conditions:
+          description: Полная замена условий.
+          allOf:
+            - $ref: '#/components/schemas/Conditions'
+        valid_from:
+          type: string
+          format: date-time
+          nullable: true
+          description: Укажите null, чтобы убрать дату начала.
+          x-ogen-time-format: '2006-01-02T15:04:05.999999999Z07:00'
+        valid_until:
+          type: string
+          format: date-time
+          nullable: true
+          description: Укажите null, чтобы убрать дату окончания.
+          x-ogen-time-format: '2006-01-02T15:04:05.999999999Z07:00'
+        target_url:
+          type: string
+          nullable: true
+          description: Укажите null, чтобы убрать целевой URL.
+    PromoCodePage:
+      type: object
+      required: [items, limit, offset, has_more]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/PromoCode'
+        limit: { type: integer }
+        offset: { type: integer }
+        has_more: { type: boolean }
+    Benefit:
+      type: object
+      additionalProperties: false
+      required: [kind]
+      properties:
+        kind: { type: string }
+        value:
+          type: string
+          description: Десятичное значение без потери точности.
+        currency: { type: string }
+    Conditions:
+      type: object
+      additionalProperties: false
+      required: [customer_type, platform]
+      properties:
+        customer_type: { type: string }
+        platform: { type: string }
+        min_order_minor: { type: integer, format: int64 }
+        min_order_currency: { type: string }
+        include_products:
+          type: array
+          items: { type: string }
+        exclude_products:
+          type: array
+          items: { type: string }
+    LatestCheck:
+      type: object
+      required: [method, status, finished_at, context]
+      properties:
+        method: { type: string }
+        status: { type: string }
+        finished_at:
+          type: string
+          format: date-time
+          x-ogen-time-format: '2006-01-02T15:04:05.999999999Z07:00'
+        context:
+          $ref: '#/components/schemas/CheckContext'
+    CheckContext:
+      type: object
+      properties:
+        customer_type: { type: string }
+        platform: { type: string }
