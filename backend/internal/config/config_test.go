@@ -1,0 +1,127 @@
+package config
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestReadKeepsFileError(t *testing.T) {
+	t.Setenv("PROMOCODE_CONFIG_PATH", filepath.Join(t.TempDir(), "missing.yaml"))
+
+	if _, err := read(); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("want file-not-found error, got %v", err)
+	}
+}
+
+func TestReadRedactsYAMLParseError(t *testing.T) {
+	const secret = "example-sensitive-config-key"
+	useConfig(t, secret+": first\n"+secret+": second\n")
+
+	_, err := read()
+	if err == nil {
+		t.Fatal("duplicate YAML key was accepted")
+	}
+	if strings.Contains(err.Error(), secret) || !strings.Contains(err.Error(), "line 2") {
+		t.Fatalf("want a parse error with a line number and no YAML contents, got %v", err)
+	}
+	if cause := errors.Unwrap(err); cause == nil || !strings.Contains(cause.Error(), secret) {
+		t.Fatal("raw YAML error not preserved for unwrapping")
+	}
+}
+
+func TestLoadCoreServiceRejectsImplicitDatabaseTarget(t *testing.T) {
+	useConfig(t, `http_addr: ":8080"
+db_max_conns: 8
+startup_timeout: 5s
+shutdown_timeout: 10s
+database_url: "dbname=example"
+`)
+	for _, name := range []string{
+		"PGHOST", "PGPORT", "PGDATABASE", "PGSERVICE",
+		"PROMOCODE_HTTP_ADDR", "PROMOCODE_DB_MAX_CONNS", "PROMOCODE_STARTUP_TIMEOUT",
+		"PROMOCODE_SHUTDOWN_TIMEOUT",
+	} {
+		t.Setenv(name, "")
+	}
+	t.Setenv("PROMOCODE_DATABASE_URL", " ")
+	t.Setenv("PGUSER", "example")
+	t.Setenv("PGSERVICEFILE", "example.conf")
+	t.Setenv("PGHOSTADDR", "127.0.0.1")
+
+	if _, err := LoadCoreService(); err == nil || !strings.Contains(err.Error(), "PROMOCODE_DATABASE_URL") {
+		t.Fatalf("want an explicit database target error from LoadCoreService, got %v", err)
+	}
+}
+
+func TestLoadCoreServiceRejectsInvalidEffectiveSettings(t *testing.T) {
+	useConfig(t, `http_addr: ":8080"
+db_max_conns: 8
+startup_timeout: 5s
+shutdown_timeout: 10s
+`)
+	t.Setenv("PROMOCODE_DATABASE_URL", "dbname=example")
+	for _, name := range []string{
+		"PROMOCODE_HTTP_ADDR", "PROMOCODE_DB_MAX_CONNS", "PROMOCODE_STARTUP_TIMEOUT", "PROMOCODE_SHUTDOWN_TIMEOUT",
+	} {
+		t.Setenv(name, "")
+	}
+
+	for _, tc := range []struct {
+		name  string
+		env   string
+		value string
+	}{
+		{name: "address without port", env: "PROMOCODE_HTTP_ADDR", value: "localhost"},
+		{name: "port out of range", env: "PROMOCODE_HTTP_ADDR", value: ":65536"},
+		{name: "no connections", env: "PROMOCODE_DB_MAX_CONNS", value: "0"},
+		{name: "negative startup timeout", env: "PROMOCODE_STARTUP_TIMEOUT", value: "-1s"},
+		{name: "invalid shutdown timeout", env: "PROMOCODE_SHUTDOWN_TIMEOUT", value: "later"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv(tc.env, tc.value)
+			if _, err := LoadCoreService(); err == nil || !strings.Contains(err.Error(), tc.env) {
+				t.Fatalf("want validation error for %s, got %v", tc.env, err)
+			}
+		})
+	}
+}
+
+func TestDatabaseURLAcceptsExplicitTargets(t *testing.T) {
+	for _, name := range []string{"PROMOCODE_DATABASE_URL", "PGHOST", "PGPORT", "PGDATABASE", "PGSERVICE"} {
+		t.Setenv(name, "")
+	}
+	for _, tc := range []struct {
+		env   string
+		value string
+		want  string
+	}{
+		{env: "PROMOCODE_DATABASE_URL", value: "dbname=example", want: "dbname=example"},
+		{env: "PGHOST", value: "127.0.0.1"},
+		{env: "PGPORT", value: "5433"},
+		{env: "PGDATABASE", value: "example"},
+		{env: "PGSERVICE", value: "example"},
+	} {
+		t.Run(tc.env, func(t *testing.T) {
+			t.Setenv(tc.env, tc.value)
+			got, err := databaseURL()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != tc.want {
+				t.Fatalf("database URL = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func useConfig(t *testing.T, contents string) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(path, []byte(contents), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PROMOCODE_CONFIG_PATH", path)
+}

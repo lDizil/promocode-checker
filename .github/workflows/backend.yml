@@ -1,0 +1,28 @@
+name: backend
+
+on:
+  pull_request:
+    paths: ['backend/**', 'compose.yaml', 'compose.local.example', '.github/workflows/backend.yml']
+  push:
+    branches: [main]
+    paths: ['backend/**', 'compose.yaml', 'compose.local.example', '.github/workflows/backend.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - run: go test ./...
+      - name: Validate local Compose configuration
+        working-directory: .
+        run: docker compose --env-file compose.local.example --profile backend config --quiet

@@ -1,0 +1,4 @@
+http_addr: "127.0.0.1:8080"
+db_max_conns: 8
+startup_timeout: 5s
+shutdown_timeout: 10s
