@@ -1,0 +1,9 @@
+template: testify
+dir: '{{.InterfaceDir}}'
+filename: repository_mock_test.go
+pkgname: '{{.SrcPackageName}}'
+require-template-schema-exists: false
+packages:
+  github.com/lDizil/promocode-checker/backend/internal/catalog:
+    interfaces:
+      Repository:

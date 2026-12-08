@@ -8,6 +8,21 @@ import (
 	"testing"
 )
 
+func TestLoadMigratorResolvesSQLDirectoryRelativeToConfig(t *testing.T) {
+	path := useConfig(t, "migration_timeout: 2m\nmigrations_dir: versions/sql\n")
+	t.Setenv("PROMOCODE_DATABASE_URL", "dbname=example")
+	t.Setenv("PROMOCODE_MIGRATIONS_DIR", "")
+	t.Setenv("PROMOCODE_MIGRATION_TIMEOUT", "")
+
+	cfg, err := LoadMigrator()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join(filepath.Dir(path), "versions", "sql"); cfg.MigrationsDir != want {
+		t.Fatalf("migrations dir = %q, want %q", cfg.MigrationsDir, want)
+	}
+}
+
 func TestReadKeepsFileError(t *testing.T) {
 	t.Setenv("PROMOCODE_CONFIG_PATH", filepath.Join(t.TempDir(), "missing.yaml"))
 
@@ -32,17 +47,19 @@ func TestReadRedactsYAMLParseError(t *testing.T) {
 	}
 }
 
-func TestLoadCoreServiceRejectsImplicitDatabaseTarget(t *testing.T) {
+func TestLoadRejectsImplicitDatabaseTarget(t *testing.T) {
 	useConfig(t, `http_addr: ":8080"
 db_max_conns: 8
 startup_timeout: 5s
 shutdown_timeout: 10s
+migration_timeout: 2m
+migrations_dir: migrations
 database_url: "dbname=example"
 `)
 	for _, name := range []string{
 		"PGHOST", "PGPORT", "PGDATABASE", "PGSERVICE",
 		"PROMOCODE_HTTP_ADDR", "PROMOCODE_DB_MAX_CONNS", "PROMOCODE_STARTUP_TIMEOUT",
-		"PROMOCODE_SHUTDOWN_TIMEOUT",
+		"PROMOCODE_SHUTDOWN_TIMEOUT", "PROMOCODE_MIGRATION_TIMEOUT", "PROMOCODE_MIGRATIONS_DIR",
 	} {
 		t.Setenv(name, "")
 	}
@@ -53,6 +70,9 @@ database_url: "dbname=example"
 
 	if _, err := LoadCoreService(); err == nil || !strings.Contains(err.Error(), "PROMOCODE_DATABASE_URL") {
 		t.Fatalf("want an explicit database target error from LoadCoreService, got %v", err)
+	}
+	if _, err := LoadMigrator(); err == nil || !strings.Contains(err.Error(), "PROMOCODE_DATABASE_URL") {
+		t.Fatalf("want an explicit database target error from LoadMigrator, got %v", err)
 	}
 }
 
@@ -89,6 +109,55 @@ shutdown_timeout: 10s
 	}
 }
 
+func TestLoadCoreServiceCatalogWriteToken(t *testing.T) {
+	useConfig(t, `http_addr: ":8080"
+db_max_conns: 8
+startup_timeout: 5s
+shutdown_timeout: 10s
+catalog_write_token: ignored-from-file
+`)
+	t.Setenv("PROMOCODE_DATABASE_URL", "dbname=example")
+	for _, name := range []string{
+		"PROMOCODE_HTTP_ADDR", "PROMOCODE_DB_MAX_CONNS", "PROMOCODE_STARTUP_TIMEOUT", "PROMOCODE_SHUTDOWN_TIMEOUT",
+	} {
+		t.Setenv(name, "")
+	}
+
+	const (
+		envName = "PROMOCODE_CATALOG_WRITE_TOKEN"
+		token   = "Synthetic-only_Admin.Credential~+/012=="
+	)
+	for _, tc := range []struct {
+		name      string
+		value     string
+		wantError string
+	}{
+		{name: "disabled"},
+		{name: "preserved exactly", value: token},
+		{name: "too short", value: "short-token", wantError: "at least 32 bytes"},
+		{name: "leading whitespace", value: " " + token, wantError: "Bearer token alphabet"},
+		{name: "trailing whitespace", value: token + "\t", wantError: "Bearer token alphabet"},
+		{name: "internal whitespace", value: "A " + token, wantError: "Bearer token alphabet"},
+		{name: "invalid character", value: "!" + token, wantError: "Bearer token alphabet"},
+		{name: "internal equals", value: "A=" + token, wantError: "Bearer token alphabet"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv(envName, tc.value)
+			cfg, err := LoadCoreService()
+			if tc.wantError != "" {
+				if err == nil || !strings.Contains(err.Error(), envName) || !strings.Contains(err.Error(), tc.wantError) ||
+					strings.Contains(err.Error(), tc.value) || strings.Contains(err.Error(), token) {
+					t.Fatal("expected a safe token validation error")
+				}
+				return
+			}
+			if err != nil || cfg.CatalogWriteToken != tc.value {
+				t.Fatal("expected the configured token to be preserved exactly")
+			}
+		})
+	}
+}
+
 func TestDatabaseURLAcceptsExplicitTargets(t *testing.T) {
 	for _, name := range []string{"PROMOCODE_DATABASE_URL", "PGHOST", "PGPORT", "PGDATABASE", "PGSERVICE"} {
 		t.Setenv(name, "")
@@ -117,11 +186,12 @@ func TestDatabaseURLAcceptsExplicitTargets(t *testing.T) {
 	}
 }
 
-func useConfig(t *testing.T, contents string) {
+func useConfig(t *testing.T, contents string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "config.yaml")
 	if err := os.WriteFile(path, []byte(contents), 0600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PROMOCODE_CONFIG_PATH", path)
+	return path
 }

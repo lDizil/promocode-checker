@@ -1,5 +1,17 @@
 name: ${COMPOSE_PROJECT_NAME:-promocode-local}
 
+x-backend: &backend
+  image: ${COMPOSE_PROJECT_NAME:-promocode-local}-backend:dev
+  build: ./backend
+
+x-backend-db: &backend-db
+  PGHOST: postgres
+  PGPORT: "5432"
+  PGDATABASE: "${POSTGRES_DB:?Set POSTGRES_DB in the environment}"
+  PGUSER: "${POSTGRES_USER:?Set POSTGRES_USER in the environment}"
+  PGPASSWORD: "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the environment}"
+  PGSSLMODE: disable
+
 services:
   postgres:
     image: postgres:18-alpine
@@ -18,21 +30,25 @@ services:
       retries: 10
       start_period: 10s
 
-  api:
-    image: ${COMPOSE_PROJECT_NAME:-promocode-local}-backend:dev
-    build: ./backend
+  migrate:
+    <<: *backend
     profiles: [backend]
     depends_on:
       postgres:
         condition: service_healthy
+    environment: *backend-db
+    command: ["/app/migrate", "up"]
+
+  api:
+    <<: *backend
+    profiles: [backend]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
     environment:
-      PGHOST: postgres
-      PGPORT: "5432"
-      PGDATABASE: "${POSTGRES_DB:?Set POSTGRES_DB in the environment}"
-      PGUSER: "${POSTGRES_USER:?Set POSTGRES_USER in the environment}"
-      PGPASSWORD: "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the environment}"
-      PGSSLMODE: disable
+      <<: *backend-db
       PROMOCODE_HTTP_ADDR: ":8080"
+      PROMOCODE_CATALOG_WRITE_TOKEN: "${PROMOCODE_CATALOG_WRITE_TOKEN:-}"
     ports:
       - "127.0.0.1:${API_PORT:-8080}:8080"
     healthcheck:

@@ -31,9 +31,9 @@
 ## Фаза 2. Архитектура и фундамент бэкенда (В работе)
 
 - [~] **Спроектировать верхнеуровневую архитектуру бэкенда и фермы проверок** (`BR-781`, PR `#12`, `docs/backend/ARCHITECTURE.md`) — схемы сервисов, обоснование систем, три оси статусов, идемпотентность попыток, опрос статусов через `Consumer Internal REST API` и два переключателя магазина в админке
-- [~] **Подготовить каркас Go-бэкенда и локальный PostgreSQL** (`BR-809`, PR `#6`): `cmd/api`, `internal/config` (Viper), `internal/storage` (`pgxpool`), `internal/http`, `/health`, Dockerfile и Docker Compose
+- [~] **Подготовить каркас Go-бэкенда и локальный PostgreSQL** (`BR-809`, PR `#6`): конфиг, пул, `/health`, `/ready`, Docker Compose и CI.
 - [ ] **Собрать общую обзорную схему проекта для команды** (`BR-785`)
-- [ ] **Спроектировать и написать миграции `Core DB` (`golang-migrate`)** (`BR-782`): таблицы `merchants`, `offers`, `offer_history`, `offer_feedbacks`, `submissions`, `check_requests`, `check_attempts`, `guest_sessions` с полным покрытием полей `OfferDto` и `MerchantDto` фронтенда
+- [~] **Схема Core DB и API чтения каталога** (`BR-782`): миграции Goose, внешние ключи и чтение магазинов и промокодов по UUID. [Схема и правила хранения](backend/DATABASE.md)
 - [ ] **Спроектировать гостевой доступ и лимиты запросов** (`BR-810`): `HttpOnly; SameSite=Lax` гостевая сессия для `feedback` / `submissions` / `checks`, rate-limiting; зафиксировать критерий, когда понадобится вход по одноразовой ссылке на почту
 - [ ] **Изучить официальные и партнёрские API магазинов** (`BR-811`): Admitad Coupons API, Adv.Cake Publisher API + проверка возможностей 5–7 приоритетных магазинов (Самокат, Яндекс Лавка, Магнит, Пятёрочка, Ozon и др.) → выбрать 1–2 пилотных магазина
 - [ ] **Настроить CI сборки и тестов бэкенда** (`BR-804`): `go build`, `go test`, линтер, интеграционный тест подключения и миграций с отдельным сервисом PostgreSQL в GitHub Actions
