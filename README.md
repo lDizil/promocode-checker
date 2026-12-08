@@ -4,6 +4,7 @@
 [![Frontend CI](https://github.com/lDizil/promocode-checker/actions/workflows/frontend.yml/badge.svg)](https://github.com/lDizil/promocode-checker/actions/workflows/frontend.yml)
 [![GitHub Pages](https://github.com/lDizil/promocode-checker/actions/workflows/pages.yml/badge.svg)](https://github.com/lDizil/promocode-checker/actions/workflows/pages.yml)
 [![Docker Images](https://github.com/lDizil/promocode-checker/actions/workflows/images.yml/badge.svg)](https://github.com/lDizil/promocode-checker/actions/workflows/images.yml)
+[![Deploy Test](https://github.com/lDizil/promocode-checker/actions/workflows/deploy-test.yml/badge.svg)](https://github.com/lDizil/promocode-checker/actions/workflows/deploy-test.yml)
 [![Release](https://github.com/lDizil/promocode-checker/actions/workflows/release.yml/badge.svg)](https://github.com/lDizil/promocode-checker/actions/workflows/release.yml)
 
 [![Go 1.26+](https://img.shields.io/badge/Go-1.26%2B-00ADD8?logo=go&logoColor=white)](backend/go.mod)
@@ -35,6 +36,7 @@
 ```text
 frontend/  — клиентское приложение (TanStack Start, React 19, MSW, Storybook)
 backend/   — Go API, миграции Core DB и проверка кодов
+deploy/    — Docker Compose, скрипт выкладки/отката и шаблоны reverse proxy для стендов
 docs/      — продуктовые и архитектурные материалы
 ```
 
@@ -48,6 +50,8 @@ docs/      — продуктовые и архитектурные матери
 | [`frontend.yml`](.github/workflows/frontend.yml) | Сборка SSR, `tsc`, `oxlint` (FEOD), `lint:tokens`, `oxfmt`, unit-тесты, Storybook и Playwright UI-проверка |
 | [`pages.yml`](.github/workflows/pages.yml) | Сборка и публикация на GitHub Pages статического тестового UI с MSW-моками (`/`) и Storybook (`/storybook/`) |
 | [`images.yml`](.github/workflows/images.yml) | Проверка Dockerfiles на PR и публикация multi-arch образов (`linux/amd64`, `linux/arm64`) в GHCR на `push` в `main` |
+| [`deploy-test.yml`](.github/workflows/deploy-test.yml) | Ручная выкладка выбранной ветки на `test`-стенд с миграциями, smoke-проверкой, автооткатом при сбое и ручным откатом |
+| [`deploy-check.yml`](.github/workflows/deploy-check.yml) | Валидация `deploy/compose.yaml`, `shellcheck` и автоматические тесты сценариев выкладки/отката `deploy/deploy.sh` |
 | [`release.yml`](.github/workflows/release.yml) | Полный цикл SemVer-релиза: проверки backend + frontend, публикация версионированных образов в GHCR, сборка Go-архивов с `checksums.txt` и создание GitHub Release |
 
 ### Контейнеры (GHCR)
@@ -58,6 +62,16 @@ docs/      — продуктовые и архитектурные матери
 ### GitHub Pages (Mock UI + Storybook)
 
 Для включения публикации достаточно один раз выставить в репозитории **Settings → Pages → Build and deployment → Source: GitHub Actions**. Локально бандл собирается командой `pnpm build:pages` в `frontend/` (`frontend/dist-pages/`).
+
+### Тестовый стенд (`test`)
+
+- **Где запустить и как выбрать ветку:** открыть **Actions → deploy-test → Run workflow**, оставить `Use workflow from: Branch: main`, указать нужную ветку, тег или SHA в поле **`ref`** (по умолчанию `main`), выбрать `action: deploy` и нажать **Run workflow**.
+- **Проверка и автооткат:** после сборки образов в GHCR и миграций скрипт [`deploy/deploy.sh`](deploy/deploy.sh) проверяет `/health`, `/ready`, `/api/v1/merchants` и SSR-ответ фронтенда. Если проверка не проходит, стенд автоматически возвращается на последний рабочий образ `test`.
+- **Как вернуться к рабочему образу вручную:**
+  - через GitHub Actions: **Actions → deploy-test → Run workflow** (из `main`), выбрать `action: rollback` (оставьте `rollback_tag` пустым, чтобы вернуть предыдущий рабочий релиз с сервера, либо укажите конкретный тег в GHCR, например `test-b44b3b7` или `main`);
+  - либо на сервере: `cd /opt/promocode-checker/test && ./deploy.sh rollback` (посмотреть историю релизов: `./deploy.sh status`).
+
+Подготовка VPS, настройка host reverse proxy (Nginx / Caddy) и список секретов GitHub Environment `test` описаны в [deploy/README.md](deploy/README.md).
 
 ### Выпуск релиза
 

@@ -1,0 +1,44 @@
+name: deploy-check
+
+on:
+  pull_request:
+    paths:
+      - 'deploy/**'
+      - '.github/workflows/deploy-test.yml'
+      - '.github/workflows/deploy-check.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'deploy/**'
+      - '.github/workflows/deploy-test.yml'
+      - '.github/workflows/deploy-check.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-check-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validate deploy config & scripts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Validate deploy Compose configuration
+        env:
+          BACKEND_IMAGE: ghcr.io/ldizil/promocode-checker/backend:main
+          FRONTEND_IMAGE: ghcr.io/ldizil/promocode-checker/frontend:main
+        run: |
+          docker compose --env-file deploy/.env.test.example -f deploy/compose.yaml config --quiet
+          docker compose --env-file deploy/.env.test.example -f deploy/compose.yaml --profile migrate config --quiet
+      - name: Syntax check shell scripts
+        run: |
+          bash -n deploy/deploy.sh
+          bash -n deploy/tests/deploy_test.sh
+      - name: Lint shell scripts with shellcheck
+        run: shellcheck deploy/deploy.sh deploy/tests/deploy_test.sh
+      - name: Run deploy.sh unit tests (deploy, migrate fail, auto-rollback, manual rollback)
+        run: bash deploy/tests/deploy_test.sh

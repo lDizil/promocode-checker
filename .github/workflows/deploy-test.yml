@@ -1,0 +1,334 @@
+name: deploy-test
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Git branch, tag, or commit SHA to build and deploy to test'
+        required: false
+        default: 'main'
+        type: string
+      action:
+        description: 'Operation to run on the test stand'
+        required: false
+        default: 'deploy'
+        type: choice
+        options:
+          - deploy
+          - rollback
+      rollback_tag:
+        description: 'Optional GHCR tag to roll back to (e.g. test-b44b3b7 or main); leave empty to restore the previous working release on the server'
+        required: false
+        default: ''
+        type: string
+
+concurrency:
+  group: deploy-test
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  resolve:
+    name: Resolve target ref
+    runs-on: ubuntu-latest
+    outputs:
+      action: ${{ steps.meta.outputs.action }}
+      target_ref: ${{ steps.meta.outputs.target_ref }}
+      resolved_sha: ${{ steps.meta.outputs.resolved_sha }}
+      short_sha: ${{ steps.meta.outputs.short_sha }}
+      image_tag: ${{ steps.meta.outputs.image_tag }}
+      rollback_tag: ${{ steps.meta.outputs.rollback_tag }}
+      repo_lower: ${{ steps.meta.outputs.repo_lower }}
+      build_date: ${{ steps.meta.outputs.build_date }}
+    steps:
+      - name: Checkout target ref
+        if: inputs.action == 'deploy'
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref }}
+          path: target
+          fetch-depth: 1
+      - name: Validate parameters and compute metadata
+        id: meta
+        env:
+          INPUT_ACTION: ${{ inputs.action }}
+          INPUT_REF: ${{ inputs.ref }}
+          INPUT_ROLLBACK_TAG: ${{ inputs.rollback_tag }}
+        run: |
+          set -euo pipefail
+          REPO_LOWER="$(printf '%s' "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')"
+          BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+
+          RESOLVED_SHA=""
+          SHORT_SHA=""
+          IMAGE_TAG=""
+          ROLLBACK_TAG=""
+
+          if [ "${INPUT_ACTION}" = "deploy" ]; then
+            if [ -z "${INPUT_REF}" ]; then
+              echo "::error::Input 'ref' must not be empty when action=deploy."
+              exit 1
+            fi
+            RESOLVED_SHA="$(git -C target rev-parse HEAD)"
+            SHORT_SHA="$(git -C target rev-parse --short=7 HEAD)"
+            IMAGE_TAG="test-${SHORT_SHA}"
+          else
+            if [ -n "${INPUT_ROLLBACK_TAG}" ]; then
+              if ! printf '%s' "${INPUT_ROLLBACK_TAG}" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$'; then
+                echo "::error::Invalid rollback_tag '${INPUT_ROLLBACK_TAG}'. Expected a GHCR tag like 'test-b44b3b7' or 'main'."
+                exit 1
+              fi
+              ROLLBACK_TAG="${INPUT_ROLLBACK_TAG}"
+            fi
+          fi
+
+          {
+            echo "action=${INPUT_ACTION}"
+            echo "target_ref=${INPUT_REF}"
+            echo "resolved_sha=${RESOLVED_SHA}"
+            echo "short_sha=${SHORT_SHA}"
+            echo "image_tag=${IMAGE_TAG}"
+            echo "rollback_tag=${ROLLBACK_TAG}"
+            echo "repo_lower=${REPO_LOWER}"
+            echo "build_date=${BUILD_DATE}"
+          } >> "$GITHUB_OUTPUT"
+
+  build-backend:
+    name: Build & push backend image
+    needs: resolve
+    if: needs.resolve.outputs.action == 'deploy'
+    runs-on: ubuntu-latest
+    outputs:
+      image: ${{ steps.result.outputs.image }}
+      tag_ref: ${{ steps.result.outputs.tag_ref }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.resolve.outputs.resolved_sha }}
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push backend image
+        id: build
+        uses: docker/build-push-action@v7
+        with:
+          context: ./backend
+          file: ./backend/Dockerfile
+          platforms: ${{ vars.VPS_PLATFORM || 'linux/amd64' }}
+          push: true
+          tags: ghcr.io/${{ needs.resolve.outputs.repo_lower }}/backend:${{ needs.resolve.outputs.image_tag }}
+          build-args: |
+            VERSION=${{ needs.resolve.outputs.image_tag }}
+            COMMIT=${{ needs.resolve.outputs.resolved_sha }}
+            BUILD_DATE=${{ needs.resolve.outputs.build_date }}
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
+      - name: Record immutable image digest
+        id: result
+        env:
+          REPO_LOWER: ${{ needs.resolve.outputs.repo_lower }}
+          IMAGE_TAG: ${{ needs.resolve.outputs.image_tag }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          {
+            echo "image=ghcr.io/${REPO_LOWER}/backend@${DIGEST}"
+            echo "tag_ref=ghcr.io/${REPO_LOWER}/backend:${IMAGE_TAG}"
+          } >> "$GITHUB_OUTPUT"
+
+  build-frontend:
+    name: Build & push frontend image
+    needs: resolve
+    if: needs.resolve.outputs.action == 'deploy'
+    runs-on: ubuntu-latest
+    outputs:
+      image: ${{ steps.result.outputs.image }}
+      tag_ref: ${{ steps.result.outputs.tag_ref }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.resolve.outputs.resolved_sha }}
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push frontend image
+        id: build
+        uses: docker/build-push-action@v7
+        with:
+          context: ./frontend
+          file: ./frontend/Dockerfile
+          platforms: ${{ vars.VPS_PLATFORM || 'linux/amd64' }}
+          push: true
+          tags: ghcr.io/${{ needs.resolve.outputs.repo_lower }}/frontend:${{ needs.resolve.outputs.image_tag }}
+          build-args: |
+            VERSION=${{ needs.resolve.outputs.image_tag }}
+            COMMIT=${{ needs.resolve.outputs.resolved_sha }}
+            BUILD_DATE=${{ needs.resolve.outputs.build_date }}
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,mode=max,scope=frontend
+      - name: Record immutable image digest
+        id: result
+        env:
+          REPO_LOWER: ${{ needs.resolve.outputs.repo_lower }}
+          IMAGE_TAG: ${{ needs.resolve.outputs.image_tag }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          {
+            echo "image=ghcr.io/${REPO_LOWER}/frontend@${DIGEST}"
+            echo "tag_ref=ghcr.io/${REPO_LOWER}/frontend:${IMAGE_TAG}"
+          } >> "$GITHUB_OUTPUT"
+
+  deploy:
+    name: Deploy to test VPS
+    needs: [resolve, build-backend, build-frontend]
+    if: >-
+      always() &&
+      needs.resolve.result == 'success' &&
+      (
+        needs.resolve.outputs.action == 'rollback' ||
+        (needs.build-backend.result == 'success' && needs.build-frontend.result == 'success')
+      )
+    runs-on: ubuntu-latest
+    environment:
+      name: test
+      url: ${{ vars.PUBLIC_URL }}
+    steps:
+      - name: Checkout deploy tooling from workflow branch
+        uses: actions/checkout@v5
+      - name: Validate deployment secrets
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_SSH_KNOWN_HOSTS: ${{ secrets.VPS_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          for name in VPS_HOST VPS_USER VPS_SSH_KEY VPS_SSH_KNOWN_HOSTS; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Missing required secret '${name}' in GitHub Environment 'test'."
+              exit 1
+            fi
+          done
+      - name: Prepare SSH credentials
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_SSH_KNOWN_HOSTS: ${{ secrets.VPS_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          install -d -m 700 "${HOME}/.ssh"
+          printf '%s\n' "${VPS_SSH_KEY}" > "${HOME}/.ssh/id_deploy"
+          chmod 600 "${HOME}/.ssh/id_deploy"
+          printf '%s\n' "${VPS_SSH_KNOWN_HOSTS}" > "${HOME}/.ssh/known_hosts"
+          chmod 644 "${HOME}/.ssh/known_hosts"
+      - name: Sync compose.yaml and deploy.sh and execute release
+        id: release
+        env:
+          ACTION: ${{ needs.resolve.outputs.action }}
+          TARGET_REF: ${{ needs.resolve.outputs.target_ref }}
+          RESOLVED_SHA: ${{ needs.resolve.outputs.resolved_sha }}
+          ROLLBACK_TAG: ${{ needs.resolve.outputs.rollback_tag }}
+          REPO_LOWER: ${{ needs.resolve.outputs.repo_lower }}
+          BACKEND_IMAGE: ${{ needs.build-backend.outputs.image }}
+          FRONTEND_IMAGE: ${{ needs.build-frontend.outputs.image }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_PORT: ${{ secrets.VPS_PORT || '22' }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          DEPLOY_DIR: ${{ vars.DEPLOY_DIR || '/opt/promocode-checker/test' }}
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          SSH_OPTS=(
+            -i "${HOME}/.ssh/id_deploy"
+            -p "${VPS_PORT}"
+            -o BatchMode=yes
+            -o StrictHostKeyChecking=yes
+            -o UserKnownHostsFile="${HOME}/.ssh/known_hosts"
+            -o ConnectTimeout=15
+            -o ServerAliveInterval=15
+          )
+          SCP_OPTS=(
+            -i "${HOME}/.ssh/id_deploy"
+            -P "${VPS_PORT}"
+            -o BatchMode=yes
+            -o StrictHostKeyChecking=yes
+            -o UserKnownHostsFile="${HOME}/.ssh/known_hosts"
+            -o ConnectTimeout=15
+          )
+
+          Q_DIR="$(printf '%q' "${DEPLOY_DIR}")"
+          ssh "${SSH_OPTS[@]}" "${VPS_USER}@${VPS_HOST}" "mkdir -p ${Q_DIR}"
+          scp "${SCP_OPTS[@]}" deploy/compose.yaml deploy/deploy.sh "${VPS_USER}@${VPS_HOST}:${DEPLOY_DIR}/"
+          ssh "${SSH_OPTS[@]}" "${VPS_USER}@${VPS_HOST}" "chmod 755 ${Q_DIR}/deploy.sh"
+
+          Q_GHCR_USER="$(printf '%q' "${GHCR_USER}")"
+          if [ "${ACTION}" = "deploy" ]; then
+            Q_BACKEND="$(printf '%q' "${BACKEND_IMAGE}")"
+            Q_FRONTEND="$(printf '%q' "${FRONTEND_IMAGE}")"
+            Q_REF="$(printf '%q' "${TARGET_REF}")"
+            Q_SHA="$(printf '%q' "${RESOLVED_SHA}")"
+            REMOTE_CMD="DEPLOY_DIR=${Q_DIR} GHCR_USER=${Q_GHCR_USER} ${Q_DIR}/deploy.sh deploy --ghcr-token-stdin --backend-image ${Q_BACKEND} --frontend-image ${Q_FRONTEND} --ref ${Q_REF} --sha ${Q_SHA}"
+          else
+            if [ -n "${ROLLBACK_TAG}" ]; then
+              RB_BACKEND="ghcr.io/${REPO_LOWER}/backend:${ROLLBACK_TAG}"
+              RB_FRONTEND="ghcr.io/${REPO_LOWER}/frontend:${ROLLBACK_TAG}"
+              Q_BACKEND="$(printf '%q' "${RB_BACKEND}")"
+              Q_FRONTEND="$(printf '%q' "${RB_FRONTEND}")"
+              Q_REF="$(printf '%q' "rollback:${ROLLBACK_TAG}")"
+              REMOTE_CMD="DEPLOY_DIR=${Q_DIR} GHCR_USER=${Q_GHCR_USER} ${Q_DIR}/deploy.sh rollback --ghcr-token-stdin --backend-image ${Q_BACKEND} --frontend-image ${Q_FRONTEND} --ref ${Q_REF} --sha ${Q_REF}"
+            else
+              REMOTE_CMD="DEPLOY_DIR=${Q_DIR} GHCR_USER=${Q_GHCR_USER} ${Q_DIR}/deploy.sh rollback --ghcr-token-stdin"
+            fi
+          fi
+
+          printf '%s\n' "${GHCR_TOKEN}" | ssh "${SSH_OPTS[@]}" "${VPS_USER}@${VPS_HOST}" "${REMOTE_CMD}"
+      - name: Cleanup SSH credentials
+        if: always()
+        run: rm -rf "${HOME}/.ssh"
+      - name: Publish deployment summary
+        if: always()
+        env:
+          ACTION: ${{ needs.resolve.outputs.action }}
+          TARGET_REF: ${{ needs.resolve.outputs.target_ref }}
+          RESOLVED_SHA: ${{ needs.resolve.outputs.resolved_sha }}
+          ROLLBACK_TAG: ${{ needs.resolve.outputs.rollback_tag }}
+          BACKEND_TAG: ${{ needs.build-backend.outputs.tag_ref }}
+          FRONTEND_TAG: ${{ needs.build-frontend.outputs.tag_ref }}
+          PUBLIC_URL: ${{ vars.PUBLIC_URL }}
+          OUTCOME: ${{ steps.release.outcome }}
+        run: |
+          {
+            echo "### Test stand deployment (${ACTION})"
+            echo ""
+            echo "- **Result:** \`${OUTCOME}\`"
+            if [ -n "${PUBLIC_URL}" ]; then
+              echo "- **URL:** ${PUBLIC_URL}"
+            fi
+            if [ "${ACTION}" = "deploy" ]; then
+              echo "- **Source ref:** \`${TARGET_REF}\` (\`${RESOLVED_SHA}\`)"
+              echo "- **Backend image:** \`${BACKEND_TAG}\`"
+              echo "- **Frontend image:** \`${FRONTEND_TAG}\`"
+            else
+              if [ -n "${ROLLBACK_TAG}" ]; then
+                echo "- **Rollback target tag:** \`${ROLLBACK_TAG}\`"
+              else
+                echo "- **Rollback target:** previous working release recorded on server"
+              fi
+            fi
+            if [ "${OUTCOME}" != "success" ]; then
+              echo ""
+              echo "> Smoke check or startup failed. If a previous working release existed on the server, \`deploy.sh\` automatically rolled the test stack back to it. See step logs above for container output."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
