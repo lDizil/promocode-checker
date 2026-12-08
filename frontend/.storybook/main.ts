@@ -15,4 +15,13 @@ export default defineMain({
     'msw-storybook-addon',
   ],
   staticDirs: ['../public'],
+  viteFinal(config) {
+    return {
+      ...config,
+      define: {
+        ...config.define,
+        'import.meta.env.VITE_API_MOCKS': JSON.stringify('on'),
+      },
+    }
+  },
 })

@@ -1,4 +1,6 @@
+export { offerDto, type OfferDto } from './api/offer.dto.ts'
 export { offerQueries, type OfferListParams } from './api/offer.queries.ts'
+export { v1BuildRecentOffersDto, v1PromoCodeToOfferDto } from './api/offer.v1.ts'
 export { useMerchantOffers, type MerchantOffers } from './hooks/useMerchantOffers.ts'
 export { useOffer, useOffers, useRecentOffers } from './hooks/useOffers.ts'
 export { useCopyCode, type CopyCodeResult } from './hooks/useCopyCode.ts'
@@ -19,6 +21,7 @@ export {
   formatDate,
   formatTime,
   formatHeadline,
+  formatMoney,
   formatValue,
   formatVerificationMethod,
   isStale,
@@ -26,7 +29,11 @@ export {
 export {
   isFreeOffer,
   scoreLevel,
+  toOffer,
   type Availability,
+  type CheckContext,
+  type CheckStatus,
+  type CustomerType,
   type Offer,
   type OfferAudience,
   type OfferEligibility,
@@ -37,8 +44,10 @@ export {
   type OfferLifecycle,
   type OfferSort,
   type OfferType,
+  type Platform,
   type Requirement,
   type ScoreLevel,
+  type SourceKind,
 } from './model/offer.ts'
 export { AdLabel, type AdLabelProps } from './ui/AdLabel.tsx'
 export { AvailabilityBadge, type AvailabilityBadgeProps } from './ui/AvailabilityBadge.tsx'

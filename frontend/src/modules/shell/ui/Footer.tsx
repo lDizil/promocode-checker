@@ -1,5 +1,7 @@
 import { Link } from '@tanstack/react-router'
 
+import { apiFeatures } from '@/common/api-mode.ts'
+
 import styles from './AppShell.module.css'
 
 interface FooterLink {
@@ -11,7 +13,7 @@ interface FooterLink {
 const LINKS: readonly FooterLink[] = [
   { label: 'Как мы проверяем', to: '/about/verification' },
   { label: 'Реклама и партнёры', to: '/about/verification', hash: 'advertising' },
-  { label: 'Прислать код', to: '/submit' },
+  ...(apiFeatures.submissions ? [{ label: 'Прислать код', to: '/submit' }] : []),
   { label: 'Политика конфиденциальности', to: '/privacy' },
   { label: 'Контакты', to: '/contacts' },
 ]

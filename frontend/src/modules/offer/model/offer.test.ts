@@ -1,14 +1,19 @@
 import { describe, expect, it } from 'vitest'
 
+import type { V1Merchant, V1PromoCode } from '@/common/catalog-v1.ts'
+
 import { samokatOffers } from '../api/offer.mocks.ts'
+import { v1PromoCodeToOfferDto } from '../api/offer.v1.ts'
 import { buildConditions } from './conditions.ts'
-import { activeFilterCount, offerFiltersSearch, viewOffers, type OfferFilters } from './filters.ts'
+import { activeFilterCount, offerFiltersSearch, summarizeOffers, viewOffers, type OfferFilters } from './filters.ts'
 import {
   formatAgo,
   formatDate,
   formatDayCount,
   formatHeadline,
+  formatMoney,
   formatTime,
+  formatValue,
   formatVerificationMethod,
 } from './format.ts'
 import { scoreLevel, sortOffers, toOffer, type Offer } from './offer.ts'
@@ -244,5 +249,159 @@ describe('buildConditions', () => {
 
   it('adds no category lines for empty lists', () => {
     expect(buildConditions(byId('o1'), NOW).some((item) => item.text.includes('категори'))).toBe(false)
+  })
+})
+
+describe('v1 OpenAPI catalog contract behavior', () => {
+  const DEMO_MERCHANT: V1Merchant = {
+    id: '6336e68e-dd21-41db-96a1-e0f8e01118a1',
+    name: 'Demo Food',
+    site_url: 'https://food.example',
+    description: 'Локальные данные для примера',
+  }
+
+  const DEMO10: V1PromoCode = {
+    id: '50f3288e-21bc-49ef-876c-84b41028c081',
+    merchant_id: DEMO_MERCHANT.id,
+    code: 'DEMO10',
+    category: 'food',
+    benefit: { kind: 'percent', value: '10' },
+    conditions: {
+      customer_type: 'new',
+      platform: 'web',
+      min_order_minor: 100000,
+      min_order_currency: 'RUB',
+    },
+    apply_url: 'https://food.example/demo10',
+    latest_check: {
+      method: 'manual',
+      status: 'applied',
+      finished_at: '2026-12-08T13:35:53.762255Z',
+      context: { customer_type: 'new', platform: 'web' },
+    },
+  }
+
+  const DEMOSHIP: V1PromoCode = {
+    id: '6db865f7-3193-4381-830c-62f6f90e4a77',
+    merchant_id: DEMO_MERCHANT.id,
+    code: 'DEMOSHIP',
+    category: 'food',
+    benefit: { kind: 'free_shipping' },
+    conditions: { customer_type: 'unknown', platform: 'unknown' },
+    apply_url: 'https://food.example',
+  }
+
+  it('maps exact demo_catalog.sql payloads into domain offers and preserves unknown/empty fields', () => {
+    const demo10 = toOffer(v1PromoCodeToOfferDto(DEMO10, DEMO_MERCHANT))
+    const demoShip = toOffer(v1PromoCodeToOfferDto({ ...DEMOSHIP, apply_url: '' }, { ...DEMO_MERCHANT, site_url: '' }))
+
+    expect(scoreLevel(demo10)).toBe('high')
+    expect(scoreLevel(demoShip)).toBe('unknown')
+    expect(demoShip.targetUrl).toBe('')
+    expect(demoShip.conditions.customerType).toBe('unknown')
+    expect(demoShip.conditions.platform).toBe('unknown')
+    expect(demoShip.conditions.stackableWith).toBeNull()
+    expect(formatHeadline(demo10)).toBe('−10% на заказ от 1\u00a0000\u00a0₽')
+    expect(formatHeadline(demoShip)).toBe('Бесплатная доставка')
+  })
+
+  it('formats fixed "150.50" RUB and percent "12.5" and summarizes offers', () => {
+    const fixedOffer = toOffer(
+      v1PromoCodeToOfferDto(
+        {
+          ...DEMOSHIP,
+          code: 'RUB150',
+          benefit: { kind: 'fixed', value: '150.50', currency: 'RUB' },
+          apply_url: '',
+        },
+        DEMO_MERCHANT,
+      ),
+    )
+    const percentOffer = toOffer(
+      v1PromoCodeToOfferDto(
+        {
+          ...DEMO10,
+          code: 'PCT125',
+          benefit: { kind: 'percent', value: '12.5' },
+        },
+        DEMO_MERCHANT,
+      ),
+    )
+    const shipOffer = toOffer(v1PromoCodeToOfferDto(DEMOSHIP, DEMO_MERCHANT))
+
+    expect(formatMoney(150.5, 'RUB')).toBe('150,50\u00a0₽')
+    expect(formatValue(fixedOffer.value)).toBe('−150,50\u00a0₽')
+    expect(formatValue(percentOffer.value)).toBe('−12,5%')
+    expect(summarizeOffers([shipOffer, percentOffer, fixedOffer]).bestValue).toBe('−150,50\u00a0₽')
+    expect(summarizeOffers([shipOffer, percentOffer]).bestValue).toBe('−12,5%')
+    expect(summarizeOffers([shipOffer]).bestValue).toBe('Бесплатная доставка')
+  })
+
+  it('excludes customer_type "unknown" on customer filter and omits unverified stackable/platform labels', () => {
+    const demo10 = toOffer(v1PromoCodeToOfferDto(DEMO10, DEMO_MERCHANT))
+    const demoShip = toOffer(v1PromoCodeToOfferDto(DEMOSHIP, DEMO_MERCHANT))
+
+    expect(viewOffers([demo10, demoShip], {}).active.map((o) => o.code)).toEqual(['DEMO10', 'DEMOSHIP'])
+    expect(viewOffers([demo10, demoShip], { customer: 'new' }).active.map((o) => o.code)).toEqual(['DEMO10'])
+    expect(viewOffers([demo10, demoShip], { customer: 'existing' }).active).toEqual([])
+
+    const shipConditionTexts = buildConditions(demoShip, NOW).map((c) => c.text)
+    expect(shipConditionTexts).toEqual([])
+
+    const nonStackableCode = {
+      ...demoShip,
+      conditions: { ...demoShip.conditions, stackableWith: [] },
+    }
+    expect(buildConditions(nonStackableCode, NOW).map((c) => c.text)).toContain('Не суммируется с другими скидками')
+  })
+
+  it('handles latest_check applied, rejected, inconclusive, and absent across scoreLevel, reliableOnly, sortOffers, and allLow', () => {
+    const applied = toOffer(v1PromoCodeToOfferDto(DEMO10, DEMO_MERCHANT))
+    const rejected = toOffer(
+      v1PromoCodeToOfferDto(
+        {
+          ...DEMOSHIP,
+          id: '11111111-1111-4111-8111-111111111111',
+          code: 'BAD',
+          latest_check: {
+            method: 'manual',
+            status: 'rejected',
+            finished_at: '2026-12-08T13:00:00Z',
+            context: { customer_type: 'all', platform: 'both' },
+          },
+        },
+        DEMO_MERCHANT,
+      ),
+    )
+    const inconclusive = toOffer(
+      v1PromoCodeToOfferDto(
+        {
+          ...DEMOSHIP,
+          id: '22222222-2222-4222-8222-222222222222',
+          code: 'MAYBE',
+          latest_check: {
+            method: 'manual',
+            status: 'inconclusive',
+            finished_at: '2026-12-08T12:00:00Z',
+            context: {},
+          },
+        },
+        DEMO_MERCHANT,
+      ),
+    )
+    const absent = toOffer(v1PromoCodeToOfferDto(DEMOSHIP, DEMO_MERCHANT))
+
+    expect([applied, rejected, inconclusive, absent].map(scoreLevel)).toEqual(['high', 'low', 'unknown', 'unknown'])
+    expect(sortOffers([rejected, absent, applied, inconclusive], 'reliable').map((o) => o.code)).toEqual([
+      'DEMO10',
+      'DEMOSHIP',
+      'MAYBE',
+      'BAD',
+    ])
+
+    const allList = [rejected, inconclusive, absent, applied]
+    expect(viewOffers(allList, { reliableOnly: true }).active.map((o) => o.code)).toEqual(['DEMO10'])
+    expect(viewOffers(allList, {}).allLow).toBe(false)
+    expect(viewOffers([rejected, inconclusive, absent], {}).allLow).toBe(true)
   })
 })

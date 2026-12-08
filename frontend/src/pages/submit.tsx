@@ -1,9 +1,11 @@
 import { useForm, useStore } from '@tanstack/react-form'
 import { Link } from '@tanstack/react-router'
 
+import { apiFeatures } from '@/common/api-mode.ts'
 import { Autocomplete, type AutocompleteGroupData } from '@/common/ui/Autocomplete/index.ts'
 import { Button } from '@/common/ui/Button/index.ts'
 import { Checkbox } from '@/common/ui/Checkbox/index.ts'
+import { EmptyState } from '@/common/ui/EmptyState/index.ts'
 import { GotchaNote } from '@/common/ui/GotchaNote/index.ts'
 import { Icon, icons } from '@/common/ui/Icon/index.ts'
 import { RadioGroup } from '@/common/ui/Radio/index.ts'
@@ -64,6 +66,26 @@ function fieldError(errors: readonly unknown[], show: boolean): string | undefin
 
 /** P-09 «Прислать код» (DESIGN_SPEC 4.9). */
 export function SubmitPage({ prefillMerchantSlug }: SubmitPageProps) {
+  if (!apiFeatures.submissions) {
+    return (
+      <main className={styles.page}>
+        <div style={{ gridColumn: '1 / -1' }}>
+          <EmptyState
+            headingLevel={1}
+            illustration="plug"
+            title="Приём кодов скоро откроется"
+            description="Сейчас каталог работает в режиме чтения данных API. Форма добавления кодов появится в следующем обновлении."
+            actions={<Button render={<Link to="/catalog" />}>Перейти в каталог</Button>}
+          />
+        </div>
+      </main>
+    )
+  }
+
+  return <SubmitFormPage prefillMerchantSlug={prefillMerchantSlug} />
+}
+
+function SubmitFormPage({ prefillMerchantSlug }: SubmitPageProps) {
   const merchants = useMerchants()
   const submitOffer = useSubmitOffer()
 

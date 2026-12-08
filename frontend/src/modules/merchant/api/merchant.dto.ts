@@ -6,10 +6,11 @@ export const merchantDto = z.object({
   slug: z.string(),
   name: z.string(),
   logo_url: logoUrlDto,
-  site_url: z.url(),
+  site_url: z.union([z.literal(''), z.url()]),
+  description: z.string().nullable().default(null),
   category: z.string(),
   category_slug: z.string().default('other'),
-  updated_at: z.iso.datetime({ offset: true }),
+  updated_at: z.iso.datetime({ offset: true }).nullable(),
   /** Editorial «Как применить код» steps (DESIGN_SPEC 4.4 item 7). */
   how_to_apply: z.array(z.string()),
   faq: z.array(z.object({ question: z.string(), answer: z.string() })),

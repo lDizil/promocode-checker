@@ -15,7 +15,9 @@ function avoidsRefusal(offer: Offer, reason: FailReason): boolean {
     case 'new_customers':
       return offer.conditions.customerType !== 'new'
     case 'not_stackable':
-      return offer.kind !== 'code' || offer.conditions.stackableWith.length > 0
+      return (
+        offer.kind !== 'code' || (offer.conditions.stackableWith !== null && offer.conditions.stackableWith.length > 0)
+      )
     default:
       return true
   }

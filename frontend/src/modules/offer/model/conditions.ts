@@ -33,14 +33,18 @@ export function buildConditions(offer: Offer, now: Date): Condition[] {
 
   if (conditions.customerType === 'new') restriction('Только первый заказ')
   if (conditions.customerType === 'existing') restriction('Только для постоянных клиентов')
-  if (conditions.minOrder !== null) restriction(`От ${formatMoney(conditions.minOrder, 'RUB')}`)
+  if (conditions.minOrder !== null) {
+    restriction(`От ${formatMoney(conditions.minOrder, conditions.minOrderCurrency ?? offer.value.currency ?? 'RUB')}`)
+  }
   if (conditions.categoriesInclude.length > 0) {
     restriction(`Только категории: ${CATEGORY_LIST.format(conditions.categoriesInclude)}`)
   }
   if (conditions.categoriesExclude.length > 0) {
     restriction(`Не действует на категории: ${CATEGORY_LIST.format(conditions.categoriesExclude)}`)
   }
-  if (conditions.stackableWith.length === 0 && offer.kind === 'code') restriction('Не суммируется с другими скидками')
+  if (conditions.stackableWith !== null && conditions.stackableWith.length === 0 && offer.kind === 'code') {
+    restriction('Не суммируется с другими скидками')
+  }
   for (const requirement of conditions.requirements) restriction(REQUIREMENT_TEXT[requirement])
   for (const gotcha of offer.gotchas) restriction(gotcha)
 

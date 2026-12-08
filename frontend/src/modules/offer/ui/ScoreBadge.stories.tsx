@@ -41,3 +41,30 @@ export const Explainer = meta.story({
     await expect(canvas.getByText(/Шанс считается/)).toBeVisible()
   },
 })
+
+export const ManualApplied = meta.story({
+  args: { level: 'high', score: null, checkStatus: 'applied' },
+  play: async ({ canvas }) => {
+    const button = canvas.getByRole('button', { name: 'Проверен · сработал' })
+    await expect(button).toBeVisible()
+    await expect(button).toHaveAttribute('data-level', 'high')
+  },
+})
+
+export const ManualRejected = meta.story({
+  args: { level: 'low', score: null, checkStatus: 'rejected' },
+  play: async ({ canvas }) => {
+    const button = canvas.getByRole('button', { name: 'Не сработал' })
+    await expect(button).toBeVisible()
+    await expect(button).toHaveAttribute('data-level', 'low')
+  },
+})
+
+export const ManualInconclusive = meta.story({
+  args: { level: 'unknown', score: null, checkStatus: 'inconclusive' },
+  play: async ({ canvas }) => {
+    const button = canvas.getByRole('button', { name: 'Не удалось проверить' })
+    await expect(button).toBeVisible()
+    await expect(button).toHaveAttribute('data-level', 'unknown')
+  },
+})

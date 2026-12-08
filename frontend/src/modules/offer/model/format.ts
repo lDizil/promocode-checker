@@ -2,16 +2,24 @@ import { plural, type PluralForms } from '@/common/plural.ts'
 
 import type { Offer, OfferValue, VerificationMethod } from './offer.ts'
 
-const DECIMAL = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 0 })
+const DECIMAL_INT = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 0 })
+const DECIMAL_FRAC = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 })
+const PERCENT_FORMAT = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 })
 const CURRENCY_FORMATTERS = new Map<string, Intl.NumberFormat>()
 
 /** Amount with ru-RU grouping; currency formatters are created once and cached. */
 export function formatMoney(amount: number, currency: string | null): string {
-  if (currency === null) return DECIMAL.format(amount)
-  let formatter = CURRENCY_FORMATTERS.get(currency)
+  const fractionDigits = Number.isInteger(amount) ? 0 : 2
+  if (currency === null) return (fractionDigits === 0 ? DECIMAL_INT : DECIMAL_FRAC).format(amount)
+  const cacheKey = `${currency}:${fractionDigits}`
+  let formatter = CURRENCY_FORMATTERS.get(cacheKey)
   if (!formatter) {
-    formatter = new Intl.NumberFormat('ru-RU', { style: 'currency', currency, maximumFractionDigits: 0 })
-    CURRENCY_FORMATTERS.set(currency, formatter)
+    formatter = new Intl.NumberFormat('ru-RU', {
+      style: 'currency',
+      currency,
+      maximumFractionDigits: fractionDigits,
+    })
+    CURRENCY_FORMATTERS.set(cacheKey, formatter)
   }
   return formatter.format(amount)
 }
@@ -29,7 +37,7 @@ export function formatValue(value: OfferValue): string {
     case 'fixed':
       return `−${formatMoney(value.amount, value.currency)}`
     case 'percent':
-      return `−${value.amount}%`
+      return `−${PERCENT_FORMAT.format(value.amount)}%`
     case 'credit': {
       const base = formatMoney(value.amount, value.currency)
       return value.durationDays ? `${base} на ${formatDayCount(value.durationDays)}` : base
@@ -42,9 +50,9 @@ export function formatValue(value: OfferValue): string {
 /** Value plus the order threshold: «−300 ₽ на заказ от 1 500 ₽». */
 export function formatHeadline(offer: Pick<Offer, 'value' | 'conditions'>): string {
   const value = formatValue(offer.value)
-  const { minOrder } = offer.conditions
+  const { minOrder, minOrderCurrency } = offer.conditions
   if (minOrder === null || offer.value.kind === 'credit' || offer.value.kind === 'quota') return value
-  return `${value} на заказ от ${formatMoney(minOrder, offer.value.currency ?? 'RUB')}`
+  return `${value} на заказ от ${formatMoney(minOrder, minOrderCurrency ?? offer.value.currency ?? 'RUB')}`
 }
 
 const DATE = new Intl.DateTimeFormat('ru-RU', {

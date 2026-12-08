@@ -1,5 +1,5 @@
-import type { MerchantSummary } from '@/modules/merchant/index.ts'
-import type { Offer, OfferKind, OfferType } from '@/modules/offer/index.ts'
+import { toMerchantSummary, type MerchantSummary } from '@/modules/merchant/index.ts'
+import { toOffer, type Offer } from '@/modules/offer/index.ts'
 
 import type {
   DidYouMeanDto,
@@ -40,98 +40,6 @@ export interface HighlightPart {
 }
 
 export const RECENT_SEARCHES_LIMIT = 5
-
-const FREE_KINDS: Record<OfferType, OfferKind> = {
-  promo_code: 'code',
-  sale: 'sale',
-  cashback: 'cashback',
-  free_credit: 'free',
-  free_tier: 'free',
-  trial: 'free',
-  student: 'free',
-  startup: 'free',
-}
-
-const toDate = (value: string | null): Date | null => (value === null ? null : new Date(value))
-
-function toMerchantSummary(dto: SearchResultsDto['merchants'][number]): MerchantSummary {
-  return {
-    slug: dto.slug,
-    name: dto.name,
-    logoUrl: dto.logo_url,
-    category: dto.category,
-    categorySlug: dto.category_slug,
-    offerCount: dto.offer_count,
-    featured: dto.featured,
-  }
-}
-
-function toOffer(dto: SearchResultsDto['offers'][number]): Offer {
-  return {
-    id: dto.id,
-    type: dto.type,
-    kind: FREE_KINDS[dto.type],
-    categorySlug: dto.category_slug,
-    merchant: { slug: dto.merchant.slug, name: dto.merchant.name, logoUrl: dto.merchant.logo_url },
-    title: dto.title,
-    description: dto.description_short,
-    mechanicText: dto.mechanic_text,
-    code: dto.code,
-    value: {
-      amount: dto.value.amount,
-      currency: dto.value.currency,
-      kind: dto.value.kind,
-      durationDays: dto.value.duration_days,
-      label: dto.value.label,
-    },
-    conditions: {
-      minOrder: dto.conditions.min_order,
-      customerType: dto.conditions.customer_type,
-      stackableWith: dto.conditions.stackable_with,
-      platform: dto.conditions.platform,
-      categoriesInclude: dto.conditions.categories_include,
-      categoriesExclude: dto.conditions.categories_exclude,
-      requirements: dto.conditions.requirements,
-    },
-    availability: dto.availability,
-    startsAt: toDate(dto.starts_at),
-    expiresAt: toDate(dto.expires_at),
-    endedAt: toDate(dto.ended_at),
-    afterEnd: dto.after_end,
-    gotchas: dto.gotchas,
-    eligibility: dto.eligibility
-      ? {
-          region: dto.eligibility.region,
-          accountType: dto.eligibility.account_type,
-          accountRule: dto.eligibility.account_rule,
-          duration: dto.eligibility.duration,
-          requirementsNote: dto.eligibility.requirements_note,
-        }
-      : null,
-    howToGet: dto.how_to_get,
-    failReasons: dto.fail_reasons,
-    history: dto.history.map((item) => ({
-      date: new Date(item.date),
-      title: item.title,
-      description: item.description,
-      state: item.state,
-    })),
-    changedNote: dto.changed_note,
-    audience: dto.audience,
-    source: dto.source,
-    targetUrl: dto.target_url,
-    adMarking: dto.ad_marking,
-    verification: {
-      lastCheckedAt: toDate(dto.verification.last_checked_at),
-      method: dto.verification.method,
-      score: dto.verification.score,
-      success7d: dto.verification.success_7d,
-      fail7d: dto.verification.fail_7d,
-    },
-    lifecycle: dto.lifecycle,
-    isEnded: dto.lifecycle === 'ended' || dto.lifecycle === 'expired',
-  }
-}
 
 export function toSearchSuggest(dto: SearchSuggestResponseDto): SearchSuggestResponse {
   return {

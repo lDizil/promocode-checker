@@ -23,13 +23,14 @@ function buildSeeds(now: Date): Record<string, MerchantSeed> {
     category_slug: string,
     offerCount: number,
     featured: boolean,
-    extra: Partial<Pick<MerchantDto, 'how_to_apply' | 'faq' | 'last_working_code_at'>> = {},
+    extra: Partial<Pick<MerchantDto, 'description' | 'how_to_apply' | 'faq' | 'last_working_code_at'>> = {},
   ): MerchantSeed => ({
     dto: {
       slug,
       name,
       logo_url: logo_url ? publicAssetUrl(logo_url) : null,
       site_url,
+      description: extra.description ?? null,
       category,
       category_slug,
       updated_at: updated,

@@ -8,7 +8,7 @@ import { MerchantAvatar } from '@/modules/merchant/index.ts'
 
 import { buildConditions } from '../model/conditions.ts'
 import { formatAgo, formatDate, formatHeadline, formatVerificationMethod } from '../model/format.ts'
-import { scoreLevel, type Offer, type SourceKind } from '../model/offer.ts'
+import { scoreLevel, type CheckStatus, type Offer, type SourceKind } from '../model/offer.ts'
 import { AdLabel } from './AdLabel.tsx'
 import { AvailabilityBadge } from './AvailabilityBadge.tsx'
 import { CodeBox } from './CodeBox.tsx'
@@ -57,6 +57,19 @@ const REQUIREMENT_SHORT: Record<Offer['conditions']['requirements'][number], str
   student_status: 'нужен статус студента',
 }
 
+function compactCheckLabel(checkStatus: CheckStatus | null | undefined): string {
+  switch (checkStatus) {
+    case 'applied':
+      return 'сработал'
+    case 'rejected':
+      return 'не сработал'
+    case 'inconclusive':
+      return 'не удалось проверить'
+    default:
+      return 'ещё не проверен'
+  }
+}
+
 export interface OfferCardProps {
   offer: Offer
   now: Date
@@ -89,10 +102,18 @@ export function OfferCard({
   const level = scoreLevel(offer)
   const isFree = offer.kind === 'free'
   const headline = formatHeadline(offer)
-  const sourceTag = SOURCE_TAG[offer.source.kind]
+  const sourceTag = offer.source ? SOURCE_TAG[offer.source.kind] : null
   const tag = isFree ? { tone: 'success' as TagTone, label: 'Официально' } : sourceTag
   const checkedAt = offer.verification.lastCheckedAt
   const totalReviews = offer.verification.success7d + offer.verification.fail7d
+  const lowBannerText =
+    level !== 'low'
+      ? null
+      : totalReviews > 0
+        ? `Много жалоб за неделю: ${offer.verification.fail7d} из ${totalReviews} не сработали`
+        : offer.verification.checkStatus === 'rejected'
+          ? 'Последняя проверка: код не сработал'
+          : null
   const meta = isFree
     ? [FREE_TYPE[offer.type], checkedAt ? `проверено ${formatDate(checkedAt)}` : 'ещё не проверен'].join(' · ')
     : [
@@ -115,7 +136,9 @@ export function OfferCard({
         ? [offer.code ?? headline, endedDate ? `завершён ${formatDate(endedDate)}` : 'завершён']
         : [
             offer.code ?? headline,
-            offer.verification.score === null ? 'ещё не проверен' : `шанс ${offer.verification.score}`,
+            offer.verification.score === null
+              ? compactCheckLabel(offer.verification.checkStatus)
+              : `шанс ${offer.verification.score}`,
             checkedAt ? formatAgo(checkedAt, now) : null,
           ]
 
@@ -143,7 +166,7 @@ export function OfferCard({
         <p className={`text-title ${styles.compactValue}`}>{valueNode}</p>
         <div className={styles.compactFoot}>
           <p className={`text-body-sm ${styles.compactMeta}`}>{compactMeta.filter(Boolean).join(' · ')}</p>
-          <Tag tone={tag.tone}>{tag.label}</Tag>
+          {tag && <Tag tone={tag.tone}>{tag.label}</Tag>}
         </div>
       </article>
     )
@@ -173,11 +196,7 @@ export function OfferCard({
         </div>
       )}
 
-      {level === 'low' && (
-        <p className={styles.lowBanner}>
-          Много жалоб за неделю: {offer.verification.fail7d} из {totalReviews} не сработали
-        </p>
-      )}
+      {lowBannerText && <p className={styles.lowBanner}>{lowBannerText}</p>}
 
       <p className={`text-value ${styles.value}`}>{headline}</p>
 
@@ -194,18 +213,20 @@ export function OfferCard({
               <Icon icon={MECHANIC[offer.kind].icon} size={16} />
               <span className="text-body-sm">{offer.mechanicText ?? MECHANIC[offer.kind].text}</span>
             </p>
-            <Button
-              variant="secondary"
-              block
-              external
-              render={<a href={offer.targetUrl} target="_blank" rel="noreferrer" />}
-            >
-              {isFree
-                ? offer.availability?.status === 'no'
-                  ? 'Подробнее об условиях'
-                  : 'Получить на сайте'
-                : 'Перейти в магазин'}
-            </Button>
+            {offer.targetUrl !== '' && (
+              <Button
+                variant="secondary"
+                block
+                external
+                render={<a href={offer.targetUrl} target="_blank" rel="noreferrer" />}
+              >
+                {isFree
+                  ? offer.availability?.status === 'no'
+                    ? 'Подробнее об условиях'
+                    : 'Получить на сайте'
+                  : 'Перейти в магазин'}
+              </Button>
+            )}
           </div>
         )
       )}
@@ -218,7 +239,7 @@ export function OfferCard({
           />
         ) : (
           <>
-            <ScoreBadge level={level} score={offer.verification.score} />
+            <ScoreBadge level={level} score={offer.verification.score} checkStatus={offer.verification.checkStatus} />
             {!offer.isEnded && offer.verification.score !== null && (
               <ScoreBar
                 level={level}
@@ -233,26 +254,30 @@ export function OfferCard({
 
       <div className={styles.metaRow}>
         <p className={`text-caption ${styles.meta}`}>{meta}</p>
-        <Tag tone={tag.tone}>{tag.label}</Tag>
+        {tag && <Tag tone={tag.tone}>{tag.label}</Tag>}
       </div>
 
       <ConditionList columns={context === 'merchant' ? 1 : 2} conditions={buildConditions(offer, now)} />
 
-      <footer className={styles.footer}>
-        {offer.isEnded ? (
-          <p className={`text-caption ${styles.endedText}`}>
-            {endedDate ? `Завершён ${formatDate(endedDate)}` : 'Завершён'}
-          </p>
-        ) : (
-          feedbackSlot && <div className={styles.feedback}>{feedbackSlot}</div>
-        )}
-        <div className={styles.footerMeta}>
-          <div className={styles.source}>
-            <SourceLink source={offer.source} />
+      {(offer.isEnded || feedbackSlot || offer.source || detailsLink) && (
+        <footer className={styles.footer}>
+          {offer.isEnded ? (
+            <p className={`text-caption ${styles.endedText}`}>
+              {endedDate ? `Завершён ${formatDate(endedDate)}` : 'Завершён'}
+            </p>
+          ) : (
+            feedbackSlot && <div className={styles.feedback}>{feedbackSlot}</div>
+          )}
+          <div className={styles.footerMeta}>
+            {offer.source && (
+              <div className={styles.source}>
+                <SourceLink source={offer.source} />
+              </div>
+            )}
+            {detailsLink && <div className={styles.details}>{detailsLink}</div>}
           </div>
-          {detailsLink && <div className={styles.details}>{detailsLink}</div>}
-        </div>
-      </footer>
+        </footer>
+      )}
     </article>
   )
 }
