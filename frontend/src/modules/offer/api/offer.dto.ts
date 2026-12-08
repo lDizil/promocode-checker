@@ -28,11 +28,12 @@ export const offerValueDto = z.object({
 
 export const offerConditionsDto = z.object({
   min_order: z.number().nonnegative().nullable(),
+  min_order_currency: z.string().length(3).nullable().default('RUB'),
   categories_include: z.array(z.string()),
   categories_exclude: z.array(z.string()),
-  customer_type: z.enum(['all', 'new', 'existing']),
-  stackable_with: z.array(z.string()),
-  platform: z.enum(['web', 'app', 'both']),
+  customer_type: z.enum(['unknown', 'all', 'new', 'existing']),
+  stackable_with: z.array(z.string()).nullable(),
+  platform: z.enum(['unknown', 'both', 'web', 'app']),
   region_allow: z.array(z.string()),
   region_deny: z.array(z.string()),
   requirements: z.array(requirementDto),
@@ -43,12 +44,19 @@ export const availabilityDto = z.object({
   reason: z.string().nullable(),
 })
 
+export const checkContextDto = z.object({
+  customer_type: z.enum(['unknown', 'all', 'new', 'existing']).nullable(),
+  platform: z.enum(['unknown', 'both', 'web', 'app']).nullable(),
+})
+
 export const verificationDto = z.object({
   last_checked_at: z.iso.datetime({ offset: true }).nullable(),
   method: z.enum(['api', 'cart_test', 'crowd', 'manual']).nullable(),
   score: z.number().int().min(0).max(100).nullable(),
   success_7d: z.number().int().nonnegative(),
   fail_7d: z.number().int().nonnegative(),
+  check_status: z.enum(['applied', 'rejected', 'inconclusive']).nullable().default(null),
+  check_context: checkContextDto.nullable().default(null),
 })
 
 export const sourceDto = z.object({
@@ -115,8 +123,8 @@ export const offerDto = z.object({
   history: z.array(offerHistoryItemDto).default([]),
   changed_note: z.string().nullable().default(null),
   audience: z.array(z.enum(['individual', 'student', 'business'])).default(['individual']),
-  source: sourceDto,
-  target_url: z.url(),
+  source: sourceDto.nullable(),
+  target_url: z.union([z.literal(''), z.url()]),
   ad_marking: adMarkingDto.nullable(),
   verification: verificationDto,
   lifecycle: z.enum(['active', 'changed', 'expired', 'ended']),

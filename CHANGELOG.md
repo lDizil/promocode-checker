@@ -15,6 +15,9 @@
 - `BR-781`: подробный план реализации проекта по фазам в `docs/ROADMAP.md`.
 - `BR-781`: добавлен `CHANGELOG.md` и правило его обязательного обновления в `AGENTS.md`.
 
+### Changed
+- `BR-787`: фронтенд адаптирован к OpenAPI `/api/v1/*` бэкенда (`merchants`, `promocodes`) со строгой Zod-валидацией; `pnpm dev` переключён на реальный API через proxy (`VITE_API_MOCKS=off`, SSR `API_ORIGIN`) с сохранением `pnpm dev:mocks`, Storybook и GitHub Pages на MSW; неподключённые формы отзывов и отправки кодов скрываются в режиме реального API.
+
 ## [0.1.0] - 2026-11-23
 
 ### Added

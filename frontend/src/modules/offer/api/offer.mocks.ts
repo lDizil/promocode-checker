@@ -38,6 +38,7 @@ const base = (now: Date): Omit<OfferDto, 'id' | 'title' | 'code' | 'value'> => (
   mechanic_text: null,
   conditions: {
     min_order: null,
+    min_order_currency: 'RUB',
     categories_include: [],
     categories_exclude: [],
     customer_type: 'all',
@@ -62,7 +63,15 @@ const base = (now: Date): Omit<OfferDto, 'id' | 'title' | 'code' | 'value'> => (
   source: { kind: 'partner_api', name: 'Admitad', url: null },
   target_url: 'https://samokat.ru/',
   ad_marking: null,
-  verification: { last_checked_at: ago(now, 2 * HOUR), method: 'api', score: 80, success_7d: 10, fail_7d: 2 },
+  verification: {
+    last_checked_at: ago(now, 2 * HOUR),
+    method: 'api',
+    score: 80,
+    success_7d: 10,
+    fail_7d: 2,
+    check_status: null,
+    check_context: null,
+  },
   lifecycle: 'active',
 })
 
@@ -93,7 +102,14 @@ export function samokatOffers(now: Date): OfferDto[] {
       conditions: { ...b.conditions, min_order: 1500, customer_type: 'new', platform: 'app' },
       expires_at: '2026-11-30T23:59:59+03:00',
       ad_marking: { advertiser: 'ООО «Самокат»', inn: '0000000000', erid: '2VtzqvXYZ12' },
-      verification: { last_checked_at: ago(now, 2 * HOUR), method: 'api', score: 86, success_7d: 41, fail_7d: 6 },
+      verification: {
+        ...b.verification,
+        last_checked_at: ago(now, 2 * HOUR),
+        method: 'api',
+        score: 86,
+        success_7d: 41,
+        fail_7d: 6,
+      },
       fail_reasons: [
         { reason: 'только первый заказ', count: 4 },
         { reason: 'сумма меньше 1\u00a0500\u00a0₽', count: 2 },
@@ -128,7 +144,14 @@ export function samokatOffers(now: Date): OfferDto[] {
       conditions: { ...b.conditions, min_order: 2000, categories_include: ['Готовая еда'] },
       expires_at: '2026-11-20T23:59:59+03:00',
       source: { kind: 'user_submission', name: null, url: null },
-      verification: { last_checked_at: ago(now, 26 * HOUR), method: 'crowd', score: 58, success_7d: 7, fail_7d: 5 },
+      verification: {
+        ...b.verification,
+        last_checked_at: ago(now, 26 * HOUR),
+        method: 'crowd',
+        score: 58,
+        success_7d: 7,
+        fail_7d: 5,
+      },
     },
     {
       ...b,
@@ -139,7 +162,14 @@ export function samokatOffers(now: Date): OfferDto[] {
       value: value(0, 'fixed', '2 по цене 1'),
       expires_at: '2026-12-31T23:59:59+03:00',
       source: { kind: 'official_page', name: null, url: 'https://samokat.ru/promo' },
-      verification: { last_checked_at: ago(now, 5 * HOUR), method: 'manual', score: 74, success_7d: 12, fail_7d: 3 },
+      verification: {
+        ...b.verification,
+        last_checked_at: ago(now, 5 * HOUR),
+        method: 'manual',
+        score: 74,
+        success_7d: 12,
+        fail_7d: 3,
+      },
     },
     {
       ...b,
@@ -149,7 +179,14 @@ export function samokatOffers(now: Date): OfferDto[] {
       value: value(500),
       conditions: { ...b.conditions, min_order: 3000 },
       source: { kind: 'user_submission', name: null, url: null },
-      verification: { last_checked_at: ago(now, 72 * HOUR), method: 'crowd', score: 22, success_7d: 3, fail_7d: 11 },
+      verification: {
+        ...b.verification,
+        last_checked_at: ago(now, 72 * HOUR),
+        method: 'crowd',
+        score: 22,
+        success_7d: 3,
+        fail_7d: 11,
+      },
     },
     {
       ...b,
@@ -158,7 +195,14 @@ export function samokatOffers(now: Date): OfferDto[] {
       code: 'AUTUMN200',
       value: value(200),
       ended_at: '2026-11-01T00:00:00+03:00',
-      verification: { last_checked_at: null, method: null, score: null, success_7d: 0, fail_7d: 0 },
+      verification: {
+        ...b.verification,
+        last_checked_at: null,
+        method: null,
+        score: null,
+        success_7d: 0,
+        fail_7d: 0,
+      },
       lifecycle: 'ended',
     },
   ]
@@ -187,7 +231,14 @@ export function allMockOffers(now: Date): OfferDto[] {
       expires_at: '2026-11-15T23:59:59+03:00',
       target_url: 'https://www.ozon.ru/',
       ad_marking: { advertiser: 'ООО «Интернет Решения»', inn: '7704217370', erid: '2VtzqwOZON6' },
-      verification: { last_checked_at: ago(now, 40 * MIN), method: 'api', score: 79, success_7d: 22, fail_7d: 5 },
+      verification: {
+        ...b.verification,
+        last_checked_at: ago(now, 40 * MIN),
+        method: 'api',
+        score: 79,
+        success_7d: 22,
+        fail_7d: 5,
+      },
     },
     {
       ...b,
@@ -200,7 +251,14 @@ export function allMockOffers(now: Date): OfferDto[] {
       conditions: { ...b.conditions, customer_type: 'new', platform: 'both' },
       target_url: 'https://eda.yandex.ru/',
       ad_marking: { advertiser: 'ООО «Яндекс.Еда»', inn: '9705114405', erid: '2VtzqxEDA25' },
-      verification: { last_checked_at: ago(now, 1 * HOUR), method: 'api', score: 81, success_7d: 18, fail_7d: 4 },
+      verification: {
+        ...b.verification,
+        last_checked_at: ago(now, 1 * HOUR),
+        method: 'api',
+        score: 81,
+        success_7d: 18,
+        fail_7d: 4,
+      },
     },
     {
       ...b,
@@ -242,6 +300,7 @@ export function allMockOffers(now: Date): OfferDto[] {
       },
       target_url: 'https://yandex.cloud/',
       verification: {
+        ...b.verification,
         last_checked_at: '2026-11-11T12:00:00+03:00',
         method: 'manual',
         score: null,
@@ -280,6 +339,7 @@ export function allMockOffers(now: Date): OfferDto[] {
       source: { kind: 'official_page', name: 'GitHub Education', url: 'https://education.github.com/pack' },
       target_url: 'https://education.github.com/pack',
       verification: {
+        ...b.verification,
         last_checked_at: '2026-11-05T12:00:00+03:00',
         method: 'manual',
         score: null,
@@ -317,6 +377,7 @@ export function allMockOffers(now: Date): OfferDto[] {
       source: { kind: 'official_page', name: 'Cloudflare Pricing', url: 'https://www.cloudflare.com/plans/' },
       target_url: 'https://www.cloudflare.com/',
       verification: {
+        ...b.verification,
         last_checked_at: '2026-10-29T12:00:00+03:00',
         method: 'manual',
         score: null,
@@ -358,6 +419,7 @@ export function allMockOffers(now: Date): OfferDto[] {
       },
       target_url: 'https://developers.sber.ru/portal/products/gigachat-api',
       verification: {
+        ...b.verification,
         last_checked_at: '2026-11-14T12:00:00+03:00',
         method: 'manual',
         score: null,
@@ -384,6 +446,7 @@ export function allMockOffers(now: Date): OfferDto[] {
       source: { kind: 'official_page', name: 'OpenAI Platform', url: 'https://platform.openai.com/' },
       target_url: 'https://platform.openai.com/',
       verification: {
+        ...b.verification,
         last_checked_at: '2026-11-10T12:00:00+03:00',
         method: 'manual',
         score: null,
@@ -410,6 +473,7 @@ export function allMockOffers(now: Date): OfferDto[] {
       source: { kind: 'official_page', name: 'AWS Free Tier', url: 'https://aws.amazon.com/free/' },
       target_url: 'https://aws.amazon.com/free/',
       verification: {
+        ...b.verification,
         last_checked_at: '2026-11-08T12:00:00+03:00',
         method: 'manual',
         score: null,
@@ -438,6 +502,7 @@ export function allMockOffers(now: Date): OfferDto[] {
       source: { kind: 'official_page', name: 'Timeweb Cloud', url: 'https://timeweb.cloud/' },
       target_url: 'https://timeweb.cloud/',
       verification: {
+        ...b.verification,
         last_checked_at: '2026-11-12T12:00:00+03:00',
         method: 'manual',
         score: null,
@@ -460,6 +525,7 @@ export function allMockOffers(now: Date): OfferDto[] {
       source: { kind: 'official_page', name: 'Timeweb Cloud', url: 'https://timeweb.cloud/' },
       target_url: 'https://timeweb.cloud/',
       verification: {
+        ...b.verification,
         last_checked_at: '2026-10-15T12:00:00+03:00',
         method: 'manual',
         score: null,
@@ -479,7 +545,14 @@ export function allMockOffers(now: Date): OfferDto[] {
       value: value(10, 'percent'),
       conditions: { ...b.conditions, min_order: 2500 },
       target_url: 'https://www.ozon.ru/',
-      verification: { last_checked_at: ago(now, 4 * HOUR), method: 'api', score: 76, success_7d: 15, fail_7d: 3 },
+      verification: {
+        ...b.verification,
+        last_checked_at: ago(now, 4 * HOUR),
+        method: 'api',
+        score: 76,
+        success_7d: 15,
+        fail_7d: 3,
+      },
     },
     {
       ...b,
@@ -493,7 +566,14 @@ export function allMockOffers(now: Date): OfferDto[] {
       value: value(20, 'percent'),
       conditions: { ...b.conditions, categories_include: ['Одежда'] },
       target_url: 'https://www.wildberries.ru/',
-      verification: { last_checked_at: ago(now, 6 * HOUR), method: 'manual', score: 71, success_7d: 8, fail_7d: 2 },
+      verification: {
+        ...b.verification,
+        last_checked_at: ago(now, 6 * HOUR),
+        method: 'manual',
+        score: 71,
+        success_7d: 8,
+        fail_7d: 2,
+      },
     },
     {
       ...b,
@@ -505,7 +585,14 @@ export function allMockOffers(now: Date): OfferDto[] {
       value: value(20, 'percent'),
       conditions: { ...b.conditions, customer_type: 'all' },
       target_url: 'https://www.litres.ru/',
-      verification: { last_checked_at: ago(now, 3 * HOUR), method: 'api', score: 83, success_7d: 19, fail_7d: 2 },
+      verification: {
+        ...b.verification,
+        last_checked_at: ago(now, 3 * HOUR),
+        method: 'api',
+        score: 83,
+        success_7d: 19,
+        fail_7d: 2,
+      },
     },
     {
       ...b,
@@ -517,7 +604,14 @@ export function allMockOffers(now: Date): OfferDto[] {
       value: value(400),
       conditions: { ...b.conditions, min_order: 2000, customer_type: 'new' },
       target_url: 'https://www.perekrestok.ru/',
-      verification: { last_checked_at: ago(now, 5 * HOUR), method: 'api', score: 82, success_7d: 16, fail_7d: 3 },
+      verification: {
+        ...b.verification,
+        last_checked_at: ago(now, 5 * HOUR),
+        method: 'api',
+        score: 82,
+        success_7d: 16,
+        fail_7d: 3,
+      },
     },
     {
       ...b,
@@ -529,7 +623,14 @@ export function allMockOffers(now: Date): OfferDto[] {
       value: value(500),
       conditions: { ...b.conditions, min_order: 2500, customer_type: 'new' },
       target_url: 'https://kuper.ru/',
-      verification: { last_checked_at: ago(now, 7 * HOUR), method: 'api', score: 77, success_7d: 13, fail_7d: 4 },
+      verification: {
+        ...b.verification,
+        last_checked_at: ago(now, 7 * HOUR),
+        method: 'api',
+        score: 77,
+        success_7d: 13,
+        fail_7d: 4,
+      },
     },
     {
       ...b,
@@ -541,7 +642,14 @@ export function allMockOffers(now: Date): OfferDto[] {
       value: value(1000),
       conditions: { ...b.conditions, min_order: 5000, customer_type: 'new' },
       target_url: 'https://megamarket.ru/',
-      verification: { last_checked_at: ago(now, 3 * HOUR), method: 'api', score: 73, success_7d: 11, fail_7d: 4 },
+      verification: {
+        ...b.verification,
+        last_checked_at: ago(now, 3 * HOUR),
+        method: 'api',
+        score: 73,
+        success_7d: 11,
+        fail_7d: 4,
+      },
     },
     {
       ...b,
@@ -553,29 +661,52 @@ export function allMockOffers(now: Date): OfferDto[] {
       value: value(10, 'percent', '−10% до 2\u00a0000\u00a0₽'),
       conditions: { ...b.conditions, min_order: 7000 },
       target_url: 'https://travel.yandex.ru/',
-      verification: { last_checked_at: ago(now, 4 * HOUR), method: 'api', score: 78, success_7d: 9, fail_7d: 2 },
+      verification: {
+        ...b.verification,
+        last_checked_at: ago(now, 4 * HOUR),
+        method: 'api',
+        score: 78,
+        success_7d: 9,
+        fail_7d: 2,
+      },
     },
   ]
 }
 
+export type OfferDtoOverrides = Omit<Partial<OfferDto>, 'conditions' | 'verification'> & {
+  conditions?: Partial<OfferDto['conditions']>
+  verification?: Partial<OfferDto['verification']>
+}
+
 /** Random but seedable offer; pass a faker seeded per story so screenshots stay stable. */
-export function makeOfferDto(faker: Faker, now: Date, overrides: Partial<OfferDto> = {}): OfferDto {
+export function makeOfferDto(faker: Faker, now: Date, overrides: OfferDtoOverrides = {}): OfferDto {
   const success = faker.number.int({ min: 0, max: 60 })
   const fail = faker.number.int({ min: 0, max: 20 })
+  const baseOffer = base(now)
+  const defaultVerification: OfferDto['verification'] = {
+    last_checked_at: ago(now, faker.number.int({ min: 1, max: 240 }) * 60_000),
+    method: faker.helpers.arrayElement(['api', 'crowd', 'manual']),
+    score: faker.number.int({ min: 0, max: 100 }),
+    success_7d: success,
+    fail_7d: fail,
+    check_status: null,
+    check_context: null,
+  }
   return {
-    ...base(now),
+    ...baseOffer,
     id: faker.string.alphanumeric(8),
     title: faker.commerce.productName(),
     code: faker.string.alphanumeric({ length: 8, casing: 'upper' }),
     value: value(faker.number.int({ min: 1, max: 20 }) * 100),
-    verification: {
-      last_checked_at: ago(now, faker.number.int({ min: 1, max: 240 }) * 60_000),
-      method: faker.helpers.arrayElement(['api', 'crowd', 'manual']),
-      score: faker.number.int({ min: 0, max: 100 }),
-      success_7d: success,
-      fail_7d: fail,
-    },
     ...overrides,
+    conditions: {
+      ...baseOffer.conditions,
+      ...overrides.conditions,
+    },
+    verification: {
+      ...defaultVerification,
+      ...overrides.verification,
+    },
   }
 }
 

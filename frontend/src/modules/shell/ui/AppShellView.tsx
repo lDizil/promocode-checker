@@ -1,6 +1,7 @@
 import { Link, useRouterState } from '@tanstack/react-router'
 import { useState, type ReactNode } from 'react'
 
+import { apiFeatures } from '@/common/api-mode.ts'
 import { PromoBlock } from '@/common/ui/PromoBlock/index.ts'
 import type { ThemeValue } from '@/common/ui/ThemeToggle/index.ts'
 
@@ -23,7 +24,8 @@ export function AppShellView({ children, promo, theme, onThemeChange }: AppShell
   const [menuOpen, setMenuOpen] = useState(false)
   const pathname = useRouterState({ select: (state) => state.location.pathname })
   const isHome = pathname === '/'
-  const resolvedPromo = promo === undefined ? <PromoBlock actionRender={<Link to="/submit" />} /> : promo
+  const resolvedPromo =
+    promo === undefined ? apiFeatures.submissions ? <PromoBlock actionRender={<Link to="/submit" />} /> : null : promo
 
   return (
     <div className={styles.root}>

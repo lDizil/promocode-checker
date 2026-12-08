@@ -1,5 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router'
 
+import { isMockApi } from '@/common/api-mode.ts'
 import { resolveCatalogBranch } from '@/modules/catalog/index.ts'
 import { merchantQueries } from '@/modules/merchant/index.ts'
 import { isConnectionOnline, OfflineDataUnavailableError } from '@/modules/network/index.ts'
@@ -23,10 +24,11 @@ export const Route = createFileRoute('/catalog/')({
   },
   head: () => {
     const branch = resolveCatalogBranch('all')!
+    const description = isMockApi ? branch.description : 'Проверенные промокоды с актуальными условиями в одном списке'
     return {
       meta: [
         { title: 'Каталог промокодов и бесплатных офферов | Рабочий код' },
-        { name: 'description', content: branch.description },
+        { name: 'description', content: description },
       ],
     }
   },

@@ -50,3 +50,16 @@ export const SingleOffer = meta.story({
 export const NoOffers = meta.story({
   args: { merchant: lamoda, activeCount: 0, updatedAgo: '3 дня назад' },
 })
+
+export const NoSiteUrlOrUpdatedAt = meta.story({
+  args: {
+    merchant: { ...samokat, siteUrl: '' },
+    activeCount: 2,
+    updatedAgo: null,
+  },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText('2 активных оффера')).toBeVisible()
+    await expect(canvas.queryByText(/обновлено/)).not.toBeInTheDocument()
+    await expect(canvas.queryByRole('link', { name: 'Сайт магазина' })).not.toBeInTheDocument()
+  },
+})

@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
 
+import { apiFeatures, isMockApi } from '@/common/api-mode.ts'
 import { plural, type PluralForms } from '@/common/plural.ts'
 import { Button, IconButton } from '@/common/ui/Button/index.ts'
 import { EmptyState } from '@/common/ui/EmptyState/index.ts'
@@ -134,13 +135,18 @@ export function CatalogPage({ branchSlug, now, filters: search, onFiltersChange 
       ? branchOffers.filter((offer) => !(offer.kind === 'free' && offer.availability?.status === 'no'))
       : branchOffers
 
+  const branchDescription =
+    !isMockApi && branch.fullSlug === 'all'
+      ? 'Проверенные промокоды с актуальными условиями в одном списке'
+      : branch.description
+
   return (
     <>
       {!online && <OfflineBanner />}
       <main className={styles.page}>
         <header className={styles.head}>
           <h1 className="text-h1">{branch.title}</h1>
-          <p className={`${styles.description} text-body-sm`}>{branch.description}</p>
+          <p className={`${styles.description} text-body-sm`}>{branchDescription}</p>
         </header>
 
         <div className={styles.mobileTabs}>
@@ -284,11 +290,13 @@ export function CatalogPage({ branchSlug, now, filters: search, onFiltersChange 
                         copied={copiedId === offer.id}
                         onCopy={() => copy(offer)}
                         feedbackSlot={
-                          <OfferFeedback
-                            key={offer.id}
-                            offerId={offer.id}
-                            mode={offer.kind === 'free' ? 'free' : 'promo'}
-                          />
+                          apiFeatures.feedback ? (
+                            <OfferFeedback
+                              key={offer.id}
+                              offerId={offer.id}
+                              mode={offer.kind === 'free' ? 'free' : 'promo'}
+                            />
+                          ) : undefined
                         }
                         detailsLink={
                           <IconButton

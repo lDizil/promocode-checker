@@ -9,8 +9,8 @@ import styles from './MerchantHeader.module.css'
 export interface MerchantHeaderProps {
   merchant: Merchant
   activeCount: number
-  /** Already formatted by the page: «2 ч назад» (DESIGN_SPEC 3.14). */
-  updatedAgo: string
+  /** Already formatted by the page: «2 ч назад» (DESIGN_SPEC 3.14); omitted when null or empty. */
+  updatedAgo?: string | null
   className?: string
 }
 
@@ -23,20 +23,23 @@ export function MerchantHeader({ merchant, activeCount, updatedAgo, className }:
         <div className={styles.text}>
           <h1 className={[styles.title, 'text-h1'].join(' ')}>Промокоды {merchant.name}</h1>
           <p className={[styles.caption, 'text-caption'].join(' ')}>
-            {formatActiveOffers(activeCount)} · обновлено {updatedAgo}
+            {formatActiveOffers(activeCount)}
+            {updatedAgo ? ` · обновлено ${updatedAgo}` : ''}
           </p>
         </div>
       </div>
-      <Button
-        variant="secondary"
-        size="sm"
-        render={<a href={merchant.siteUrl} target="_blank" rel="noopener noreferrer" />}
-      >
-        <span className={styles.siteLabel}>
-          Сайт магазина
-          <Icon icon={icons.ExternalLink} size={16} />
-        </span>
-      </Button>
+      {merchant.siteUrl !== '' && (
+        <Button
+          variant="secondary"
+          size="sm"
+          render={<a href={merchant.siteUrl} target="_blank" rel="noopener noreferrer" />}
+        >
+          <span className={styles.siteLabel}>
+            Сайт магазина
+            <Icon icon={icons.ExternalLink} size={16} />
+          </span>
+        </Button>
+      )}
     </header>
   )
 }

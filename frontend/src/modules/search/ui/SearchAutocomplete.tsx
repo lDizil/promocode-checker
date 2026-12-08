@@ -1,6 +1,7 @@
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useRef, useState } from 'react'
 
+import { apiFeatures } from '@/common/api-mode.ts'
 import { plural, type PluralForms } from '@/common/plural.ts'
 import { Autocomplete, type AutocompleteGroupData, type AutocompleteOption } from '@/common/ui/Autocomplete/index.ts'
 import { IconButton } from '@/common/ui/Button/index.ts'
@@ -250,14 +251,16 @@ export function SearchAutocomplete({
               </Link>
             </p>
           )}
-          <Link
-            className={[styles.emptyLink, 'text-body-sm-strong'].join(' ')}
-            to="/submit"
-            search={{ m: trimmed }}
-            onClick={closeAndNotify}
-          >
-            Прислать код для „{trimmed}“ →
-          </Link>
+          {apiFeatures.submissions && (
+            <Link
+              className={[styles.emptyLink, 'text-body-sm-strong'].join(' ')}
+              to="/submit"
+              search={{ m: trimmed }}
+              onClick={closeAndNotify}
+            >
+              Прислать код для „{trimmed}“ →
+            </Link>
+          )}
         </div>
       )
     ) : undefined

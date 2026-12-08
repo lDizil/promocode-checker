@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
 
+import { apiFeatures } from '@/common/api-mode.ts'
 import { PromoBlock } from '@/common/ui/PromoBlock/index.ts'
 import type { ThemeValue } from '@/common/ui/ThemeToggle/index.ts'
 import { useThemePreference } from '@/modules/theme/index.ts'
@@ -20,7 +21,8 @@ export function AppShell({ children, promo }: AppShellProps) {
     void saveTheme(next)
   }
 
-  const resolvedPromo = promo === undefined ? <PromoBlock actionRender={<Link to="/submit" />} /> : promo
+  const resolvedPromo =
+    promo === undefined ? apiFeatures.submissions ? <PromoBlock actionRender={<Link to="/submit" />} /> : null : promo
 
   return (
     <AppShellView theme={theme} onThemeChange={changeTheme} promo={resolvedPromo}>

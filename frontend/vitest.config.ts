@@ -20,6 +20,9 @@ export default mergeConfig(
         {
           extends: true,
           plugins: [storybookTest({ configDir: '.storybook' })],
+          define: {
+            'import.meta.env.VITE_API_MOCKS': JSON.stringify('on'),
+          },
           test: {
             name: 'storybook',
             browser: {

@@ -132,6 +132,142 @@ const noScoreOffer = toOffer(
   }),
 )
 
+faker.seed(16)
+const manualAppliedOffer = toOffer(
+  makeOfferDto(faker, STORY_NOW, {
+    merchant: { slug: 'demo-food', name: 'Demo Food', logo_url: null },
+    title: 'Промокод DEMO10',
+    code: 'DEMO10',
+    value: { amount: 10, currency: null, kind: 'percent', duration_days: null, label: null },
+    conditions: {
+      min_order: 1000,
+      min_order_currency: 'RUB',
+      customer_type: 'new',
+      stackable_with: null,
+      platform: 'web',
+    },
+    source: null,
+    verification: {
+      last_checked_at: '2026-11-16T11:30:00+03:00',
+      method: 'manual',
+      score: null,
+      success_7d: 0,
+      fail_7d: 0,
+      check_status: 'applied',
+      check_context: { customer_type: 'new', platform: 'web' },
+    },
+  }),
+)
+
+faker.seed(17)
+const manualRejectedOffer = toOffer(
+  makeOfferDto(faker, STORY_NOW, {
+    merchant: { slug: 'demo-food', name: 'Demo Food', logo_url: null },
+    title: 'Промокод FAIL15',
+    code: 'FAIL15',
+    value: { amount: 15, currency: null, kind: 'percent', duration_days: null, label: null },
+    conditions: {
+      min_order: null,
+      min_order_currency: null,
+      customer_type: 'all',
+      stackable_with: null,
+      platform: 'both',
+    },
+    source: null,
+    verification: {
+      last_checked_at: '2026-11-16T10:00:00+03:00',
+      method: 'manual',
+      score: null,
+      success_7d: 0,
+      fail_7d: 0,
+      check_status: 'rejected',
+      check_context: null,
+    },
+  }),
+)
+
+faker.seed(18)
+const manualInconclusiveOffer = toOffer(
+  makeOfferDto(faker, STORY_NOW, {
+    merchant: { slug: 'demo-food', name: 'Demo Food', logo_url: null },
+    title: 'Промокод TRYME',
+    code: 'TRYME',
+    value: { amount: 250, currency: 'RUB', kind: 'fixed', duration_days: null, label: null },
+    conditions: {
+      min_order: 1500,
+      min_order_currency: 'RUB',
+      customer_type: 'existing',
+      stackable_with: null,
+      platform: 'app',
+    },
+    source: null,
+    verification: {
+      last_checked_at: '2026-11-16T09:00:00+03:00',
+      method: 'manual',
+      score: null,
+      success_7d: 0,
+      fail_7d: 0,
+      check_status: 'inconclusive',
+      check_context: null,
+    },
+  }),
+)
+
+faker.seed(19)
+const freeShippingOffer = toOffer(
+  makeOfferDto(faker, STORY_NOW, {
+    merchant: { slug: 'demo-food', name: 'Demo Food', logo_url: null },
+    title: 'Бесплатная доставка',
+    code: 'DEMOSHIP',
+    value: { amount: 0, currency: null, kind: 'fixed', duration_days: null, label: 'Бесплатная доставка' },
+    conditions: {
+      min_order: null,
+      min_order_currency: null,
+      customer_type: 'unknown',
+      stackable_with: null,
+      platform: 'unknown',
+    },
+    source: null,
+    target_url: '',
+    verification: {
+      last_checked_at: null,
+      method: null,
+      score: null,
+      success_7d: 0,
+      fail_7d: 0,
+      check_status: null,
+      check_context: null,
+    },
+  }),
+)
+
+faker.seed(20)
+const noSourceOffer = toOffer(
+  makeOfferDto(faker, STORY_NOW, {
+    merchant: { slug: 'demo-food', name: 'Demo Food', logo_url: null },
+    title: 'Промокод NOSOURCE',
+    code: 'NOSOURCE',
+    value: { amount: 150.5, currency: 'RUB', kind: 'fixed', duration_days: null, label: null },
+    conditions: {
+      min_order: 1200,
+      min_order_currency: 'RUB',
+      customer_type: 'all',
+      stackable_with: null,
+      platform: 'both',
+    },
+    source: null,
+    verification: {
+      last_checked_at: '2026-11-16T11:15:00+03:00',
+      method: 'manual',
+      score: null,
+      success_7d: 0,
+      fail_7d: 0,
+      check_status: 'applied',
+      check_context: null,
+    },
+  }),
+)
+
 const feedbackSlot = <span className="text-body-sm">Сработал? Да · Нет</span>
 
 const meta = preview.meta({
@@ -222,5 +358,63 @@ export const CopyAndExpand = meta.story({
 
     await userEvent.click(canvas.getByRole('button', { name: '+1 условие' }))
     await expect(canvas.getByText('Только в приложении')).toBeVisible()
+  },
+})
+
+export const ManualApplied = meta.story({
+  args: { offer: manualAppliedOffer, context: 'feed', feedbackSlot: undefined },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByRole('button', { name: 'Проверен · сработал' })).toBeVisible()
+    await expect(canvas.queryByText(/Не суммируется/)).not.toBeInTheDocument()
+    await expect(canvas.queryByText(/Источник:/)).not.toBeInTheDocument()
+  },
+})
+
+export const ManualRejected = meta.story({
+  args: { offer: manualRejectedOffer, context: 'feed', feedbackSlot: undefined },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByRole('button', { name: 'Не сработал' })).toBeVisible()
+    await expect(canvas.getByText('Последняя проверка: код не сработал')).toBeVisible()
+  },
+})
+
+export const ManualInconclusive = meta.story({
+  args: { offer: manualInconclusiveOffer, context: 'feed', feedbackSlot: undefined },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByRole('button', { name: 'Не удалось проверить' })).toBeVisible()
+  },
+})
+
+export const FreeShipping = meta.story({
+  args: { offer: freeShippingOffer, context: 'feed', feedbackSlot: undefined },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText('Бесплатная доставка')).toBeVisible()
+    await expect(canvas.getByRole('button', { name: 'Ещё не проверен' })).toBeVisible()
+  },
+})
+
+export const NoSource = meta.story({
+  args: { offer: noSourceOffer, context: 'feed', feedbackSlot: undefined },
+  play: async ({ canvas }) => {
+    await expect(canvas.queryByText(/Источник:/)).not.toBeInTheDocument()
+    await expect(canvas.queryByText('Магазин')).not.toBeInTheDocument()
+  },
+})
+
+export const CompactManualStates = meta.story({
+  args: { density: 'compact', context: 'feed', feedbackSlot: undefined },
+  render: (args) => (
+    <div style={{ display: 'grid', gap: 12 }}>
+      <OfferCard {...args} offer={manualAppliedOffer} />
+      <OfferCard {...args} offer={manualRejectedOffer} />
+      <OfferCard {...args} offer={manualInconclusiveOffer} />
+      <OfferCard {...args} offer={freeShippingOffer} />
+    </div>
+  ),
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText(/DEMO10 · сработал/)).toBeVisible()
+    await expect(canvas.getByText(/FAIL15 · не сработал/)).toBeVisible()
+    await expect(canvas.getByText(/TRYME · не удалось проверить/)).toBeVisible()
+    await expect(canvas.getByText(/DEMOSHIP · ещё не проверен/)).toBeVisible()
   },
 })

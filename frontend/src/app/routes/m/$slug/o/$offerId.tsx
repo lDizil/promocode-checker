@@ -45,6 +45,7 @@ export const Route = createFileRoute('/m/$slug/o/$offerId')({
         },
         conditions: {
           minOrder: offer.conditions.min_order,
+          minOrderCurrency: offer.conditions.min_order_currency,
           customerType: offer.conditions.customer_type,
           stackableWith: offer.conditions.stackable_with,
           platform: offer.conditions.platform,

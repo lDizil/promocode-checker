@@ -1,5 +1,6 @@
 import { Link } from '@tanstack/react-router'
 
+import { apiFeatures } from '@/common/api-mode.ts'
 import { Button } from '@/common/ui/Button/index.ts'
 import { KeyValueGrid, type KeyValueItem } from '@/common/ui/KeyValueGrid/index.ts'
 import { SectionHeader } from '@/common/ui/SectionHeader/index.ts'
@@ -43,17 +44,29 @@ export function ContactsPage() {
         </section>
 
         <section aria-labelledby="contacts-codes">
-          <SectionHeader id="contacts-codes" title="Прислать код или сообщить об ошибке" />
+          <SectionHeader
+            id="contacts-codes"
+            title={apiFeatures.submissions ? 'Прислать код или сообщить об ошибке' : 'Сообщить об ошибке'}
+          />
           <p className={`${styles.paragraph} text-body`}>
-            Если у вас есть рабочий промокод для любого магазина или сервиса, его можно отправить через форму модерации.
-            Чтобы сообщить о неверных условиях или истёкшем предложении, нажмите «Нет» в карточке оффера или напишите
-            нам на почту.
+            {apiFeatures.submissions
+              ? 'Если у вас есть рабочий промокод для любого магазина или сервиса, его можно отправить через форму модерации. '
+              : ''}
+            {apiFeatures.feedback
+              ? 'Чтобы сообщить о неверных условиях или истёкшем предложении, нажмите «Нет» в карточке оффера или напишите нам на почту.'
+              : 'Чтобы сообщить о неверных условиях или истёкшем предложении, напишите нам на почту.'}
           </p>
           <div className={styles.actions}>
-            <Button variant="primary" size="md" render={<Link to="/submit" />}>
-              Прислать код
-            </Button>
-            <Button variant="secondary" size="md" render={<Link to="/about/verification" />}>
+            {apiFeatures.submissions && (
+              <Button variant="primary" size="md" render={<Link to="/submit" />}>
+                Прислать код
+              </Button>
+            )}
+            <Button
+              variant={apiFeatures.submissions ? 'secondary' : 'primary'}
+              size="md"
+              render={<Link to="/about/verification" />}
+            >
               Как мы проверяем коды
             </Button>
           </div>

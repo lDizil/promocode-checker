@@ -55,6 +55,12 @@ export interface OfferListView {
 
 const RELIABLE_SCORE_MIN = 40
 
+function isReliable(verification: Offer['verification']): boolean {
+  return (
+    (verification.score !== null && verification.score >= RELIABLE_SCORE_MIN) || verification.checkStatus === 'applied'
+  )
+}
+
 function matchesFreeConstraints(offer: Offer, filters: OfferFilters): boolean {
   const { requirements } = offer.conditions
   if (filters.availableInRu && offer.kind === 'free' && offer.availability?.status === 'no') return false
@@ -86,8 +92,7 @@ function matches(offer: Offer, filters: OfferFilters): boolean {
     // No minimum fits any basket; otherwise the basket must cover it.
     if (minOrder !== null && minOrder > filters.amount) return false
   }
-  if (filters.reliableOnly && (offer.verification.score === null || offer.verification.score < RELIABLE_SCORE_MIN))
-    return false
+  if (filters.reliableOnly && !isReliable(offer.verification)) return false
   if (!matchesFreeConstraints(offer, filters)) return false
   return true
 }
@@ -102,9 +107,7 @@ export function viewOffers(offers: readonly Offer[], filters: OfferFilters): Off
     active: visible,
     ended: offers.filter((offer) => offer.isEnded),
     totalActive: active.length,
-    allLow:
-      active.length > 0 &&
-      active.every((offer) => offer.verification.score === null || offer.verification.score < RELIABLE_SCORE_MIN),
+    allLow: active.length > 0 && active.every((offer) => !isReliable(offer.verification)),
   }
 }
 
@@ -143,10 +146,17 @@ export interface OfferSummary {
 /** StatStrip on P-04: «Активных офферов», «Лучшая выгода», «Лучший шанс». */
 export function summarizeOffers(active: readonly Offer[]): OfferSummary {
   const fixed = active.filter((offer) => offer.value.kind === 'fixed' && !offer.value.label)
-  const best = fixed.reduce<Offer | null>(
+  const bestFixed = fixed.reduce<Offer | null>(
     (top, offer) => (!top || offer.value.amount > top.value.amount ? offer : top),
     null,
   )
+  const percent = active.filter((offer) => offer.value.kind === 'percent' && !offer.value.label)
+  const bestPercent = percent.reduce<Offer | null>(
+    (top, offer) => (!top || offer.value.amount > top.value.amount ? offer : top),
+    null,
+  )
+  const firstLabeled = active.find((offer) => offer.value.label !== null) ?? null
+  const best = bestFixed ?? bestPercent ?? firstLabeled
   const scores = active.map((offer) => offer.verification.score).filter((score) => score !== null)
   return {
     count: active.length,

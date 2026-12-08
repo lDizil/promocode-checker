@@ -1,5 +1,6 @@
 import type { z } from 'zod'
 
+import { isMockApi } from './api-mode.ts'
 import { logger } from './logger.ts'
 
 export class ApiError extends Error {
@@ -48,7 +49,12 @@ export function publicAssetUrl(path: string): string {
 
 // SSR loaders run on the server and need an absolute URL; the browser uses the page origin and base path.
 function apiBase(): string {
-  if (import.meta.env.SSR) return process.env['API_ORIGIN'] ?? `http://localhost:${process.env['PORT'] ?? 3000}`
+  if (import.meta.env.SSR) {
+    return (
+      process.env['API_ORIGIN'] ??
+      (isMockApi ? `http://localhost:${process.env['PORT'] ?? 3000}` : 'http://127.0.0.1:8080')
+    )
+  }
   return basePrefix()
 }
 

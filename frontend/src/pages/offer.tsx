@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 
+import { apiFeatures } from '@/common/api-mode.ts'
 import { plural, type PluralForms } from '@/common/plural.ts'
 import { AnchorNav, type AnchorNavItem } from '@/common/ui/AnchorNav/index.ts'
 import { BackLink } from '@/common/ui/BackLink/index.ts'
@@ -24,6 +25,7 @@ import {
   formatAgo,
   formatDate,
   formatHeadline,
+  formatMoney,
   formatTime,
   formatValue,
   OfferCard,
@@ -36,6 +38,8 @@ import {
   useMerchantOffers,
   useOffer,
   useOffers,
+  type CheckContext,
+  type CheckStatus,
   type Offer,
   type OfferAudience,
   type OfferFilters,
@@ -58,12 +62,6 @@ const NOOP = () => {}
 const CATALOG_PATH: string = '/catalog'
 const CATALOG_FREE_PATH: string = '/catalog/free'
 
-const RUB_FORMATTER = new Intl.NumberFormat('ru-RU', {
-  style: 'currency',
-  currency: 'RUB',
-  maximumFractionDigits: 0,
-})
-
 const SHORT_DATE_FORMATTER = new Intl.DateTimeFormat('ru-RU', {
   day: '2-digit',
   month: '2-digit',
@@ -85,15 +83,35 @@ const VIA_METHOD: Record<NonNullable<Offer['verification']['method']>, string> =
 }
 
 const PLATFORM_LABEL: Record<Offer['conditions']['platform'], string> = {
+  unknown: 'Не указано',
   app: 'Только в мобильном приложении',
   web: 'Только на сайте',
   both: 'На сайте и в приложении',
 }
 
 const CUSTOMER_LABEL: Record<Offer['conditions']['customerType'], { text: string; warning: boolean }> = {
+  unknown: { text: 'Не указано', warning: false },
   new: { text: 'Только первый заказ', warning: true },
   existing: { text: 'Только для постоянных клиентов', warning: true },
   all: { text: 'Для всех покупателей', warning: false },
+}
+
+const CHECK_STATUS_LABEL: Record<CheckStatus, string> = {
+  applied: 'сработал',
+  rejected: 'не сработал',
+  inconclusive: 'не удалось проверить',
+}
+
+const CHECK_CONTEXT_CUSTOMER: Partial<Record<Offer['conditions']['customerType'], string>> = {
+  new: 'новый клиент',
+  existing: 'постоянный клиент',
+  all: 'любой клиент',
+}
+
+const CHECK_CONTEXT_PLATFORM: Partial<Record<Offer['conditions']['platform'], string>> = {
+  web: 'на сайте',
+  app: 'в приложении',
+  both: 'на сайте и в приложении',
 }
 
 const FREE_SUBCATEGORIES: Record<string, string> = {
@@ -120,10 +138,6 @@ const AUDIENCE_LABEL: Record<OfferAudience, string> = {
 
 const AUDIENCE_LIST = new Intl.ListFormat('ru-RU', { style: 'long', type: 'conjunction' })
 
-function formatRub(amount: number): string {
-  return RUB_FORMATTER.format(amount)
-}
-
 function formatShortDate(date: Date): string {
   return SHORT_DATE_FORMATTER.format(date)
 }
@@ -132,7 +146,16 @@ function formatDurationDays(days: number): string {
   return `${days} ${plural(days, DAY_FORMS)}`
 }
 
-function formatSourceSummary(source: Offer['source']): string {
+function formatCheckContext(context: CheckContext | null | undefined): string | null {
+  if (!context) return null
+  const parts = [
+    context.customerType ? CHECK_CONTEXT_CUSTOMER[context.customerType] : undefined,
+    context.platform ? CHECK_CONTEXT_PLATFORM[context.platform] : undefined,
+  ].filter(Boolean)
+  return parts.length > 0 ? parts.join(', ') : null
+}
+
+function formatSourceSummary(source: NonNullable<Offer['source']>): string {
   switch (source.kind) {
     case 'partner_api':
       return `Партнёрская сеть${source.name ? ` ${source.name}` : ''}`
@@ -160,17 +183,24 @@ function buildConditionItems(offer: Offer): KeyValueItem[] {
     { label: 'Для кого', value: customer.text, warning: customer.warning },
     {
       label: 'Минимальная сумма',
-      value: conditions.minOrder !== null ? formatRub(conditions.minOrder) : 'Без ограничений',
+      value:
+        conditions.minOrder !== null
+          ? formatMoney(conditions.minOrder, conditions.minOrderCurrency ?? offer.value.currency ?? 'RUB')
+          : 'Без ограничений',
       warning: conditions.minOrder !== null,
     },
-    {
-      label: 'Суммируется',
-      value:
-        conditions.stackableWith.length > 0
-          ? `Суммируется: ${conditions.stackableWith.join(', ')}`
-          : 'Не суммируется с баллами и другими скидками',
-      warning: conditions.stackableWith.length === 0,
-    },
+    ...(conditions.stackableWith !== null
+      ? [
+          {
+            label: 'Суммируется',
+            value:
+              conditions.stackableWith.length > 0
+                ? `Суммируется: ${conditions.stackableWith.join(', ')}`
+                : 'Не суммируется с баллами и другими скидками',
+            warning: conditions.stackableWith.length === 0,
+          },
+        ]
+      : []),
     { label: 'Где применить', value: PLATFORM_LABEL[conditions.platform] },
     { label: 'Регион', value: 'Вся Россия' },
     {
@@ -193,17 +223,20 @@ function buildConditionItems(offer: Offer): KeyValueItem[] {
 }
 
 function buildSourceItems(offer: Offer): KeyValueItem[] {
-  const summary = formatSourceSummary(offer.source)
-  const sourceValue = offer.source.url ? (
-    <a className={styles.inlineLink} href={offer.source.url} target="_blank" rel="noreferrer">
-      <span>{summary}</span>
-      <Icon icon={icons.ExternalLink} size={12} />
-    </a>
-  ) : (
-    summary
-  )
+  const items: KeyValueItem[] = []
 
-  const items: KeyValueItem[] = [{ label: 'Источник', value: sourceValue }]
+  if (offer.source) {
+    const summary = formatSourceSummary(offer.source)
+    const sourceValue = offer.source.url ? (
+      <a className={styles.inlineLink} href={offer.source.url} target="_blank" rel="noreferrer">
+        <span>{summary}</span>
+        <Icon icon={icons.ExternalLink} size={12} />
+      </a>
+    ) : (
+      summary
+    )
+    items.push({ label: 'Источник', value: sourceValue })
+  }
 
   if (offer.adMarking) {
     items.push(
@@ -346,16 +379,35 @@ interface PromoOfferViewProps {
 function PromoOfferView({ offer, otherOffers, now, copied, onCopy }: PromoOfferViewProps) {
   const level = scoreLevel(offer)
   const checkedAt = offer.verification.lastCheckedAt
+  const checkStatus = offer.verification.checkStatus ?? null
+  const checkContextText = formatCheckContext(offer.verification.checkContext)
   const success = offer.verification.success7d
   const total = success + offer.verification.fail7d
   const viaMethod = offer.verification.method ? VIA_METHOD[offer.verification.method] : null
   const topLabel = offer.kind === 'code' ? 'Код' : offer.kind === 'cashback' ? 'Кешбэк' : 'Акция'
+  const hasSourceSection = offer.source !== null || offer.adMarking !== null
+  const showScoreBar = offer.verification.score !== null || total > 0
+  const reliabilityIcon =
+    checkStatus === 'rejected'
+      ? icons.CircleX
+      : checkStatus === 'inconclusive'
+        ? icons.CircleHelp
+        : checkedAt || checkStatus === 'applied'
+          ? icons.ShieldCheck
+          : icons.CircleHelp
+  const reliabilityText = checkedAt
+    ? `Проверено ${formatAgo(checkedAt, now)}${viaMethod ? ` ${viaMethod}` : ''}${
+        checkStatus ? ` — ${CHECK_STATUS_LABEL[checkStatus]}` : ''
+      }`
+    : checkStatus
+      ? `Последняя проверка: ${CHECK_STATUS_LABEL[checkStatus]}`
+      : 'Ещё не проверяли'
 
   const anchorItems: AnchorNavItem[] = [
     { id: 'top', label: topLabel },
     { id: 'reliability', label: 'Надёжность' },
     { id: 'conditions', label: 'Условия' },
-    { id: 'source', label: 'Источник' },
+    ...(hasSourceSection ? [{ id: 'source', label: 'Источник' }] : []),
     ...(offer.history.length > 0 ? [{ id: 'history', label: 'История' }] : []),
     ...(!offer.isEnded && otherOffers.length > 0 ? [{ id: 'other', label: 'Другие офферы' }] : []),
   ]
@@ -382,6 +434,17 @@ function PromoOfferView({ offer, otherOffers, now, copied, onCopy }: PromoOfferV
               <span className={styles.neutralDot} aria-hidden="true" />
               Завершён
             </span>
+          ) : offer.verification.score === null && checkStatus ? (
+            checkStatus === 'applied' ? (
+              <Tag tone="success">{checkedAt ? `Проверен ${formatAgo(checkedAt, now)}` : 'Проверен'}</Tag>
+            ) : checkStatus === 'rejected' ? (
+              <Tag tone="danger">Не сработал</Tag>
+            ) : (
+              <span className={styles.neutralTag}>
+                <span className={styles.neutralDot} aria-hidden="true" />
+                Не удалось проверить
+              </span>
+            )
           ) : level === 'low' ? (
             <Tag tone="danger">Много жалоб</Tag>
           ) : level === 'medium' ? (
@@ -435,7 +498,7 @@ function PromoOfferView({ offer, otherOffers, now, copied, onCopy }: PromoOfferV
               state={offer.isEnded ? 'disabled' : copied ? 'copied' : 'default'}
               onCopy={onCopy}
             />
-            {!offer.isEnded && (
+            {!offer.isEnded && offer.targetUrl !== '' && (
               <Button
                 variant="primary"
                 size="lg"
@@ -453,7 +516,7 @@ function PromoOfferView({ offer, otherOffers, now, copied, onCopy }: PromoOfferV
                 <Icon icon={offer.kind === 'cashback' ? icons.Wallet : icons.Percent} size={16} />
                 <span>{offer.mechanicText ?? DEFAULT_MECHANIC[offer.kind === 'cashback' ? 'cashback' : 'sale']}</span>
               </p>
-              {!offer.isEnded && (
+              {!offer.isEnded && offer.targetUrl !== '' && (
                 <Button
                   variant="primary"
                   size="lg"
@@ -474,9 +537,25 @@ function PromoOfferView({ offer, otherOffers, now, copied, onCopy }: PromoOfferV
               { label: 'Выгода', value: formatValue(offer.value) },
               {
                 label: 'Мин. заказ',
-                value: offer.conditions.minOrder !== null ? formatRub(offer.conditions.minOrder) : 'Без порога',
+                value:
+                  offer.conditions.minOrder !== null
+                    ? formatMoney(
+                        offer.conditions.minOrder,
+                        offer.conditions.minOrderCurrency ?? offer.value.currency ?? 'RUB',
+                      )
+                    : 'Без порога',
               },
-              { label: 'Сработал', value: total > 0 ? `${success} из ${total}` : '—' },
+              {
+                label: 'Сработал',
+                value:
+                  total > 0
+                    ? `${success} из ${total}`
+                    : checkStatus === 'applied'
+                      ? 'Да'
+                      : checkStatus === 'rejected'
+                        ? 'Нет'
+                        : '—',
+              },
               { label: 'Действует до', value: offer.expiresAt ? formatShortDate(offer.expiresAt) : 'Без срока' },
             ]}
           />
@@ -506,26 +585,26 @@ function PromoOfferView({ offer, otherOffers, now, copied, onCopy }: PromoOfferV
               title="Надёжность"
               action={<Link to="/about/verification">Почему такой шанс?</Link>}
             />
-            <ScoreBar
-              variant="segmented"
-              level={level}
-              score={offer.verification.score}
-              success7d={success}
-              fail7d={offer.verification.fail7d}
-            />
+            {showScoreBar && (
+              <ScoreBar
+                variant="segmented"
+                level={level}
+                score={offer.verification.score}
+                success7d={success}
+                fail7d={offer.verification.fail7d}
+              />
+            )}
             <div className={styles.metaNotes}>
               <p className={`text-body-sm ${styles.metaNote}`}>
-                <Icon
-                  icon={checkedAt ? icons.ShieldCheck : icons.CircleHelp}
-                  size={16}
-                  className={styles.metaNoteIcon}
-                />
-                <span>
-                  {checkedAt
-                    ? `Проверено ${formatAgo(checkedAt, now)}${viaMethod ? ` ${viaMethod}` : ''}`
-                    : 'Ещё не проверяли'}
-                </span>
+                <Icon icon={reliabilityIcon} size={16} className={styles.metaNoteIcon} />
+                <span>{reliabilityText}</span>
               </p>
+              {checkContextText && (
+                <p className={`text-body-sm ${styles.metaNote}`}>
+                  <Icon icon={icons.Info} size={16} className={styles.metaNoteIcon} />
+                  <span>Условия проверки: {checkContextText}</span>
+                </p>
+              )}
               {offer.failReasons.length > 0 && (
                 <p className={`text-body-sm ${styles.metaNote}`}>
                   <Icon icon={icons.TriangleAlert} size={16} className={styles.metaNoteIcon} />
@@ -543,16 +622,18 @@ function PromoOfferView({ offer, otherOffers, now, copied, onCopy }: PromoOfferV
             <KeyValueGrid items={buildConditionItems(offer)} />
           </section>
 
-          {!offer.isEnded && (
+          {!offer.isEnded && apiFeatures.feedback && (
             <section aria-label="Отзыв о промокоде" className={styles.feedbackCard}>
               <OfferFeedback key={offer.id} offerId={offer.id} size="md" />
             </section>
           )}
 
-          <section id="source" aria-labelledby="source-title" className={styles.section}>
-            <SectionHeader id="source-title" title="Источник и реклама" />
-            <KeyValueGrid items={buildSourceItems(offer)} />
-          </section>
+          {hasSourceSection && (
+            <section id="source" aria-labelledby="source-title" className={styles.section}>
+              <SectionHeader id="source-title" title={offer.source ? 'Источник и реклама' : 'Реклама'} />
+              <KeyValueGrid items={buildSourceItems(offer)} />
+            </section>
+          )}
 
           {offer.history.length > 0 && (
             <section id="history" aria-labelledby="history-title" className={styles.section}>
@@ -591,14 +672,14 @@ function FreeOfferView({ offer, similarOffers, now }: FreeOfferViewProps) {
   const subPath: string = `/catalog/${offer.categorySlug}`
   const typeLabel = FREE_TYPE_LABEL[offer.type]
   const checkedAt = offer.verification.lastCheckedAt
-  const sourceName = offer.source.name ?? 'официальная документация'
+  const sourceName = offer.source ? (offer.source.name ?? 'официальная документация') : null
 
   const anchorItems: AnchorNavItem[] = [
     { id: 'eligibility', label: 'Кто может получить' },
     { id: 'requirements', label: 'Что нужно' },
     ...(offer.howToGet.length > 0 ? [{ id: 'how-to-get', label: 'Как получить' }] : []),
     ...(offer.gotchas.length > 0 ? [{ id: 'gotchas', label: 'Подвохи' }] : []),
-    ...(!offer.isEnded ? [{ id: 'feedback', label: 'Отзывы' }] : []),
+    ...(!offer.isEnded && apiFeatures.feedback ? [{ id: 'feedback', label: 'Отзывы' }] : []),
   ]
   const activeId = useActiveAnchor(anchorItems.map((item) => item.id))
 
@@ -643,7 +724,7 @@ function FreeOfferView({ offer, similarOffers, now }: FreeOfferViewProps) {
           />
           <div className={`text-caption ${styles.topMeta}`}>
             <span>{checkedAt ? `Проверено: ${formatDate(checkedAt)}` : 'Ещё не проверено'}</span>
-            <span>Источник: {sourceName}</span>
+            {sourceName && <span>Источник: {sourceName}</span>}
           </div>
         </div>
 
@@ -688,7 +769,7 @@ function FreeOfferView({ offer, similarOffers, now }: FreeOfferViewProps) {
           </GotchaNote>
         )}
 
-        {!offer.isEnded && (
+        {!offer.isEnded && offer.targetUrl !== '' && (
           <div className={styles.freeCta}>
             <Button
               variant={unavailable ? 'secondary' : 'primary'}
@@ -776,18 +857,18 @@ function FreeOfferView({ offer, similarOffers, now }: FreeOfferViewProps) {
 
           <p className={`text-body-sm ${styles.sourceLine}`}>
             <span>{checkedAt ? `Проверено ${formatDate(checkedAt)}` : 'Ещё не проверено'}</span>
-            {offer.source.url && (
+            {offer.source?.url && (
               <>
                 <span aria-hidden="true">·</span>
                 <a className={styles.inlineLink} href={offer.source.url} target="_blank" rel="noreferrer">
-                  <span>{sourceName}</span>
+                  <span>{sourceName ?? offer.source.url}</span>
                   <Icon icon={icons.ArrowUpRight} size={16} />
                 </a>
               </>
             )}
           </p>
 
-          {!offer.isEnded && (
+          {!offer.isEnded && apiFeatures.feedback && (
             <section id="feedback" aria-label="Отзыв об оффере" className={styles.feedbackCard}>
               <OfferFeedback key={offer.id} offerId={offer.id} mode="free" size="md" />
             </section>

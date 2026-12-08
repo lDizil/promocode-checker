@@ -5,9 +5,10 @@ export interface Merchant {
   name: string
   logoUrl: string | null
   siteUrl: string
+  description: string | null
   category: string
   categorySlug: string
-  updatedAt: Date
+  updatedAt: Date | null
   howToApply: string[]
   faq: { question: string; answer: string }[]
   lastWorkingCodeAt: Date | null
@@ -29,9 +30,10 @@ export function toMerchant(dto: MerchantDto): Merchant {
     name: dto.name,
     logoUrl: dto.logo_url,
     siteUrl: dto.site_url,
+    description: dto.description,
     category: dto.category,
     categorySlug: dto.category_slug,
-    updatedAt: new Date(dto.updated_at),
+    updatedAt: dto.updated_at === null ? null : new Date(dto.updated_at),
     howToApply: dto.how_to_apply,
     faq: dto.faq,
     lastWorkingCodeAt: dto.last_working_code_at === null ? null : new Date(dto.last_working_code_at),

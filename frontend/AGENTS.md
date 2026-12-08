@@ -8,20 +8,21 @@ TanStack Start (SSR) + Router + Query, React 19, zod 4, TanStack Form, CSS Modul
 
 ## Команды
 
-| Что                          | Команда                                                |
-| ---------------------------- | ------------------------------------------------------ |
-| dev-сервер с моками          | `pnpm dev` (`VITE_API_MOCKS=on` из `.env.development`) |
-| сборка / запуск              | `pnpm build` / `pnpm start`                            |
-| типы                         | `pnpm typecheck`                                       |
-| линт / формат                | `pnpm lint` / `pnpm format:check`                      |
-| unit-тесты `model/`          | `pnpm test`                                            |
-| тесты сторис (браузер, a11y) | `pnpm test:stories`                                    |
-| Storybook                    | `pnpm storybook`                                       |
-| токены из `tokens/*.json`    | `pnpm tokens`                                          |
-| UI до/после                  | `pnpm verify:ui` — отчёт `.verify/report.md`           |
-| проверка цветовых токенов    | `pnpm lint:tokens`                                     |
-| тесты самого верификатора    | `pnpm test:verify`                                     |
-| установка commit gate        | `pnpm verify:install`                                  |
+| Что                          | Команда                                                                              |
+| ---------------------------- | ------------------------------------------------------------------------------------ |
+| dev-сервер (реальный API)    | `pnpm dev` (proxy `/api` → `API_ORIGIN`, `VITE_API_MOCKS=off` из `.env.development`) |
+| dev-сервер с моками          | `pnpm dev:mocks` (`VITE_API_MOCKS=on` с MSW)                                         |
+| сборка / запуск              | `pnpm build` / `pnpm start`                                                          |
+| типы                         | `pnpm typecheck`                                                                     |
+| линт / формат                | `pnpm lint` / `pnpm format:check`                                                    |
+| unit-тесты (Vitest)          | `pnpm test`                                                                          |
+| тесты сторис (браузер, a11y) | `pnpm test:stories`                                                                  |
+| Storybook                    | `pnpm storybook`                                                                     |
+| токены из `tokens/*.json`    | `pnpm tokens`                                                                        |
+| UI до/после                  | `pnpm verify:ui` — отчёт `.verify/report.md`                                         |
+| проверка цветовых токенов    | `pnpm lint:tokens`                                                                   |
+| тесты самого верификатора    | `pnpm test:verify`                                                                   |
+| установка commit gate        | `pnpm verify:install`                                                                |
 
 ## Архитектура (FEOD)
 

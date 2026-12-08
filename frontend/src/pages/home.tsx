@@ -1,6 +1,8 @@
 import { Link } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
 
+import { apiFeatures, isMockApi } from '@/common/api-mode.ts'
+import { plural, type PluralForms } from '@/common/plural.ts'
 import { Button } from '@/common/ui/Button/index.ts'
 import { CategoryChip } from '@/common/ui/CategoryChip/index.ts'
 import { CategoryTile, type CategoryTileProps } from '@/common/ui/CategoryTile/index.ts'
@@ -22,6 +24,10 @@ export interface HomePageProps {
 }
 
 const NUMBER_FORMAT = new Intl.NumberFormat('ru-RU')
+const VERIFIED_VERB_FORMS: PluralForms = { one: 'проверен', few: 'проверено', many: 'проверено' }
+const CODE_FORMS: PluralForms = { one: 'код', few: 'кода', many: 'кодов' }
+const MERCHANT_ACC_FORMS: PluralForms = { one: 'магазин', few: 'магазина', many: 'магазинов' }
+const MERCHANT_PREP_FORMS: PluralForms = { one: 'магазине', few: 'магазинах', many: 'магазинах' }
 
 interface HeroTileConfig {
   number: string
@@ -76,6 +82,16 @@ export function HomePage({ now, searchSlot }: HomePageProps) {
 
   const verifiedToday = NUMBER_FORMAT.format(recent.stats.verifiedToday)
   const merchantsCount = NUMBER_FORMAT.format(recent.stats.merchantsCount)
+  const overlineText = isMockApi
+    ? `Сегодня проверено ${verifiedToday} кодов в ${merchantsCount} магазинах`
+    : recent.stats.verifiedToday === 0
+      ? recent.stats.merchantsCount > 0
+        ? `Проверенный каталог промокодов · ${merchantsCount} ${plural(recent.stats.merchantsCount, MERCHANT_ACC_FORMS)}`
+        : 'Проверенный каталог промокодов'
+      : `Сегодня ${plural(recent.stats.verifiedToday, VERIFIED_VERB_FORMS)} ${verifiedToday} ${plural(recent.stats.verifiedToday, CODE_FORMS)} в ${merchantsCount} ${plural(recent.stats.merchantsCount, MERCHANT_PREP_FORMS)}`
+  const hasRecent = recent.justNow.length > 0 || recent.earlierToday.length > 0
+  const recentTitle = isMockApi || recent.stats.verifiedToday > 0 ? 'Проверено сегодня' : 'Промокоды из каталога'
+  const earlierTitle = isMockApi || recent.stats.verifiedToday > 0 ? 'Сегодня утром' : 'В каталоге'
 
   return (
     <>
@@ -94,9 +110,7 @@ export function HomePage({ now, searchSlot }: HomePageProps) {
           </div>
 
           <div className={styles.heroContent}>
-            <p className={`${styles.overline} text-overline`}>
-              Сегодня проверено {verifiedToday} кодов в {merchantsCount} магазинах
-            </p>
+            <p className={`${styles.overline} text-overline`}>{overlineText}</p>
             <h1 id="home-hero-title" className={`${styles.heroTitle} text-display`}>
               Промокоды, которые правда работают
             </h1>
@@ -140,17 +154,23 @@ export function HomePage({ now, searchSlot }: HomePageProps) {
                   title="Магазины и сервисы"
                   action={<Link to={'/catalog' as string}>Все</Link>}
                 />
-                <ul className={styles.merchantsGrid}>
-                  {merchants.slice(0, 12).map((merchant) => (
-                    <li key={merchant.slug}>
-                      <MerchantTile
-                        merchant={merchant}
-                        offersCount={merchant.offerCount}
-                        render={<Link to="/m/$slug" params={{ slug: merchant.slug }} />}
-                      />
-                    </li>
-                  ))}
-                </ul>
+                {merchants.length > 0 ? (
+                  <ul className={styles.merchantsGrid}>
+                    {merchants.slice(0, 12).map((merchant) => (
+                      <li key={merchant.slug}>
+                        <MerchantTile
+                          merchant={merchant}
+                          offersCount={merchant.offerCount}
+                          render={<Link to="/m/$slug" params={{ slug: merchant.slug }} />}
+                        />
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-body-sm" style={{ color: 'var(--color-text-muted)' }}>
+                    Магазины скоро появятся в каталоге
+                  </p>
+                )}
               </section>
 
               <section className={styles.section} aria-labelledby="home-categories-title">
@@ -174,56 +194,64 @@ export function HomePage({ now, searchSlot }: HomePageProps) {
             <section className={styles.recentColumn} aria-labelledby="home-recent-title">
               <SectionHeader
                 id="home-recent-title"
-                title="Проверено сегодня"
+                title={recentTitle}
                 action={<Link to={'/catalog' as string}>Все</Link>}
               />
-              <div className={styles.recentGroups}>
-                {recent.justNow.length > 0 && (
-                  <div className={styles.recentGroup}>
-                    <h3 className={`${styles.groupHeading} text-caption`}>Только что</h3>
-                    <ul className={styles.recentList}>
-                      {recent.justNow.map((offer) => (
-                        <li key={offer.id}>
-                          <OfferCard
-                            offer={offer}
-                            now={now}
-                            context="feed"
-                            density="compact"
-                            onCopy={() => {}}
-                            linkRender={<Link {...offerDetailPath(offer)} />}
-                          />
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
+              {hasRecent ? (
+                <div className={styles.recentGroups}>
+                  {recent.justNow.length > 0 && (
+                    <div className={styles.recentGroup}>
+                      <h3 className={`${styles.groupHeading} text-caption`}>Только что</h3>
+                      <ul className={styles.recentList}>
+                        {recent.justNow.map((offer) => (
+                          <li key={offer.id}>
+                            <OfferCard
+                              offer={offer}
+                              now={now}
+                              context="feed"
+                              density="compact"
+                              onCopy={() => {}}
+                              linkRender={<Link {...offerDetailPath(offer)} />}
+                            />
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
 
-                {recent.earlierToday.length > 0 && (
-                  <div className={styles.recentGroup}>
-                    <h3 className={`${styles.groupHeading} text-caption`}>Сегодня утром</h3>
-                    <ul className={styles.recentList}>
-                      {recent.earlierToday.map((offer) => (
-                        <li key={offer.id}>
-                          <OfferCard
-                            offer={offer}
-                            now={now}
-                            context="feed"
-                            density="compact"
-                            onCopy={() => {}}
-                            linkRender={<Link {...offerDetailPath(offer)} />}
-                          />
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-              </div>
+                  {recent.earlierToday.length > 0 && (
+                    <div className={styles.recentGroup}>
+                      <h3 className={`${styles.groupHeading} text-caption`}>{earlierTitle}</h3>
+                      <ul className={styles.recentList}>
+                        {recent.earlierToday.map((offer) => (
+                          <li key={offer.id}>
+                            <OfferCard
+                              offer={offer}
+                              now={now}
+                              context="feed"
+                              density="compact"
+                              onCopy={() => {}}
+                              linkRender={<Link {...offerDetailPath(offer)} />}
+                            />
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <p className="text-body-sm" style={{ color: 'var(--color-text-muted)' }}>
+                  Проверенных кодов пока нет — загляните в каталог
+                </p>
+              )}
             </section>
           </div>
 
-          <div className={styles.mobilePromo}>
-            <PromoBlock actionRender={<Link to="/submit" />} />
-          </div>
+          {apiFeatures.submissions && (
+            <div className={styles.mobilePromo}>
+              <PromoBlock actionRender={<Link to="/submit" />} />
+            </div>
+          )}
         </div>
       </main>
     </>

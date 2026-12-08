@@ -1,5 +1,6 @@
 import { Link } from '@tanstack/react-router'
 
+import { apiFeatures } from '@/common/api-mode.ts'
 import { Accordion } from '@/common/ui/Accordion/index.ts'
 import { Button, IconButton } from '@/common/ui/Button/index.ts'
 import { EmptyState } from '@/common/ui/EmptyState/index.ts'
@@ -61,6 +62,11 @@ export function MerchantPage({ slug, now, filters: search, onFiltersChange }: Me
   const { toggle, toggleKind } = filter
   const filtered = activeFilterCount(filters) > 0
   const submitLink = <Link to="/submit" search={{ m: merchant.slug }} />
+  const hasLowOrRejected = offers.active.some(
+    (offer) =>
+      (offer.verification.score !== null && offer.verification.score < 40) ||
+      offer.verification.checkStatus === 'rejected',
+  )
 
   return (
     <>
@@ -70,8 +76,14 @@ export function MerchantPage({ slug, now, filters: search, onFiltersChange }: Me
           <MerchantHeader
             merchant={merchant}
             activeCount={offers.summary.count}
-            updatedAgo={formatAgo(merchant.updatedAt, now)}
+            updatedAgo={merchant.updatedAt ? formatAgo(merchant.updatedAt, now) : null}
           />
+
+          {merchant.description && (
+            <p className="text-body-sm" style={{ color: 'var(--color-text-muted)', maxInlineSize: '68ch' }}>
+              {merchant.description}
+            </p>
+          )}
 
           {offers.totalActive > 0 && (
             <StatStrip
@@ -89,14 +101,22 @@ export function MerchantPage({ slug, now, filters: search, onFiltersChange }: Me
               illustration="empty-cart"
               title="Проверенных кодов сейчас нет"
               description={
-                merchant.lastWorkingCodeAt
-                  ? `Последний рабочий код был ${formatDate(merchant.lastWorkingCodeAt)}. Знаете рабочий код — пришлите, проверим`
-                  : 'Знаете рабочий код — пришлите, проверим'
+                apiFeatures.submissions
+                  ? merchant.lastWorkingCodeAt
+                    ? `Последний рабочий код был ${formatDate(merchant.lastWorkingCodeAt)}. Знаете рабочий код — пришлите, проверим`
+                    : 'Знаете рабочий код — пришлите, проверим'
+                  : 'Для этого магазина сейчас нет активных предложений. Загляните в каталог других магазинов'
               }
               actions={
-                <Button external render={submitLink}>
-                  Прислать код
-                </Button>
+                apiFeatures.submissions ? (
+                  <Button external render={submitLink}>
+                    Прислать код
+                  </Button>
+                ) : (
+                  <Button variant="secondary" render={<Link to={'/catalog' as string} />}>
+                    Перейти в каталог
+                  </Button>
+                )
               }
             />
           ) : (
@@ -150,7 +170,7 @@ export function MerchantPage({ slug, now, filters: search, onFiltersChange }: Me
                 </div>
               </div>
 
-              {offers.allLow && (
+              {offers.allLow && hasLowOrRejected && (
                 <GotchaNote tone="neutral">
                   Сейчас у магазина {merchant.name} нет надёжных кодов. Ниже — коды с жалобами, пробуйте на свой риск
                 </GotchaNote>
@@ -188,7 +208,9 @@ export function MerchantPage({ slug, now, filters: search, onFiltersChange }: Me
                         copied={copiedId === offer.id}
                         onCopy={() => copy(offer)}
                         feedbackSlot={
-                          <OfferFeedback key={offer.id} offerId={offer.id} onSubmitted={onFeedbackSubmitted} />
+                          apiFeatures.feedback ? (
+                            <OfferFeedback key={offer.id} offerId={offer.id} onSubmitted={onFeedbackSubmitted} />
+                          ) : undefined
                         }
                         detailsLink={
                           <IconButton
@@ -227,21 +249,25 @@ export function MerchantPage({ slug, now, filters: search, onFiltersChange }: Me
           )}
         </div>
 
-        <aside className={styles.aside}>
-          {merchant.howToApply.length > 0 && (
-            <section className={styles.panel}>
-              <SectionHeader title={`Как применить код в ${merchant.name}`} />
-              <StepList steps={merchant.howToApply.map((title) => ({ title }))} />
-            </section>
-          )}
-          {merchant.faq.length > 0 && (
-            <section className={styles.panel}>
-              <SectionHeader title="Частые вопросы" />
-              <Accordion items={merchant.faq.map(({ question, answer }) => ({ question, answer }))} />
-            </section>
-          )}
-          <PromoBlock title={`Знаете код для ${merchant.name}?`} actionRender={submitLink} />
-        </aside>
+        {(merchant.howToApply.length > 0 || merchant.faq.length > 0 || apiFeatures.submissions) && (
+          <aside className={styles.aside}>
+            {merchant.howToApply.length > 0 && (
+              <section className={styles.panel}>
+                <SectionHeader title={`Как применить код в ${merchant.name}`} />
+                <StepList steps={merchant.howToApply.map((title) => ({ title }))} />
+              </section>
+            )}
+            {merchant.faq.length > 0 && (
+              <section className={styles.panel}>
+                <SectionHeader title="Частые вопросы" />
+                <Accordion items={merchant.faq.map(({ question, answer }) => ({ question, answer }))} />
+              </section>
+            )}
+            {apiFeatures.submissions && (
+              <PromoBlock title={`Знаете код для ${merchant.name}?`} actionRender={submitLink} />
+            )}
+          </aside>
+        )}
       </main>
       <FilterSheet
         open={filter.open}

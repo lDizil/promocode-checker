@@ -51,7 +51,7 @@ export function useCopyCode(): CopyCodeResult {
         timer.current = null
       }, RESET_MS)
       toast.success('Код скопирован', {
-        action: { label: 'Открыть магазин', href: offer.targetUrl },
+        action: offer.targetUrl ? { label: 'Открыть магазин', href: offer.targetUrl } : undefined,
       })
       return true
     },
