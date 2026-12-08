@@ -5,7 +5,7 @@ import { useRef, useState } from 'react'
 import { logger } from '@/common/logger.ts'
 import { toast } from '@/common/ui/Toast/index.ts'
 
-import { saveThemePreference, type ThemePreference } from '../api/theme.functions.ts'
+import { readClientTheme, saveThemePreference, writeClientTheme, type ThemePreference } from '../api/theme.functions.ts'
 
 const SAVE_ERROR = 'Не удалось сохранить тему. Попробуйте ещё раз'
 
@@ -22,7 +22,10 @@ function applyTheme(preference: ThemePreference) {
 export function useThemePreference(): [ThemePreference, (next: ThemePreference) => Promise<void>] {
   const router = useRouter()
   const save = useServerFn(saveThemePreference)
-  const serverPreference = useRouteContext({ strict: false, select: (context) => context.theme ?? 'system' })
+  const serverPreference = useRouteContext({
+    strict: false,
+    select: (context) => (import.meta.env.VITE_STATIC_DEMO === 'on' ? readClientTheme() : (context.theme ?? 'system')),
+  })
   const [preference, setPreference] = useState<ThemePreference>(serverPreference)
   const current = useRef<ThemePreference>(serverPreference)
   const confirmed = useRef<ThemePreference>(serverPreference)
@@ -40,7 +43,11 @@ export function useThemePreference(): [ThemePreference, (next: ThemePreference) 
     const persist = async () => {
       let saved = false
       try {
-        await save({ data: next })
+        if (import.meta.env.VITE_STATIC_DEMO === 'on') {
+          writeClientTheme(next)
+        } else {
+          await save({ data: next })
+        }
         saved = true
         confirmed.current = next
         if (choice !== latestChoice.current) return

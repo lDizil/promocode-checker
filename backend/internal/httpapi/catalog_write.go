@@ -101,6 +101,7 @@ func optionalString[T ~string](value T, set bool) *string {
 func nullableChange[T any](value interface {
 	Get() (T, bool)
 	IsEmpty() bool
-}) catalog.Change[*T] {
+},
+) catalog.Change[*T] {
 	return catalog.Change[*T]{Set: !value.IsEmpty(), Value: optionalValue(value.Get())}
 }

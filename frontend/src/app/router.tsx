@@ -2,7 +2,7 @@ import { QueryClient } from '@tanstack/react-query'
 import { createRouter } from '@tanstack/react-router'
 import { setupRouterSsrQueryIntegration } from '@tanstack/react-router-ssr-query'
 
-import { isNotFound } from '@/common/http.ts'
+import { basePrefix, isNotFound } from '@/common/http.ts'
 
 import { routeTree } from './routeTree.gen.ts'
 
@@ -17,8 +17,10 @@ export function getRouter() {
     },
   })
 
+  const basepath = basePrefix()
   const router = createRouter({
     routeTree,
+    ...(basepath ? { basepath } : {}),
     context: { queryClient, theme: 'system' },
     scrollRestoration: true,
     defaultPreload: 'intent',

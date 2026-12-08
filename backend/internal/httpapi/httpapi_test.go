@@ -245,7 +245,7 @@ func TestInvalidCatalogRequest(t *testing.T) {
 func TestMalformedQueryDoesNotHideMissingRoute(t *testing.T) {
 	h := mustHandler(t, nil, nil, nil)
 	w := httptest.NewRecorder()
-	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v1/nonexistent?x=%XX", nil))
+	h.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/nonexistent?x=%XX", http.NoBody))
 	if w.Code != http.StatusNotFound {
 		t.Errorf("status = %d, want %d", w.Code, http.StatusNotFound)
 	}
@@ -301,7 +301,7 @@ func TestCatalogRoutingFailuresAreNotCached(t *testing.T) {
 	h := mustHandler(t, nil, nil, nil)
 	for _, target := range []string{"/api/v1", "/api/v1/", "/api/v1/merchants/", "/api/v1/promocodes/", "/api/v1/promo-codes", "/api/v1/promo-codes/" + promoID.String()} {
 		w := httptest.NewRecorder()
-		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, target, nil))
+		h.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, target, http.NoBody))
 		if w.Code != http.StatusNotFound || w.Header().Get("Cache-Control") != "no-store" {
 			t.Errorf("%s: response = %d, headers = %v; want 404 no-store", target, w.Code, w.Header())
 		}
@@ -309,14 +309,14 @@ func TestCatalogRoutingFailuresAreNotCached(t *testing.T) {
 
 	for _, method := range []string{http.MethodPost, http.MethodHead} {
 		w := httptest.NewRecorder()
-		h.ServeHTTP(w, httptest.NewRequest(method, "/api/v1/promocodes", nil))
+		h.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), method, "/api/v1/promocodes", http.NoBody))
 		if w.Code != http.StatusMethodNotAllowed || w.Header().Get("Cache-Control") != "no-store" || w.Header().Get("Allow") != "GET" {
 			t.Errorf("%s: response = %d, headers = %v; want 405 no-store with GET allowed", method, w.Code, w.Header())
 		}
 	}
 
 	w := httptest.NewRecorder()
-	h.ServeHTTP(w, httptest.NewRequest(http.MethodOptions, "/api/v1/promocodes/"+promoID.String(), nil))
+	h.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodOptions, "/api/v1/promocodes/"+promoID.String(), http.NoBody))
 	if w.Code != http.StatusNoContent || w.Header().Get("Cache-Control") != "no-store" || w.Header().Get("Access-Control-Allow-Methods") != "DELETE,GET,PATCH" {
 		t.Errorf("OPTIONS: response = %d, headers = %v; want 204 no-store with DELETE, GET and PATCH allowed", w.Code, w.Header())
 	}
@@ -403,7 +403,7 @@ func mustHandler(t *testing.T, service Catalog, ready func(context.Context) erro
 func getJSON[T any](t *testing.T, h http.Handler, target string, wantStatus int) T {
 	t.Helper()
 	w := httptest.NewRecorder()
-	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, target, nil))
+	h.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, target, http.NoBody))
 	if w.Code != wantStatus {
 		t.Fatalf("status = %d, want %d: %s", w.Code, wantStatus, w.Body)
 	}

@@ -53,8 +53,8 @@ func (h *handler) ListPromoCodes(ctx context.Context, params oas.ListPromoCodesP
 	}
 
 	items := make([]oas.PromoCode, len(result.Items))
-	for i, code := range result.Items {
-		items[i] = promoCodeDTO(code)
+	for i := range result.Items {
+		items[i] = promoCodeDTO(result.Items[i])
 	}
 	return &oas.PromoCodePage{Items: items, Limit: result.Limit, Offset: result.Offset, HasMore: result.HasMore}, nil
 }
@@ -70,15 +70,13 @@ func (h *handler) GetPromoCode(ctx context.Context, params oas.GetPromoCodeParam
 }
 
 func (h *handler) NewError(ctx context.Context, err error) *oas.DefaultErrorStatusCodeWithHeaders {
-	var security *ogenerrors.SecurityError
-	if errors.As(err, &security) {
+	if _, ok := errors.AsType[*ogenerrors.SecurityError](err); ok {
 		res := errorDTO(http.StatusUnauthorized, "unauthorized")
 		res.WWWAuthenticate = oas.NewOptString("Bearer")
 		return res
 	}
 
-	var request *ogenerrors.DecodeRequestError
-	if errors.As(err, &request) {
+	if request, ok := errors.AsType[*ogenerrors.DecodeRequestError](err); ok {
 		var tooLarge *http.MaxBytesError
 		switch {
 		case errors.As(request, &tooLarge):
@@ -90,8 +88,7 @@ func (h *handler) NewError(ctx context.Context, err error) *oas.DefaultErrorStat
 		}
 	}
 
-	var decode *ogenerrors.DecodeParamsError
-	if errors.As(err, &decode) {
+	if decode, ok := errors.AsType[*ogenerrors.DecodeParamsError](err); ok {
 		return errorDTO(http.StatusBadRequest, invalidParamMessage(decode))
 	}
 	route := "catalog"
@@ -134,8 +131,7 @@ func invalidBodyMessage(err error) string {
 
 func appendInvalidFields(fields []string, parent validate.FieldError, allowed ...string) []string {
 	count := len(fields)
-	var invalid *validate.Error
-	if errors.As(parent.Error, &invalid) {
+	if invalid, ok := errors.AsType[*validate.Error](parent.Error); ok {
 		for _, child := range invalid.Fields {
 			if slices.Contains(allowed, child.Name) {
 				fields = append(fields, parent.Name+"."+child.Name)
@@ -254,7 +250,7 @@ func promoCodeDTO(result catalog.PromoCode) oas.PromoCode {
 	return dto
 }
 
-func optDTO[T any, Opt any](value *T, set func(T) Opt) Opt {
+func optDTO[T, Opt any](value *T, set func(T) Opt) Opt {
 	if value == nil {
 		var absent Opt
 		return absent

@@ -82,8 +82,8 @@ func TestCatalogConstraints(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() {
-				if err := tx.Rollback(db.ctx); err != nil {
-					t.Error(err)
+				if rollbackErr := tx.Rollback(db.ctx); rollbackErr != nil {
+					t.Error(rollbackErr)
 				}
 			})
 

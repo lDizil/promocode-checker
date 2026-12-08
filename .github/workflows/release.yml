@@ -1,0 +1,389 @@
+name: release
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'SemVer version to tag and release from main (e.g. 0.2.0 or v0.2.0)'
+        required: true
+        type: string
+      prerelease:
+        description: 'Mark GitHub Release as prerelease (auto-detected for -alpha/-rc tags)'
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    name: Validate version & prepare notes
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+      is_prerelease: ${{ steps.meta.outputs.is_prerelease }}
+      repo_lower: ${{ steps.meta.outputs.repo_lower }}
+      build_date: ${{ steps.meta.outputs.build_date }}
+      has_changelog: ${{ steps.changelog.outputs.found }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Validate SemVer and resolve release metadata
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_PRERELEASE: ${{ inputs.prerelease }}
+          REF_NAME: ${{ github.ref_name }}
+          FULL_REF: ${{ github.ref }}
+        run: |
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            if [ "$FULL_REF" != "refs/heads/main" ]; then
+              echo "::error::Manual releases must be triggered from main (got ${FULL_REF})."
+              exit 1
+            fi
+            RAW="${INPUT_VERSION#v}"
+            TAG="v${RAW}"
+          else
+            TAG="${REF_NAME}"
+            RAW="${TAG#v}"
+          fi
+
+          if ! LC_ALL=C bash -c '[[ "$1" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]' _ "$TAG"; then
+            echo "::error::Invalid SemVer tag '${TAG}'. Expected vMAJOR.MINOR.PATCH (optional -prerelease)."
+            exit 1
+          fi
+
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
+            echo "::error::Tag ${TAG} already exists."
+            exit 1
+          fi
+
+          IS_PRE="false"
+          if [ "$INPUT_PRERELEASE" = "true" ] || [[ "$RAW" == *-* ]]; then
+            IS_PRE="true"
+          fi
+
+          {
+            echo "tag=${TAG}"
+            echo "version=${RAW}"
+            echo "is_prerelease=${IS_PRE}"
+            echo "repo_lower=$(echo "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')"
+            echo "build_date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          } >> "$GITHUB_OUTPUT"
+      - name: Extract release notes from CHANGELOG.md
+        id: changelog
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          python3 - <<'PY'
+          import os, re, pathlib
+
+          version = os.environ["VERSION"]
+          changelog = pathlib.Path("CHANGELOG.md").read_text(encoding="utf-8")
+          pattern = re.compile(
+              rf"^## \[{re.escape(version)}\][^\n]*\n(.*?)(?=^## \[|\Z)",
+              re.MULTILINE | re.DOTALL,
+          )
+          match = pattern.search(changelog)
+          notes_path = pathlib.Path("release-notes.md")
+          if match and match.group(1).strip():
+              notes_path.write_text(match.group(1).strip() + "\n", encoding="utf-8")
+              found = "true"
+          else:
+              notes_path.write_text("", encoding="utf-8")
+              found = "false"
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"found={found}\n")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-notes
+          path: release-notes.md
+          retention-days: 1
+
+  verify-backend:
+    name: Verify backend
+    needs: prepare
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_DB: promocode_test
+          POSTGRES_USER: promocode
+          POSTGRES_PASSWORD: ci_only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U promocode -d promocode_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PROMOCODE_DATABASE_URL: postgres://promocode:ci_only@127.0.0.1:5432/promocode_test?sslmode=disable
+      PROMOCODE_TEST_DATABASE_URL: postgres://promocode:ci_only@127.0.0.1:5432/promocode_test?sslmode=disable
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.15.0
+          working-directory: backend
+          args: --config=.golangci.yml
+      - name: Apply migrations and run tests
+        working-directory: backend
+        run: |
+          go mod verify
+          go build ./...
+          go run ./cmd/migrate up
+          go test -race -count=1 ./...
+
+  verify-frontend:
+    name: Verify frontend
+    needs: prepare
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: frontend/package.json
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm typecheck
+      - run: pnpm lint --deny-warnings
+      - run: pnpm lint:tokens
+      - run: pnpm format:check
+      - run: pnpm test
+
+  images:
+    name: Publish image (${{ matrix.component }})
+    needs: [prepare, verify-backend, verify-frontend]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - component: backend
+            context: ./backend
+            file: ./backend/Dockerfile
+          - component: frontend
+            context: ./frontend
+            file: ./frontend/Dockerfile
+    steps:
+      - uses: actions/checkout@v5
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v4
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Generate image tags
+        id: meta
+        env:
+          IMAGE: ghcr.io/${{ needs.prepare.outputs.repo_lower }}/${{ matrix.component }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          IS_PRE: ${{ needs.prepare.outputs.is_prerelease }}
+          SHORT_SHA: ${{ github.sha }}
+        run: |
+          MINOR="${VERSION%.*}"
+          SHORT="${SHORT_SHA:0:7}"
+          {
+            echo "tags<<EOF"
+            echo "${IMAGE}:${TAG}"
+            echo "${IMAGE}:${VERSION}"
+            echo "${IMAGE}:sha-${SHORT}"
+            if [ "$IS_PRE" != "true" ]; then
+              echo "${IMAGE}:${MINOR}"
+              echo "${IMAGE}:latest"
+            fi
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+      - name: Build and push multi-arch image
+        id: build
+        uses: docker/build-push-action@v7
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          build-args: |
+            VERSION=${{ needs.prepare.outputs.tag }}
+            COMMIT=${{ github.sha }}
+            BUILD_DATE=${{ needs.prepare.outputs.build_date }}
+          cache-from: type=gha,scope=${{ matrix.component }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.component }}
+      - name: Save image digest
+        env:
+          COMPONENT: ${{ matrix.component }}
+          IMAGE_DIGEST: ${{ steps.build.outputs.digest }}
+        run: printf '%s\n' "$IMAGE_DIGEST" > "digest-${COMPONENT}.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: digest-${{ matrix.component }}
+          path: digest-${{ matrix.component }}.txt
+          retention-days: 1
+
+  binaries:
+    name: Build backend release binaries
+    needs: [prepare, verify-backend]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - name: Cross-compile backend archives and checksums
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          COMMIT: ${{ github.sha }}
+          BUILD_DATE: ${{ needs.prepare.outputs.build_date }}
+        run: |
+          mkdir -p dist-release
+          LDFLAGS="-s -w -X github.com/lDizil/promocode-checker/backend/internal/buildinfo.Version=${TAG} -X github.com/lDizil/promocode-checker/backend/internal/buildinfo.Commit=${COMMIT} -X github.com/lDizil/promocode-checker/backend/internal/buildinfo.Date=${BUILD_DATE}"
+
+          for target in linux/amd64 linux/arm64 darwin/arm64; do
+            GOOS="${target%/*}"
+            GOARCH="${target#*/}"
+            STAGE="dist-release/stage-${GOOS}-${GOARCH}"
+            mkdir -p "$STAGE"
+            (
+              cd backend
+              CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" go build -trimpath -ldflags="$LDFLAGS" -o "../${STAGE}/api" ./cmd/api
+              CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" go build -trimpath -ldflags="$LDFLAGS" -o "../${STAGE}/migrate" ./cmd/migrate
+            )
+            cp backend/config.yaml LICENSE "$STAGE/"
+            cp -R backend/migrations "$STAGE/migrations"
+            ARCHIVE="promocode-checker-backend_${VERSION}_${GOOS}_${GOARCH}.tar.gz"
+            tar -C "$STAGE" -czf "dist-release/${ARCHIVE}" .
+            rm -rf "$STAGE"
+          done
+
+          (cd dist-release && sha256sum *.tar.gz > checksums.txt)
+          ls -la dist-release
+          cat dist-release/checksums.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-binaries
+          path: dist-release/
+          retention-days: 1
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [prepare, images, binaries]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-notes
+          path: release-artifacts
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-binaries
+          path: release-artifacts/binaries
+      - uses: actions/download-artifact@v4
+        with:
+          name: digest-backend
+          path: release-artifacts
+      - uses: actions/download-artifact@v4
+        with:
+          name: digest-frontend
+          path: release-artifacts
+      - name: Push release tag after verification
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+          TARGET_SHA: ${{ github.sha }}
+        run: |
+          if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
+            echo "::error::Tag ${TAG} already exists."
+            exit 1
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$TAG" "$TARGET_SHA" -m "Release ${TAG}"
+          git push origin "$TAG"
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          REPO_LOWER: ${{ needs.prepare.outputs.repo_lower }}
+          IS_PRE: ${{ needs.prepare.outputs.is_prerelease }}
+          HAS_CHANGELOG: ${{ needs.prepare.outputs.has_changelog }}
+        run: |
+          BACKEND_DIGEST="$(tr -d '\n' < release-artifacts/digest-backend.txt)"
+          FRONTEND_DIGEST="$(tr -d '\n' < release-artifacts/digest-frontend.txt)"
+
+          {
+            if [ "$HAS_CHANGELOG" = "true" ]; then
+              cat release-artifacts/release-notes.md
+              echo ""
+            fi
+            echo "### Container Images (GHCR)"
+            echo ""
+            echo "| Service | Image | Digest |"
+            echo "| --- | --- | --- |"
+            echo "| Backend | \`ghcr.io/${REPO_LOWER}/backend:${TAG}\` | \`${BACKEND_DIGEST}\` |"
+            echo "| Frontend | \`ghcr.io/${REPO_LOWER}/frontend:${TAG}\` | \`${FRONTEND_DIGEST}\` |"
+            echo ""
+            echo '```sh'
+            echo "docker pull ghcr.io/${REPO_LOWER}/backend:${TAG}"
+            echo "docker pull ghcr.io/${REPO_LOWER}/frontend:${TAG}"
+            echo '```'
+          } > release-artifacts/body.md
+
+          FLAGS=()
+          if [ "$IS_PRE" = "true" ]; then
+            FLAGS+=(--prerelease)
+          fi
+          if [ "$HAS_CHANGELOG" != "true" ]; then
+            FLAGS+=(--generate-notes)
+          fi
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "$TAG" --notes-file release-artifacts/body.md
+            gh release upload "$TAG" release-artifacts/binaries/* --clobber
+          else
+            gh release create "$TAG" release-artifacts/binaries/* \
+              --title "$TAG" \
+              --notes-file release-artifacts/body.md \
+              "${FLAGS[@]}"
+          fi

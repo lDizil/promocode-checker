@@ -71,8 +71,7 @@ func (s *CatalogStore) HidePromoCode(ctx context.Context, id uuid.UUID) error {
 
 func catalogWriteResult(operation string, rows int64, err error) error {
 	if err != nil {
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) {
+		if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok {
 			switch pgErr.Code {
 			case "23514", "22P02", "22003", "22021":
 				if pgErr.ConstraintName == "promo_codes_valid_period" {

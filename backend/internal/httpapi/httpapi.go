@@ -150,6 +150,7 @@ func (h *handler) logFailure(ctx context.Context, route, message string, err err
 			attrs = append(attrs, slog.String("sqlstate", code))
 		}
 	}
+	//nolint:sloglint // helper only called with static message literals
 	h.logger.LogAttrs(ctx, slog.LevelError, message, attrs...)
 }
 

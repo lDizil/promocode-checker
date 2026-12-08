@@ -9,6 +9,7 @@ import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } fr
 import addonMsw from 'msw-storybook-addon'
 
 import { auditPage, type Rule } from '../scripts/verify/audit.ts'
+import { publicAssetUrl } from '../src/common/http.ts'
 
 // Fixed clock: «2 ч назад» and deadlines render the same in every run.
 export const STORY_NOW = new Date('2026-11-16T12:00:00+03:00')
@@ -21,8 +22,20 @@ export const STORY_NOW = new Date('2026-11-16T12:00:00+03:00')
  */
 const STORY_RULES = ['icon-off-center', 'text-clipped', 'broken-image'] as const satisfies readonly Rule[]
 
+// Resolve mockServiceWorker.js via publicAssetUrl so both Vitest browser mode and static subpath Storybook work.
+async function setupStorybookMsw() {
+  const { setupWorker } = await import('msw/browser')
+  const worker = setupWorker()
+  await worker.start({
+    quiet: true,
+    onUnhandledFrame: 'bypass',
+    serviceWorker: { url: publicAssetUrl('/mockServiceWorker.js') },
+  })
+  return worker
+}
+
 export default definePreview({
-  addons: [addonDocs(), addonA11y(), addonMsw()],
+  addons: [addonDocs(), addonA11y(), addonMsw(setupStorybookMsw)],
   parameters: {
     layout: 'padded',
     a11y: {

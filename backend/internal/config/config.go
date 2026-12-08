@@ -46,15 +46,15 @@ func LoadCoreService() (CoreService, error) {
 	addr := env.GetString("http_addr")
 	_, port, err := net.SplitHostPort(addr)
 	if err != nil {
-		return CoreService{}, fmt.Errorf("PROMOCODE_HTTP_ADDR must be host:port")
+		return CoreService{}, errors.New("PROMOCODE_HTTP_ADDR must be host:port")
 	}
-	if number, err := strconv.Atoi(port); err != nil || number < 1 || number > 65535 {
-		return CoreService{}, fmt.Errorf("PROMOCODE_HTTP_ADDR port must be between 1 and 65535")
+	if number, parseErr := strconv.Atoi(port); parseErr != nil || number < 1 || number > 65535 {
+		return CoreService{}, errors.New("PROMOCODE_HTTP_ADDR port must be between 1 and 65535")
 	}
 
 	maxConns, err := strconv.ParseInt(env.GetString("db_max_conns"), 10, 32)
 	if err != nil || maxConns < 1 || maxConns > 100 {
-		return CoreService{}, fmt.Errorf("PROMOCODE_DB_MAX_CONNS must be between 1 and 100")
+		return CoreService{}, errors.New("PROMOCODE_DB_MAX_CONNS must be between 1 and 100")
 	}
 	startup, err := duration(env, "startup_timeout", "PROMOCODE_STARTUP_TIMEOUT")
 	if err != nil {
@@ -118,7 +118,7 @@ func LoadMigrator() (Migrator, error) {
 
 	dir := strings.TrimSpace(env.GetString("migrations_dir"))
 	if dir == "" {
-		return Migrator{}, fmt.Errorf("migrations_dir must not be empty")
+		return Migrator{}, errors.New("migrations_dir must not be empty")
 	}
 	if !filepath.IsAbs(dir) {
 		dir = filepath.Join(filepath.Dir(env.ConfigFileUsed()), dir)
@@ -160,8 +160,7 @@ func read() (*viper.Viper, error) {
 	env.SetEnvPrefix("PROMOCODE")
 	env.AutomaticEnv()
 	if err := env.ReadInConfig(); err != nil {
-		var parseErr viper.ConfigParseError
-		if errors.As(err, &parseErr) {
+		if parseErr, ok := errors.AsType[viper.ConfigParseError](err); ok {
 			message := fmt.Sprintf("cannot parse backend YAML config %q", path)
 			if match := yamlErrorLine.FindStringSubmatch(parseErr.Unwrap().Error()); match != nil {
 				message += " at line " + match[1]
@@ -173,7 +172,7 @@ func read() (*viper.Viper, error) {
 	return env, nil
 }
 
-var yamlErrorLine = regexp.MustCompile(`^yaml: (?:unmarshal errors:\n  )?line ([0-9]+):`)
+var yamlErrorLine = regexp.MustCompile(`^yaml: (?:unmarshal errors:\n {2})?line (\d+):`)
 
 type yamlConfigError struct {
 	message string

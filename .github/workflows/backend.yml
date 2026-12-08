@@ -6,12 +6,37 @@ on:
   push:
     branches: [main]
     paths: ['backend/**', 'compose.yaml', 'compose.local.example', '.github/workflows/backend.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: backend-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
 
 jobs:
-  check:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - name: Verify Go modules
+        working-directory: backend
+        run: go mod verify
+      - name: Run golangci-lint
+        uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.15.0
+          working-directory: backend
+          args: --config=.golangci.yml
+
+  test:
+    name: Build & Test (PostgreSQL)
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -39,8 +64,80 @@ jobs:
         with:
           go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
-      - run: go run ./cmd/migrate up
-      - run: go test ./...
+      - name: Verify Go modules
+        run: go mod verify
+      - name: Build binaries
+        env:
+          BUILD_COMMIT: ${{ github.sha }}
+        run: |
+          BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          LDFLAGS="-s -w -X github.com/lDizil/promocode-checker/backend/internal/buildinfo.Version=ci -X github.com/lDizil/promocode-checker/backend/internal/buildinfo.Commit=${BUILD_COMMIT} -X github.com/lDizil/promocode-checker/backend/internal/buildinfo.Date=${BUILD_DATE}"
+          go build ./...
+          go build -trimpath -ldflags="${LDFLAGS}" -o bin/api ./cmd/api
+          go build -trimpath -ldflags="${LDFLAGS}" -o bin/migrate ./cmd/migrate
+          ./bin/api --version
+          ./bin/migrate --version
+      - name: Apply and inspect migrations
+        run: |
+          ./bin/migrate up
+          ./bin/migrate status
+      - name: Run unit and PostgreSQL integration tests
+        run: go test -race -count=1 -coverprofile=coverage.out -covermode=atomic ./...
+      - name: Publish coverage summary
+        run: |
+          TOTAL="$(go tool cover -func=coverage.out | tail -n 1)"
+          echo "### Backend test coverage" >> "$GITHUB_STEP_SUMMARY"
+          echo '```text' >> "$GITHUB_STEP_SUMMARY"
+          echo "$TOTAL" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+      - name: Smoke-test API binary against PostgreSQL
+        env:
+          PROMOCODE_HTTP_ADDR: 127.0.0.1:18080
+        run: |
+          ./bin/api &
+          API_PID=$!
+          trap 'kill -TERM "$API_PID" 2>/dev/null || true; wait "$API_PID" 2>/dev/null || true' EXIT
+
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:18080/health >/dev/null 2>&1; then
+              break
+            fi
+            sleep 0.5
+          done
+
+          HEALTH="$(curl -fsS http://127.0.0.1:18080/health)"
+          echo "GET /health -> $HEALTH"
+          echo "$HEALTH" | grep -q '"status":"ok"'
+
+          READY="$(curl -fsS http://127.0.0.1:18080/ready)"
+          echo "GET /ready -> $READY"
+          echo "$READY" | grep -q '"status":"ready"'
+
+          MERCHANTS="$(curl -fsS http://127.0.0.1:18080/api/v1/merchants)"
+          echo "GET /api/v1/merchants -> $MERCHANTS"
+          echo "$MERCHANTS" | grep -q '"items":'
+
+          kill -TERM "$API_PID"
+          wait "$API_PID"
+          trap - EXIT
+
+  docker:
+    name: Docker & Compose
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
       - name: Validate local Compose configuration
-        working-directory: .
         run: docker compose --env-file compose.local.example --profile backend config --quiet
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+      - name: Build backend Docker image
+        uses: docker/build-push-action@v7
+        with:
+          context: ./backend
+          file: ./backend/Dockerfile
+          push: false
+          build-args: |
+            VERSION=ci
+            COMMIT=${{ github.sha }}
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend

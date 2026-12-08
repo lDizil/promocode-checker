@@ -1,0 +1,91 @@
+name: pages
+
+on:
+  pull_request:
+    paths: ['frontend/**', '.github/workflows/pages.yml']
+  push:
+    branches: [main]
+    paths: ['frontend/**', '.github/workflows/pages.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: pages-${{ github.event_name == 'pull_request' && github.ref || 'deploy' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  build:
+    name: Build Mock UI & Storybook
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: frontend/package.json
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - name: Setup Pages
+        if: github.event_name != 'pull_request'
+        id: pages
+        uses: actions/configure-pages@v6
+      - name: Resolve Pages base path
+        id: base_path
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PAGES_PATH: ${{ steps.pages.outputs.base_path }}
+          REPO_NAME: ${{ github.event.repository.name }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            RAW="/${REPO_NAME}/"
+          elif [ -n "$PAGES_PATH" ]; then
+            RAW="${PAGES_PATH%/}/"
+          else
+            RAW="/"
+          fi
+          echo "value=${RAW}" >> "$GITHUB_OUTPUT"
+          echo "Resolved Pages base path: ${RAW}"
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: pnpm install --frozen-lockfile
+      - name: Build static mock UI and Storybook bundle
+        working-directory: frontend
+        env:
+          PAGES_BASE_PATH: ${{ steps.base_path.outputs.value }}
+        run: pnpm build:pages
+      - name: Upload Pages artifact
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: frontend/dist-pages
+          include-hidden-files: true
+
+  deploy:
+    name: Deploy to GitHub Pages
+    if: github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5
+      - name: Publish preview URLs
+        env:
+          PAGE_URL: ${{ steps.deployment.outputs.page_url }}
+        run: |
+          BASE_URL="${PAGE_URL%/}/"
+          {
+            echo "### GitHub Pages preview"
+            echo ""
+            echo "- **Mock UI:** ${BASE_URL}"
+            echo "- **Storybook:** ${BASE_URL}storybook/"
+          } >> "$GITHUB_STEP_SUMMARY"

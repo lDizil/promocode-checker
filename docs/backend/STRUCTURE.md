@@ -11,6 +11,7 @@ backend/
 │   ├── api/main.go                 # Собирает зависимости, запускает HTTP, останавливает по сигналу
 │   └── migrate/main.go             # Отдельная команда up / down / status
 ├── internal/
+│   ├── buildinfo/buildinfo.go      # Метаданные сборки (Version, Commit, Date через -ldflags)
 │   ├── config/config.go            # Viper: YAML и переопределения из окружения
 │   ├── database/
 │   │   ├── postgres.go           # pgxpool для API, database/sql для Goose, готовность
@@ -34,6 +35,7 @@ backend/
 │   └── 000001_core_schema.sql      # Таблицы, связи и публичные представления
 ├── testdata/demo_catalog.sql       # Вымышленные данные, загружаются вручную
 ├── config.yaml                     # Настройки без секретов
+├── .golangci.yml                   # Конфигурация golangci-lint v2
 ├── Dockerfile                      # Собирает две команды в один образ
 └── go.mod / go.sum                 # Версии Go-зависимостей
 ```

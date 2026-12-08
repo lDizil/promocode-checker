@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/lDizil/promocode-checker/backend/internal/buildinfo"
 	"github.com/lDizil/promocode-checker/backend/internal/catalog"
 	"github.com/lDizil/promocode-checker/backend/internal/config"
 	"github.com/lDizil/promocode-checker/backend/internal/database"
@@ -19,14 +20,22 @@ import (
 )
 
 func main() {
-	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
+	if len(os.Args) == 2 && (os.Args[1] == "-version" || os.Args[1] == "--version" || os.Args[1] == "version") {
+		fmt.Println(buildinfo.Summary())
+		return
+	}
 
-	if err := run(ctx, logger); err != nil {
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	if err := execute(logger); err != nil {
 		logger.Error("api stopped", "error", err)
 		os.Exit(1)
 	}
+}
+
+func execute(logger *slog.Logger) error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	return run(ctx, logger)
 }
 
 func run(ctx context.Context, logger *slog.Logger) error {
@@ -62,7 +71,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		IdleTimeout:       60 * time.Second,
 	}
 	served := make(chan error, 1)
-	logger.Info("starting api", "address", server.Addr)
+	logger.InfoContext(ctx, "starting api", "address", server.Addr, "version", buildinfo.Version, "commit", buildinfo.Commit)
 	go func() { served <- server.ListenAndServe() }()
 
 	select {
@@ -71,7 +80,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 			return fmt.Errorf("serve HTTP: %w", err)
 		}
 	case <-ctx.Done():
-		shutdown, cancel := context.WithTimeout(context.Background(), cfg.HTTP.ShutdownTimeout)
+		shutdown, cancel := context.WithTimeout(context.WithoutCancel(ctx), cfg.HTTP.ShutdownTimeout)
 		defer cancel()
 		if err := server.Shutdown(shutdown); err != nil {
 			_ = server.Close()

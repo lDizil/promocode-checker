@@ -238,7 +238,7 @@ func TestCatalogPatchTransportErrors(t *testing.T) {
 		{"auth first", exact + " ", "text/sensitive-input", "", false, http.StatusUnauthorized, "unauthorized"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			req := httptest.NewRequest(http.MethodPatch, "/api/v1/merchants/"+merchantID.String(), strings.NewReader(tt.body))
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodPatch, "/api/v1/merchants/"+merchantID.String(), strings.NewReader(tt.body))
 			if tt.streaming {
 				req.ContentLength = -1
 			}
@@ -334,7 +334,7 @@ func newWriteHandler(t *testing.T, writer catalog.WriteRepository, token string,
 
 func performCatalogWrite(t *testing.T, h http.Handler, method, target, authorization, body string) *httptest.ResponseRecorder {
 	t.Helper()
-	req := httptest.NewRequest(method, target, strings.NewReader(body))
+	req := httptest.NewRequestWithContext(t.Context(), method, target, strings.NewReader(body))
 	if method == http.MethodPatch {
 		req.Header.Set("Content-Type", "application/json")
 	}

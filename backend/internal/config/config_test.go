@@ -189,7 +189,7 @@ func TestDatabaseURLAcceptsExplicitTargets(t *testing.T) {
 func useConfig(t *testing.T, contents string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "config.yaml")
-	if err := os.WriteFile(path, []byte(contents), 0600); err != nil {
+	if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PROMOCODE_CONFIG_PATH", path)

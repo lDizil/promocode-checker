@@ -26,10 +26,30 @@ export function isNotFound(error: unknown): boolean {
   return error instanceof ApiError && error.status === 404
 }
 
-// SSR loaders run on the server and need an absolute URL; the browser uses the page origin.
+/** Normalizes Vite's BASE_URL (including Storybook's relative `./` base) into a leading-slash path prefix without trailing slash (or `''` for root `/`). */
+export function basePrefix(): string {
+  const base = import.meta.env.BASE_URL ?? '/'
+  if (base === '/') return ''
+  if (base.startsWith('/')) return base.endsWith('/') ? base.slice(0, -1) : base
+  if (typeof window !== 'undefined') {
+    const pathname = new URL(base, window.location.href).pathname
+    if (pathname === '/') return ''
+    return pathname.endsWith('/') ? pathname.slice(0, -1) : pathname
+  }
+  return ''
+}
+
+/** Prefixes a root-relative public asset path (e.g. `/brands/ozon.svg`) with the active base path. */
+export function publicAssetUrl(path: string): string {
+  if (!path.startsWith('/')) return path
+  const prefix = basePrefix()
+  return prefix ? `${prefix}${path}` : path
+}
+
+// SSR loaders run on the server and need an absolute URL; the browser uses the page origin and base path.
 function apiBase(): string {
   if (import.meta.env.SSR) return process.env['API_ORIGIN'] ?? `http://localhost:${process.env['PORT'] ?? 3000}`
-  return ''
+  return basePrefix()
 }
 
 export async function apiGet<Schema extends z.ZodType>(
