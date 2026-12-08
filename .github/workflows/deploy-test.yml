@@ -205,8 +205,6 @@ jobs:
       name: test
       url: ${{ vars.PUBLIC_URL }}
     steps:
-      - name: Checkout deploy tooling from workflow branch
-        uses: actions/checkout@v5
       - name: Validate deployment secrets
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -232,7 +230,7 @@ jobs:
           chmod 600 "${HOME}/.ssh/id_deploy"
           printf '%s\n' "${VPS_SSH_KNOWN_HOSTS}" > "${HOME}/.ssh/known_hosts"
           chmod 644 "${HOME}/.ssh/known_hosts"
-      - name: Sync compose.yaml and deploy.sh and execute release
+      - name: Trigger release via restricted SSH gate
         id: release
         env:
           ACTION: ${{ needs.resolve.outputs.action }}
@@ -245,7 +243,6 @@ jobs:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_PORT: ${{ secrets.VPS_PORT || '22' }}
           VPS_USER: ${{ secrets.VPS_USER }}
-          DEPLOY_DIR: ${{ vars.DEPLOY_DIR || '/opt/promocode-checker/test' }}
           GHCR_USER: ${{ github.actor }}
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -259,37 +256,16 @@ jobs:
             -o ConnectTimeout=15
             -o ServerAliveInterval=15
           )
-          SCP_OPTS=(
-            -i "${HOME}/.ssh/id_deploy"
-            -P "${VPS_PORT}"
-            -o BatchMode=yes
-            -o StrictHostKeyChecking=yes
-            -o UserKnownHostsFile="${HOME}/.ssh/known_hosts"
-            -o ConnectTimeout=15
-          )
 
-          Q_DIR="$(printf '%q' "${DEPLOY_DIR}")"
-          ssh "${SSH_OPTS[@]}" "${VPS_USER}@${VPS_HOST}" "mkdir -p ${Q_DIR}"
-          scp "${SCP_OPTS[@]}" deploy/compose.yaml deploy/deploy.sh "${VPS_USER}@${VPS_HOST}:${DEPLOY_DIR}/"
-          ssh "${SSH_OPTS[@]}" "${VPS_USER}@${VPS_HOST}" "chmod 755 ${Q_DIR}/deploy.sh"
-
-          Q_GHCR_USER="$(printf '%q' "${GHCR_USER}")"
           if [ "${ACTION}" = "deploy" ]; then
-            Q_BACKEND="$(printf '%q' "${BACKEND_IMAGE}")"
-            Q_FRONTEND="$(printf '%q' "${FRONTEND_IMAGE}")"
-            Q_REF="$(printf '%q' "${TARGET_REF}")"
-            Q_SHA="$(printf '%q' "${RESOLVED_SHA}")"
-            REMOTE_CMD="DEPLOY_DIR=${Q_DIR} GHCR_USER=${Q_GHCR_USER} ${Q_DIR}/deploy.sh deploy --ghcr-token-stdin --backend-image ${Q_BACKEND} --frontend-image ${Q_FRONTEND} --ref ${Q_REF} --sha ${Q_SHA}"
+            REMOTE_CMD="deploy --ghcr-token-stdin --ghcr-user ${GHCR_USER} --backend-image ${BACKEND_IMAGE} --frontend-image ${FRONTEND_IMAGE} --ref ${TARGET_REF} --sha ${RESOLVED_SHA}"
           else
             if [ -n "${ROLLBACK_TAG}" ]; then
               RB_BACKEND="ghcr.io/${REPO_LOWER}/backend:${ROLLBACK_TAG}"
               RB_FRONTEND="ghcr.io/${REPO_LOWER}/frontend:${ROLLBACK_TAG}"
-              Q_BACKEND="$(printf '%q' "${RB_BACKEND}")"
-              Q_FRONTEND="$(printf '%q' "${RB_FRONTEND}")"
-              Q_REF="$(printf '%q' "rollback:${ROLLBACK_TAG}")"
-              REMOTE_CMD="DEPLOY_DIR=${Q_DIR} GHCR_USER=${Q_GHCR_USER} ${Q_DIR}/deploy.sh rollback --ghcr-token-stdin --backend-image ${Q_BACKEND} --frontend-image ${Q_FRONTEND} --ref ${Q_REF} --sha ${Q_REF}"
+              REMOTE_CMD="rollback --ghcr-token-stdin --ghcr-user ${GHCR_USER} --backend-image ${RB_BACKEND} --frontend-image ${RB_FRONTEND} --ref rollback:${ROLLBACK_TAG} --sha ${ROLLBACK_TAG}"
             else
-              REMOTE_CMD="DEPLOY_DIR=${Q_DIR} GHCR_USER=${Q_GHCR_USER} ${Q_DIR}/deploy.sh rollback --ghcr-token-stdin"
+              REMOTE_CMD="rollback --ghcr-token-stdin --ghcr-user ${GHCR_USER}"
             fi
           fi
 

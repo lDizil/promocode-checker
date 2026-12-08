@@ -69,7 +69,7 @@ docs/      — продуктовые и архитектурные матери
 - **Проверка и автооткат:** после сборки образов в GHCR и миграций скрипт [`deploy/deploy.sh`](deploy/deploy.sh) проверяет `/health`, `/ready`, `/api/v1/merchants` и SSR-ответ фронтенда. Если проверка не проходит, стенд автоматически возвращается на последний рабочий образ `test`.
 - **Как вернуться к рабочему образу вручную:**
   - через GitHub Actions: **Actions → deploy-test → Run workflow** (из `main`), выбрать `action: rollback` (оставьте `rollback_tag` пустым, чтобы вернуть предыдущий рабочий релиз с сервера, либо укажите конкретный тег в GHCR, например `test-b44b3b7` или `main`);
-  - либо на сервере: `cd /opt/promocode-checker/test && ./deploy.sh rollback` (посмотреть историю релизов: `./deploy.sh status`).
+  - либо на сервере: `cd /opt/promocode-checker/test && sudo ./deploy.sh rollback` (посмотреть историю релизов: `sudo ./deploy.sh status`).
 
 Подготовка VPS, настройка host reverse proxy (Nginx / Caddy) и список секретов GitHub Environment `test` описаны в [deploy/README.md](deploy/README.md).
 

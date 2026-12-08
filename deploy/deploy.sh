@@ -15,6 +15,7 @@ DOCKER_BIN="${DOCKER_BIN:-docker}"
 CURL_BIN="${CURL_BIN:-curl}"
 
 GHCR_LOGGED_IN=0
+GHCR_DOCKER_CONFIG=""
 LOCK_DIR_PATH=""
 
 log() {
@@ -29,6 +30,9 @@ die() {
 cleanup() {
   if [[ "${GHCR_LOGGED_IN}" -eq 1 ]]; then
     "${DOCKER_BIN}" logout ghcr.io >/dev/null 2>&1 || true
+  fi
+  if [[ -n "${GHCR_DOCKER_CONFIG}" && -d "${GHCR_DOCKER_CONFIG}" ]]; then
+    rm -rf "${GHCR_DOCKER_CONFIG}" >/dev/null 2>&1 || true
   fi
   if [[ -n "${LOCK_DIR_PATH}" && -d "${LOCK_DIR_PATH}" ]]; then
     rmdir "${LOCK_DIR_PATH}" >/dev/null 2>&1 || true
@@ -206,6 +210,9 @@ login_ghcr_if_needed() {
 
   if [[ -n "${token}" ]]; then
     local user="${GHCR_USER:-github-actions}"
+    GHCR_DOCKER_CONFIG="$(mktemp -d)"
+    chmod 700 "${GHCR_DOCKER_CONFIG}"
+    export DOCKER_CONFIG="${GHCR_DOCKER_CONFIG}"
     log "Logging into ghcr.io as ${user} for image pull"
     printf '%s\n' "${token}" | "${DOCKER_BIN}" login ghcr.io -u "${user}" --password-stdin >/dev/null
     GHCR_LOGGED_IN=1
