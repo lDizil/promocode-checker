@@ -22,11 +22,11 @@ SELECT m.id, m.name, m.site_url, m.description, m.archived_at,
            FROM feature_flags AS fg
            WHERE fg.scope = 'global' AND fg.flag = 'visible' AND NOT fg.enabled
        ))::boolean AS effective_visible,
-       (m.archived_at IS NULL AND COALESCE(fcb.enabled, true) AND COALESCE(fac.enabled, true))::boolean AS verification_enabled,
-       (m.archived_at IS NULL AND COALESCE(fcb.enabled, true) AND COALESCE(fac.enabled, true) AND NOT EXISTS (
+       (m.archived_at IS NULL AND COALESCE(fac.enabled, true))::boolean AS verification_enabled,
+       (m.archived_at IS NULL AND COALESCE(fac.enabled, true) AND NOT EXISTS (
            SELECT 1
            FROM feature_flags AS fg
-           WHERE fg.scope = 'global' AND fg.flag IN ('check_button', 'auto_check') AND NOT fg.enabled
+           WHERE fg.scope = 'global' AND fg.flag = 'auto_check' AND NOT fg.enabled
        ))::boolean AS effective_verification_enabled,
        (SELECT count(*) FROM promo_codes AS p WHERE p.merchant_id = m.id)::bigint AS promo_code_count,
        (SELECT count(*)
@@ -36,8 +36,6 @@ SELECT m.id, m.name, m.site_url, m.description, m.archived_at,
 FROM merchants AS m
 LEFT JOIN feature_flags AS fv
     ON fv.scope = 'merchant' AND fv.scope_id = m.id AND fv.flag = 'visible'
-LEFT JOIN feature_flags AS fcb
-    ON fcb.scope = 'merchant' AND fcb.scope_id = m.id AND fcb.flag = 'check_button'
 LEFT JOIN feature_flags AS fac
     ON fac.scope = 'merchant' AND fac.scope_id = m.id AND fac.flag = 'auto_check'
 WHERE m.id = sqlc.arg(id);
@@ -55,11 +53,11 @@ SELECT m.id, m.name, m.site_url, m.description, m.archived_at,
            FROM feature_flags AS fg
            WHERE fg.scope = 'global' AND fg.flag = 'visible' AND NOT fg.enabled
        ))::boolean AS effective_visible,
-       (m.archived_at IS NULL AND COALESCE(fcb.enabled, true) AND COALESCE(fac.enabled, true))::boolean AS verification_enabled,
-       (m.archived_at IS NULL AND COALESCE(fcb.enabled, true) AND COALESCE(fac.enabled, true) AND NOT EXISTS (
+       (m.archived_at IS NULL AND COALESCE(fac.enabled, true))::boolean AS verification_enabled,
+       (m.archived_at IS NULL AND COALESCE(fac.enabled, true) AND NOT EXISTS (
            SELECT 1
            FROM feature_flags AS fg
-           WHERE fg.scope = 'global' AND fg.flag IN ('check_button', 'auto_check') AND NOT fg.enabled
+           WHERE fg.scope = 'global' AND fg.flag = 'auto_check' AND NOT fg.enabled
        ))::boolean AS effective_verification_enabled,
        (SELECT count(*) FROM promo_codes AS p WHERE p.merchant_id = m.id)::bigint AS promo_code_count,
        (SELECT count(*)
@@ -69,8 +67,6 @@ SELECT m.id, m.name, m.site_url, m.description, m.archived_at,
 FROM merchants AS m
 LEFT JOIN feature_flags AS fv
     ON fv.scope = 'merchant' AND fv.scope_id = m.id AND fv.flag = 'visible'
-LEFT JOIN feature_flags AS fcb
-    ON fcb.scope = 'merchant' AND fcb.scope_id = m.id AND fcb.flag = 'check_button'
 LEFT JOIN feature_flags AS fac
     ON fac.scope = 'merchant' AND fac.scope_id = m.id AND fac.flag = 'auto_check'
 WHERE (
@@ -83,7 +79,7 @@ WHERE (
 )
   AND (
     sqlc.narg(verification_enabled)::boolean IS NULL
-    OR (m.archived_at IS NULL AND COALESCE(fcb.enabled, true) AND COALESCE(fac.enabled, true))
+    OR (m.archived_at IS NULL AND COALESCE(fac.enabled, true))
        = sqlc.narg(verification_enabled)::boolean
 )
   AND (
@@ -99,10 +95,9 @@ INSERT INTO feature_flags (scope, scope_id, flag, enabled)
 VALUES ('merchant', sqlc.arg(id), 'visible', sqlc.arg(visible))
 ON CONFLICT (scope, scope_id, flag) DO UPDATE SET enabled = EXCLUDED.enabled;
 
--- name: UpsertMerchantVerificationFlags :exec
+-- name: UpsertMerchantVerificationFlag :exec
 INSERT INTO feature_flags (scope, scope_id, flag, enabled)
-VALUES ('merchant', sqlc.arg(id), 'check_button', sqlc.arg(enabled)),
-       ('merchant', sqlc.arg(id), 'auto_check', sqlc.arg(enabled))
+VALUES ('merchant', sqlc.arg(id), 'auto_check', sqlc.arg(enabled))
 ON CONFLICT (scope, scope_id, flag) DO UPDATE SET enabled = EXCLUDED.enabled;
 
 -- name: MarkMerchantArchived :exec
@@ -113,7 +108,6 @@ WHERE id = sqlc.arg(id) AND archived_at IS NULL;
 -- name: UpsertMerchantArchiveFlags :exec
 INSERT INTO feature_flags (scope, scope_id, flag, enabled)
 VALUES ('merchant', sqlc.arg(id), 'visible', false),
-       ('merchant', sqlc.arg(id), 'check_button', false),
        ('merchant', sqlc.arg(id), 'auto_check', false)
 ON CONFLICT (scope, scope_id, flag) DO UPDATE SET enabled = EXCLUDED.enabled;
 

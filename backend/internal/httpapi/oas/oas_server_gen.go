@@ -50,8 +50,9 @@ type Handler interface {
 	// SetAdminMerchantVerification implements setAdminMerchantVerification operation.
 	//
 	// Временно отключить или возобновить проверку
-	// промокодов магазина, не скрывая магазин. Размер
-	// JSON-тела не более 64 КиБ.
+	// промокодов магазина (auto_check), не скрывая магазин и не
+	// меняя настройку кнопки check_button. Размер JSON-тела не более
+	// 64 КиБ.
 	//
 	// PUT /api/v1/admin/merchants/{id}/verification
 	SetAdminMerchantVerification(ctx context.Context, req *MerchantVerificationUpdate, params SetAdminMerchantVerificationParams) (SetAdminMerchantVerificationRes, error)

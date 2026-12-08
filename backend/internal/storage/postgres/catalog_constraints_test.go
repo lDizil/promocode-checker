@@ -127,26 +127,22 @@ func TestPromoCheckMerchantStateTriggers(t *testing.T) {
 		})
 	})
 
-	t.Run("reject api insert for every verification-disabling flag", func(t *testing.T) {
+	t.Run("reject api insert for every auto_check verification-disabling scope", func(t *testing.T) {
 		for _, tc := range []struct {
 			name    string
 			scope   string
 			scopeID *uuid.UUID
-			flag    string
 		}{
-			{name: "merchant check_button", scope: "merchant", scopeID: &merchant, flag: "check_button"},
-			{name: "merchant auto_check", scope: "merchant", scopeID: &merchant, flag: "auto_check"},
-			{name: "global check_button", scope: "global", scopeID: nil, flag: "check_button"},
-			{name: "global auto_check", scope: "global", scopeID: nil, flag: "auto_check"},
-			{name: "promo_code auto_check", scope: "promo_code", scopeID: &promo, flag: "auto_check"},
-			{name: "promo_code check_button", scope: "promo_code", scopeID: &promo, flag: "check_button"},
+			{name: "merchant auto_check", scope: "merchant", scopeID: &merchant},
+			{name: "global auto_check", scope: "global", scopeID: nil},
+			{name: "promo_code auto_check", scope: "promo_code", scopeID: &promo},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				withSavepoint(t, db, func(tx pgx.Tx) {
 					_, err := tx.Exec(db.ctx, `
 						INSERT INTO feature_flags (scope, scope_id, flag, enabled)
-						VALUES ($1, $2, $3, false)
-					`, tc.scope, tc.scopeID, tc.flag)
+						VALUES ($1, $2, 'auto_check', false)
+					`, tc.scope, tc.scopeID)
 					require.NoError(t, err)
 
 					_, err = tx.Exec(db.ctx, `INSERT INTO promo_checks (promo_code_id, method) VALUES ($1, 'api')`, promo)
@@ -156,12 +152,46 @@ func TestPromoCheckMerchantStateTriggers(t *testing.T) {
 		}
 	})
 
+	t.Run("allow api insert and queued start when only check_button is disabled", func(t *testing.T) {
+		for _, tc := range []struct {
+			name    string
+			scope   string
+			scopeID *uuid.UUID
+		}{
+			{name: "merchant check_button", scope: "merchant", scopeID: &merchant},
+			{name: "global check_button", scope: "global", scopeID: nil},
+			{name: "promo_code check_button", scope: "promo_code", scopeID: &promo},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				withSavepoint(t, db, func(tx pgx.Tx) {
+					_, err := tx.Exec(db.ctx, `
+						INSERT INTO feature_flags (scope, scope_id, flag, enabled)
+						VALUES ($1, $2, 'check_button', false)
+					`, tc.scope, tc.scopeID)
+					require.NoError(t, err)
+
+					var checkID uuid.UUID
+					require.NoError(t, tx.QueryRow(db.ctx, `
+						INSERT INTO promo_checks (promo_code_id, method, status)
+						VALUES ($1, 'api', 'queued') RETURNING id
+					`, promo).Scan(&checkID))
+
+					_, err = tx.Exec(db.ctx, `
+						UPDATE promo_checks
+						SET status = 'running', started_at = now()
+						WHERE id = $1
+					`, checkID)
+					require.NoError(t, err)
+				})
+			})
+		}
+	})
+
 	t.Run("allow manual check while verification paused on active merchant", func(t *testing.T) {
 		withSavepoint(t, db, func(tx pgx.Tx) {
 			_, err := tx.Exec(db.ctx, `
 				INSERT INTO feature_flags (scope, scope_id, flag, enabled)
-				VALUES ('merchant', $1, 'check_button', false),
-				       ('merchant', $1, 'auto_check', false),
+				VALUES ('merchant', $1, 'auto_check', false),
 				       ('global', NULL, 'auto_check', false)
 			`, merchant)
 			require.NoError(t, err)
@@ -207,7 +237,7 @@ func TestPromoCheckMerchantStateTriggers(t *testing.T) {
 				name: "verification disabled",
 				disableQuery: `
 					INSERT INTO feature_flags (scope, scope_id, flag, enabled)
-					VALUES ('merchant', $1, 'check_button', false), ('merchant', $1, 'auto_check', false)
+					VALUES ('merchant', $1, 'auto_check', false)
 				`,
 				wantConstraint: "promo_checks_verification_disabled",
 			},

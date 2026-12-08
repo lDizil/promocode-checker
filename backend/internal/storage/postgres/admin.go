@@ -55,7 +55,7 @@ func (s *CatalogStore) SetMerchantVisibility(ctx context.Context, id uuid.UUID, 
 
 func (s *CatalogStore) SetMerchantVerification(ctx context.Context, id uuid.UUID, enabled bool) (catalog.AdminMerchant, error) {
 	return s.mutateActiveMerchant(ctx, id, "set merchant verification", func(q *catalogsql.Queries) error {
-		return q.UpsertMerchantVerificationFlags(ctx, catalogsql.UpsertMerchantVerificationFlagsParams{
+		return q.UpsertMerchantVerificationFlag(ctx, catalogsql.UpsertMerchantVerificationFlagParams{
 			ID:      &id,
 			Enabled: enabled,
 		})

@@ -26,11 +26,11 @@
 | **BR-814** | Список магазинов в админке | `GET /api/v1/admin/merchants` (все состояния: `visible`, `hidden`, `archived`, фильтры `status`, `verification_enabled`, `search`, пагинация `limit`/`offset`/`has_more`) и `GET /api/v1/admin/merchants/{id}` с метаданными, флагами, `archived_at`, счётчиками `promo_code_count` и `promo_check_count`. |
 | **BR-814**, `DATABASE.md` | Доступ только для администратора (`admin` vs `editor` vs аноним) | DB-backed RBAC по таблице `users(auth_subject, role)`: анонимный/невалидный токен → `401 Unauthorized` + `WWW-Authenticate: Bearer`; аутентифицированный `editor` или субъект без роли → `403 Forbidden`; `admin` → доступ разрешён. Поддержана обратная совместимость с локальным break-glass токеном `PROMOCODE_CATALOG_WRITE_TOKEN`. |
 | **BR-814**, `ARCHITECTURE.md` §3.1, `DATABASE.md` | Скрыть магазин и его предложения из каталога и поиска, затем вернуть их | `PUT /api/v1/admin/merchants/{id}/visibility` (`{"visible": false\|true}`) + существующий `DELETE /api/v1/merchants/{id}` (`admin`-only). Записывает `feature_flags(scope='merchant', scope_id=id, flag='visible')`. Представления `public_merchants` и `public_promo_codes` мгновенно исключают/возвращают магазин и все его промокоды (включая поиск `GET /api/v1/promocodes?search=...` и прямые `GET` по UUID). Не затрагивает `check_button`/`auto_check`. |
-| **BR-814**, `ARCHITECTURE.md` §3.1, `DATABASE.md` | Временно отключить и возобновить проверку промокодов, не скрывая магазин | `PUT /api/v1/admin/merchants/{id}/verification` (`{"enabled": false\|true}`). Атомарно обновляет `feature_flags` для `flag IN ('check_button', 'auto_check')` в `scope='merchant'`, не меняя `visible`. Магазин и промокоды остаются в публичном каталоге и поиске. |
+| **BR-814**, `ARCHITECTURE.md` §3.1, `DATABASE.md` | Временно отключить и возобновить проверку промокодов, не скрывая магазин | `PUT /api/v1/admin/merchants/{id}/verification` (`{"enabled": false\|true}`). Атомарно обновляет `feature_flags` для `flag = 'auto_check'` в `scope='merchant'`, не меняя `visible` и не перезаписывая `check_button`. Магазин и промокоды остаются в публичном каталоге и поиске. |
 | **BR-814**, `ARCHITECTURE.md` §3.1, `ROADMAP.md` | При отключённой проверке новые задания не запускаем, пользователю показываем «Проверка временно недоступна» | 1) Публичные `GET /api/v1/merchants`, `GET /api/v1/merchants/{id}`, `GET /api/v1/promocodes`, `GET /api/v1/promocodes/{id}` отдают `verification_enabled: false` и `verification_message: "Проверка временно недоступна"` (не скрывая записи и не стирая `latest_check`).<br>2) PostgreSQL trigger `enforce_promo_check_merchant_state()` на `promo_checks` (`BEFORE INSERT` и `BEFORE UPDATE` `queued → running \| applied \| rejected`) + метод `CatalogStore.EnqueuePromoCheck` блокируют создание/старт новых `api`-заданий (`ErrVerificationDisabled` / constraint `promo_checks_verification_disabled`). |
-| **BR-814**, `ARD.md` C-09, `DATABASE.md` | Отправить магазин в архив с сохранением истории проверок | `POST /api/v1/admin/merchants/{id}/archive`. Атомарно устанавливает `merchants.archived_at = clock_timestamp()` и `feature_flags` (`visible=false`, `check_button=false`, `auto_check=false`). Физического `DELETE` нет (`ON DELETE RESTRICT` на `promo_codes` и `promo_checks` сохранён). Все записи `merchants`, `promo_codes` и `promo_checks` сохраняются; новые проверки (`api` и `manual`) запрещены триггером (`promo_checks_merchant_archived`); мутации архивного магазина возвращают `409 Conflict`. |
+| **BR-814**, `ARD.md` C-09, `DATABASE.md` | Отправить магазин в архив с сохранением истории проверок | `POST /api/v1/admin/merchants/{id}/archive`. Атомарно устанавливает `merchants.archived_at = clock_timestamp()` и `feature_flags` (`visible=false`, `auto_check=false`, не перезаписывая `check_button`). Физического `DELETE` нет (`ON DELETE RESTRICT` на `promo_codes` и `promo_checks` сохранён). Все записи `merchants`, `promo_codes` и `promo_checks` сохраняются; новые проверки (`api` и `manual`) запрещены триггером (`promo_checks_merchant_archived`); мутации архивного магазина возвращают `409 Conflict`. |
 | **BR-814** | Изменения храним в БД и применяем без нового релиза | Состояния (`merchants.archived_at`, `feature_flags`, `users.role`) хранятся исключительно в PostgreSQL. In-memory кеш флагов отсутствует: каждое чтение, проверка и проверка прав выполняются напрямую к PostgreSQL и вступают в силу немедленно без рестарта и редеплоя. |
-| `DATABASE.md` | Иерархия флагов: `false` на более высоком уровне сильнее локального `true` | `global` `visible=false` скрывает каталог даже при `merchant.visible=true`. `global` `check_button=false` или `auto_check=false` отключает эффективную проверку даже при `merchant` `true`. В `AdminMerchant` разделены локальные (`visible`, `verification_enabled`) и эффективные (`effective_visible`, `effective_verification_enabled`) значения. |
+| `DATABASE.md` | Иерархия флагов: `false` на более высоком уровне сильнее локального `true` | `global` `visible=false` скрывает каталог даже при `merchant.visible=true`. `global` `auto_check=false` отключает эффективную проверку даже при `merchant.auto_check=true`. `check_button` отвечает только за показ кнопки в UI и не блокирует фоновые задачи. В `AdminMerchant` разделены локальные (`visible`, `verification_enabled`) и эффективные (`effective_visible`, `effective_verification_enabled`) значения. |
 
 ### 1.3. Проверка противоречий с `docs/ARD.md`, `DESIGN_SPEC.md`, `ARCHITECTURE.md` и `DATABASE.md`
 
@@ -45,7 +45,7 @@
 ### 1.4. Явные допущения и зафиксированные решения
 
 - **Архивирование однонаправленное (терминальное в BR-814):** в формулировке BR-814 явно указано «скрыть …, затем вернуть» и «отключить и возобновить», но для архива — только «отправить магазин в архив с сохранением истории проверок». Терминальность архива задаёт чёткое различие между временным `hidden` и постоянным `archived`. Если позднее потребуется разархивирование, колонка `archived_at` позволит добавить его без изменения схемы.
-- **Ручная проверка (`method = 'manual'`) при паузе автопроверок:** согласно `DATABASE.md` («Ручная проверка — запись уже полученного факта, а не задание для worker») и `ARCHITECTURE.md` §3.1 («ручная запись результата проверки (fallback)»), временное отключение проверки (`check_button=false`, `auto_check=false`) блокирует новые задания `method = 'api'`, но не запрещает запись ручного факта `manual` для неархивного магазина. Для **архивного** магазина заблокированы любые новые записи в `promo_checks` (и `api`, и `manual`).
+- **Ручная проверка (`method = 'manual'`) при паузе автопроверок:** согласно `DATABASE.md` («Ручная проверка — запись уже полученного факта, а не задание для worker») и `ARCHITECTURE.md` §3.1 («ручная запись результата проверки (fallback)»), временное отключение проверки (`auto_check=false`) блокирует новые задания `method = 'api'`, но не запрещает запись ручного факта `manual` для неархивного магазина и не изменяет настройку кнопки `check_button`. Для **архивного** магазина заблокированы любые новые записи в `promo_checks` (и `api`, и `manual`).
 - **Терминология (`GLOSSARY.md`):** используем «магазин» (`Merchant`), «промокод» (`PromoCode`), «проверка» (`Verification` / `promo_checks`); избегаем «провайдер / бренд / купон».
 
 ---
@@ -144,7 +144,7 @@
    - Частичный индекс `merchants_archived_at_idx` по неархивным/архивным строкам (`WHERE archived_at IS NOT NULL`) ускоряет фильтрацию архива в админке.
 2. **Обновление представлений `public_merchants` и `public_promo_codes`**:
    - `public_merchants` исключает архивные магазины (`m.archived_at IS NULL`) и вычисляет колонку `verification_enabled boolean` (добавлена в конец списка колонок, поэтому в `Up` работает `CREATE OR REPLACE VIEW`).
-   - `public_promo_codes` (через `JOIN public_merchants`) автоматически исключает промокоды архивных и скрытых магазинов и добавляет колонку `verification_enabled boolean` (учитывающую уровни `global`, `merchant` и `promo_code` для флагов `check_button` и `auto_check`).
+   - `public_promo_codes` (через `JOIN public_merchants`) автоматически исключает промокоды архивных и скрытых магазинов и добавляет колонку `verification_enabled boolean` (учитывающую уровни `global`, `merchant` и `promo_code` для флага `auto_check`; `check_button` управляет только показом кнопки и не влияет на `verification_enabled`).
 3. **Защита от запуска новых проверок на уровне БД (`promo_checks`)**:
    - Функция `enforce_promo_check_merchant_state()` и два триггера:
      - `promo_checks_enforce_merchant_state_insert` (`BEFORE INSERT ON promo_checks`);
@@ -154,11 +154,11 @@
    - Ограничения с явным `ERRCODE = '23514'` и именем `CONSTRAINT` (единообразно с `catalogWriteResult` и `catalog_constraints_test.go`):
      - `promo_checks_merchant_required` — у промокода отсутствует `merchant_id` (`DATABASE.md`: для проверки нужен известный магазин);
      - `promo_checks_merchant_archived` — магазин в архиве (`m.archived_at IS NOT NULL`), запрещает **любые** новые `promo_checks` (`api` и `manual`) и переходы `queued → running | applied | rejected`;
-     - `promo_checks_verification_disabled` — `NEW.method = 'api'` при любом `enabled = false` для `flag IN ('check_button', 'auto_check')` на уровне `global`, `merchant` или `promo_code`.
+     - `promo_checks_verification_disabled` — `NEW.method = 'api'` при любом `enabled = false` для `flag = 'auto_check'` на уровне `global`, `merchant` или `promo_code` (`check_button = false` не блокирует фоновые задания).
    - Исторические строки `promo_checks` не изменяются; уже запущенные (`running → applied | rejected | inconclusive`) и отменяемые (`queued → inconclusive`) строки свободно завершаются.
    - Без хардкода схемы `public.` и без `SECURITY DEFINER`, чтобы корректно работать в изолированных тестовых схемах `migrations_test.go` (`search_path = test_goose_<hex>`).
 4. **Readiness (`backend/internal/database/postgres.go`)**:
-   - В `database.Ready()` добавить проверку `COALESCE(has_table_privilege(to_regclass('users'), 'SELECT'), false)`.
+   - В `database.Ready()` помимо `has_table_privilege(..., 'SELECT')` на все 7 отношений (включая `users`) проверяются обязательные колонки актуальной схемы (`merchants.archived_at`, `public_merchants.verification_enabled`, `public_promo_codes.verification_enabled`, `users.id`, `users.auth_subject`, `users.role`) через `pg_attribute` + `has_column_privilege(a.attrelid, a.attnum, 'SELECT')` без SQLSTATE `42703`, чтобы на схеме v1 `/ready` возвращал `503`, а на схеме v2 — `200`.
 
 ### 3.2. Точный SQL миграции `backend/migrations/000002_admin_merchants.sql`
 
@@ -178,7 +178,7 @@ SELECT m.id, m.name, m.site_url, m.description,
        NOT EXISTS (
            SELECT 1
            FROM feature_flags AS f
-           WHERE f.flag IN ('check_button', 'auto_check') AND NOT f.enabled
+           WHERE f.flag = 'auto_check' AND NOT f.enabled
              AND (f.scope = 'global' OR (f.scope = 'merchant' AND f.scope_id = m.id))
        ) AS verification_enabled
 FROM merchants AS m
@@ -210,7 +210,7 @@ SELECT p.id, m.id AS merchant_id, p.code, p.category, p.benefit_kind, p.benefit_
        (m.verification_enabled AND NOT EXISTS (
            SELECT 1
            FROM feature_flags AS f
-           WHERE f.flag IN ('check_button', 'auto_check') AND NOT f.enabled
+           WHERE f.flag = 'auto_check' AND NOT f.enabled
              AND f.scope = 'promo_code' AND f.scope_id = p.id
        )) AS verification_enabled
 FROM promo_codes AS p
@@ -278,7 +278,7 @@ BEGIN
     IF NEW.method = 'api' AND EXISTS (
         SELECT 1
         FROM feature_flags AS f
-        WHERE f.flag IN ('check_button', 'auto_check')
+        WHERE f.flag = 'auto_check'
           AND NOT f.enabled
           AND (
               f.scope = 'global'
@@ -378,7 +378,7 @@ ALTER TABLE merchants DROP COLUMN archived_at;
 - **`Up`:** Goose выполняет `000002_admin_merchants.sql` в транзакции под `PostgresSessionLocker`. Блок `CREATE FUNCTION` обёрнут в `-- +goose StatementBegin` / `-- +goose StatementEnd`, чтобы Goose не разбивал PL/pgSQL по `;`.
 - **`Down` (откат к версии 1):** PostgreSQL не позволяет `CREATE OR REPLACE VIEW` удалять колонки, поэтому `Down` сначала удаляет триггеры и функцию, затем пересоздаёт `public_merchants` и `public_promo_codes` в точном виде `000001_core_schema.sql`, затем удаляет индекс и колонку `merchants.archived_at`.
 - **`DownTo(0)`:** откатывает `000002` → `000001` полностью чисто (0 таблиц, 0 представлений, 0 триггеров/функций).
-- **Обновление `backend/internal/database/migrations_test.go`:** обновить проверку версии (`len(got) == 2`, версии `[1, 2]`), добавить проверку `DownTo(1)` (проверить, что `archived_at` и триггеры исчезли, а `public_merchants` вернулась к 4 колонкам), `DownTo(0)` и повторного `Up()`.
+- **Обновление `backend/internal/database/migrations_test.go`:** обновить проверку версии (`len(got) == 2`, версии `[1, 2]`), добавить проверку `DownTo(1)` (проверить, что `archived_at` и триггеры исчезли, `public_merchants` вернулась к 4 колонкам, а `Ready()` возвращает `unavailable` / HTTP `503`), `DownTo(0)` и повторного `Up()` (`Ready()` → `nil` / HTTP `200`).
 
 ---
 
@@ -421,11 +421,11 @@ stateDiagram-v2
 | `(hidden, on)` | `PUT /visibility {visible:true}` | `(visible, on)` | `200` | Upsert `merchant.visible=true`. Магазин и его опубликованные актуальные промокоды (не скрытые индивидуально) возвращаются в каталог и поиск. |
 | `(hidden, off)` | `PUT /visibility {visible:true}` | `(visible, off)` | `200` | Магазин возвращается в каталог и поиск, **но проверка остаётся отключённой** (`verification_enabled=false`, `"Проверка временно недоступна"`). |
 | `(visible, on\|off)` | `PUT /visibility {visible:true}` | без изменений | `200` | Идемпотентно. |
-| `(visible, on)` | `PUT /verification {enabled:false}` | `(visible, off)` | `200` | Атомарный upsert `merchant.check_button=false` и `merchant.auto_check=false`. `visible` **не меняется** — магазин остаётся в каталоге и поиске, публичный API возвращает `verification_enabled: false` и `verification_message: "Проверка временно недоступна"`. Новые `api`-задания и переходы `queued → running \| applied \| rejected` заблокированы. |
+| `(visible, on)` | `PUT /verification {enabled:false}` | `(visible, off)` | `200` | Атомарный upsert `merchant.auto_check=false`. `visible` и `check_button` **не меняются** — магазин остаётся в каталоге и поиске, публичный API возвращает `verification_enabled: false` и `verification_message: "Проверка временно недоступна"`. Новые `api`-задания и переходы `queued → running \| applied \| rejected` заблокированы. |
 | `(visible\|hidden, off)` | `PUT /verification {enabled:false}` | без изменений | `200` | Идемпотентно. |
-| `(visible, off)` | `PUT /verification {enabled:true}` | `(visible, on)` | `200` | Атомарный upsert `merchant.check_button=true` и `merchant.auto_check=true`. Если нет `global` kill-switch, публичный API сразу возвращает `verification_enabled: true` (без `verification_message`), и новые `api`-проверки снова разрешены. |
-| `(hidden, on\|off)` | `PUT /verification {enabled:false\|true}` | `(hidden, off\|on)` | `200` | Магазин остаётся скрытым; меняется только переключатель проверок. |
-| Любое неархивное | `POST /archive` | `(archived, off)` | `200` | В одной транзакции под `FOR UPDATE`: `archived_at = clock_timestamp()` + upsert `visible=false`, `check_button=false`, `auto_check=false`. Магазин и промокоды пропадают из каталога и поиска; **все `merchants`, `promo_codes` и `promo_checks` сохраняются**; любые новые проверки (`api` и `manual`) и переходы `queued → running \| applied \| rejected` запрещены. |
+| `(visible, off)` | `PUT /verification {enabled:true}` | `(visible, on)` | `200` | Атомарный upsert `merchant.auto_check=true` (не затрагивая `check_button`). Если нет `global` kill-switch `auto_check=false`, публичный API сразу возвращает `verification_enabled: true` (без `verification_message`), и новые `api`-проверки снова разрешены. |
+| `(hidden, on\|off)` | `PUT /verification {enabled:false\|true}` | `(hidden, off\|on)` | `200` | Магазин остаётся скрытым; меняется только переключатель проверок (`auto_check`). |
+| Любое неархивное | `POST /archive` | `(archived, off)` | `200` | В одной транзакции под `FOR UPDATE`: `archived_at = clock_timestamp()` + upsert `visible=false`, `auto_check=false` (не перезаписывая `check_button`). Магазин и промокоды пропадают из каталога и поиска; **все `merchants`, `promo_codes` и `promo_checks` сохраняются**; любые новые проверки (`api` и `manual`) и переходы `queued → running \| applied \| rejected` запрещены. |
 | `(archived, off)` | `POST /archive` | `(archived, off)` | `200` | Идемпотентно; исходный `archived_at` **не перезаписывается**. |
 | `(archived, off)` | `PUT /visibility`, `PUT /verification`, `PATCH /api/v1/merchants/{id}`, `DELETE /api/v1/merchants/{id}` | `(archived, off)` | **`409`** | Запрещено (`{"error": "merchant is archived"}`); БД не изменяется. |
 | Несуществующий UUID | Любая операция | — | **`404`** | `{"error": "not found"}`; сиротские строки в `feature_flags` не создаются. |
@@ -523,7 +523,7 @@ stateDiagram-v2
 
 **Семантика фильтров `GET /api/v1/admin/merchants`:**
 - `?status=visible|hidden|archived` фильтрует строго по **локальному** `visibility_status` магазина (не зависит от глобального `global.visible=false`, чтобы администратор видел локально видимые магазины даже при глобальном скрытии каталога).
-- `?verification_enabled=true|false` фильтрует строго по **локальному** переключателю `verification_enabled` магазина (для архивных магазинов он всегда `false`, даже при отсутствии строк в `feature_flags`, и не зависит от глобальных флагов `check_button`/`auto_check`).
+- `?verification_enabled=true|false` фильтрует строго по **локальному** переключателю `verification_enabled` магазина (`auto_check`, не затрагивает `check_button`; для архивных магазинов он всегда `false`, даже при отсутствии строк в `feature_flags`, и не зависит от глобального флага `auto_check`).
 - `?search=` в `openapi.yaml` намеренно **не задаёт `maxLength`** (аналогично `listPromoCodes.search`): пробелы по краям обрезаются, а длина (≤ 100 рун), UTF-8 и отсутствие NUL-байтов валидируются в `catalog.AdminService`.
 
 ### 5.4. Новые схемы OpenAPI
@@ -566,10 +566,10 @@ stateDiagram-v2
           description: Итоговая видимость в публичном каталоге с учётом archived_at и глобального флага visible.
         verification_enabled:
           type: boolean
-          description: Локальный переключатель проверки промокодов магазина (check_button и auto_check; всегда false для архивного магазина).
+          description: Локальный переключатель проверки промокодов магазина (auto_check; не затрагивает check_button; всегда false для архивного магазина).
         effective_verification_enabled:
           type: boolean
-          description: Итоговая доступность проверки с учётом archived_at и глобальных флагов.
+          description: Итоговая доступность проверки с учётом archived_at и глобального флага auto_check.
         verification_message:
           type: string
           description: Сообщение при недоступной проверке («Проверка временно недоступна»). Отсутствует при effective_verification_enabled=true.
@@ -644,15 +644,15 @@ backend/
 │   │   ├── config.go                             # [EDIT] CoreService.AuthTokenSecret (env-only PROMOCODE_AUTH_TOKEN_SECRET, >=32 bytes)
 │   │   └── config_test.go                        # [EDIT] тесты PROMOCODE_AUTH_TOKEN_SECRET
 │   ├── database/
-│   │   ├── postgres.go                           # [EDIT] Ready() проверяет также has_table_privilege('users', 'SELECT')
-│   │   └── migrations_test.go                    # [EDIT] поддержка 2 миграций, проверка DownTo(1), DownTo(0), Up
+│   │   ├── postgres.go                           # [EDIT] Ready() проверяет SELECT-привилегии на 7 отношений и обязательные колонки схемы v2/users через pg_attribute
+│   │   └── migrations_test.go                    # [EDIT] поддержка 2 миграций, проверка DownTo(1) (Ready=false), DownTo(0), Up (Ready=true)
 │   ├── catalog/
 │   │   ├── model.go                              # [EDIT] VerificationUnavailableMessage, VerificationEnabled на Merchant/PromoCode, AdminMerchant, AdminMerchantFilter, VisibilityStatus, PromoCheckJob
 │   │   ├── service.go                            # [EDIT] ErrMerchantArchived, ErrVerificationDisabled
 │   │   ├── admin.go                              # [NEW]  AdminMerchantRepository, AdminService (ListMerchants, GetMerchant, SetMerchantVisibility, SetMerchantVerification, ArchiveMerchant)
 │   │   └── admin_test.go                         # [NEW]  unit-тесты валидации фильтров, пагинации и проброса ошибок
 │   ├── storage/postgres/
-│   │   ├── admin.sql                             # [NEW]  SQLC-запросы: GetUserByAuthSubject, LockMerchantForUpdate, ListAdminMerchants, GetAdminMerchant, UpsertMerchantVisibilityFlag, UpsertMerchantVerificationFlags, MarkMerchantArchived, UpsertMerchantArchiveFlags, EnqueuePromoCheck
+│   │   ├── admin.sql                             # [NEW]  SQLC-запросы: GetUserByAuthSubject, LockMerchantForUpdate, ListAdminMerchants, GetAdminMerchant, UpsertMerchantVisibilityFlag, UpsertMerchantVerificationFlag, MarkMerchantArchived, UpsertMerchantArchiveFlags, EnqueuePromoCheck
 │   │   ├── catalogsql/                           # [GEN]  регенерируется через sqlc v1.31.1
 │   │   ├── catalog.go                            # [EDIT] DB interface (DBTX + Begin), withTx, маппинг VerificationEnabled
 │   │   ├── catalog_write.go                      # [EDIT] UpdateMerchant/HideMerchant под FOR UPDATE + проверка archived_at; маппинг promo_checks_* constraint-ошибок
@@ -814,11 +814,11 @@ SELECT m.id, m.name, m.site_url, m.description, m.archived_at,
            FROM feature_flags AS fg
            WHERE fg.scope = 'global' AND fg.flag = 'visible' AND NOT fg.enabled
        ))::boolean AS effective_visible,
-       (m.archived_at IS NULL AND COALESCE(fcb.enabled, true) AND COALESCE(fac.enabled, true))::boolean AS verification_enabled,
-       (m.archived_at IS NULL AND COALESCE(fcb.enabled, true) AND COALESCE(fac.enabled, true) AND NOT EXISTS (
+       (m.archived_at IS NULL AND COALESCE(fac.enabled, true))::boolean AS verification_enabled,
+       (m.archived_at IS NULL AND COALESCE(fac.enabled, true) AND NOT EXISTS (
            SELECT 1
            FROM feature_flags AS fg
-           WHERE fg.scope = 'global' AND fg.flag IN ('check_button', 'auto_check') AND NOT fg.enabled
+           WHERE fg.scope = 'global' AND fg.flag = 'auto_check' AND NOT fg.enabled
        ))::boolean AS effective_verification_enabled,
        (SELECT count(*) FROM promo_codes AS p WHERE p.merchant_id = m.id)::bigint AS promo_code_count,
        (SELECT count(*)
@@ -828,8 +828,6 @@ SELECT m.id, m.name, m.site_url, m.description, m.archived_at,
 FROM merchants AS m
 LEFT JOIN feature_flags AS fv
     ON fv.scope = 'merchant' AND fv.scope_id = m.id AND fv.flag = 'visible'
-LEFT JOIN feature_flags AS fcb
-    ON fcb.scope = 'merchant' AND fcb.scope_id = m.id AND fcb.flag = 'check_button'
 LEFT JOIN feature_flags AS fac
     ON fac.scope = 'merchant' AND fac.scope_id = m.id AND fac.flag = 'auto_check'
 WHERE m.id = sqlc.arg(id);
@@ -847,11 +845,11 @@ SELECT m.id, m.name, m.site_url, m.description, m.archived_at,
            FROM feature_flags AS fg
            WHERE fg.scope = 'global' AND fg.flag = 'visible' AND NOT fg.enabled
        ))::boolean AS effective_visible,
-       (m.archived_at IS NULL AND COALESCE(fcb.enabled, true) AND COALESCE(fac.enabled, true))::boolean AS verification_enabled,
-       (m.archived_at IS NULL AND COALESCE(fcb.enabled, true) AND COALESCE(fac.enabled, true) AND NOT EXISTS (
+       (m.archived_at IS NULL AND COALESCE(fac.enabled, true))::boolean AS verification_enabled,
+       (m.archived_at IS NULL AND COALESCE(fac.enabled, true) AND NOT EXISTS (
            SELECT 1
            FROM feature_flags AS fg
-           WHERE fg.scope = 'global' AND fg.flag IN ('check_button', 'auto_check') AND NOT fg.enabled
+           WHERE fg.scope = 'global' AND fg.flag = 'auto_check' AND NOT fg.enabled
        ))::boolean AS effective_verification_enabled,
        (SELECT count(*) FROM promo_codes AS p WHERE p.merchant_id = m.id)::bigint AS promo_code_count,
        (SELECT count(*)
@@ -861,8 +859,6 @@ SELECT m.id, m.name, m.site_url, m.description, m.archived_at,
 FROM merchants AS m
 LEFT JOIN feature_flags AS fv
     ON fv.scope = 'merchant' AND fv.scope_id = m.id AND fv.flag = 'visible'
-LEFT JOIN feature_flags AS fcb
-    ON fcb.scope = 'merchant' AND fcb.scope_id = m.id AND fcb.flag = 'check_button'
 LEFT JOIN feature_flags AS fac
     ON fac.scope = 'merchant' AND fac.scope_id = m.id AND fac.flag = 'auto_check'
 WHERE (
@@ -875,7 +871,7 @@ WHERE (
 )
   AND (
     sqlc.narg(verification_enabled)::boolean IS NULL
-    OR (m.archived_at IS NULL AND COALESCE(fcb.enabled, true) AND COALESCE(fac.enabled, true))
+    OR (m.archived_at IS NULL AND COALESCE(fac.enabled, true))
        = sqlc.narg(verification_enabled)::boolean
 )
   AND (
@@ -891,10 +887,9 @@ INSERT INTO feature_flags (scope, scope_id, flag, enabled)
 VALUES ('merchant', sqlc.arg(id), 'visible', sqlc.arg(visible))
 ON CONFLICT (scope, scope_id, flag) DO UPDATE SET enabled = EXCLUDED.enabled;
 
--- name: UpsertMerchantVerificationFlags :exec
+-- name: UpsertMerchantVerificationFlag :exec
 INSERT INTO feature_flags (scope, scope_id, flag, enabled)
-VALUES ('merchant', sqlc.arg(id), 'check_button', sqlc.arg(enabled)),
-       ('merchant', sqlc.arg(id), 'auto_check', sqlc.arg(enabled))
+VALUES ('merchant', sqlc.arg(id), 'auto_check', sqlc.arg(enabled))
 ON CONFLICT (scope, scope_id, flag) DO UPDATE SET enabled = EXCLUDED.enabled;
 
 -- name: MarkMerchantArchived :exec
@@ -905,7 +900,6 @@ WHERE id = sqlc.arg(id) AND archived_at IS NULL;
 -- name: UpsertMerchantArchiveFlags :exec
 INSERT INTO feature_flags (scope, scope_id, flag, enabled)
 VALUES ('merchant', sqlc.arg(id), 'visible', false),
-       ('merchant', sqlc.arg(id), 'check_button', false),
        ('merchant', sqlc.arg(id), 'auto_check', false)
 ON CONFLICT (scope, scope_id, flag) DO UPDATE SET enabled = EXCLUDED.enabled;
 
@@ -1010,12 +1004,12 @@ PATH="$HOME/go/bin:$PATH" golangci-lint run --config=.golangci.yml ./...
 4. **`internal/database/migrations_test.go`:**
    - `Up` применяет ровно версии `[1, 2]`, `Ready()` возвращает `nil` (включая проверку `users` SELECT privilege).
    - Повторный `Up` применяет 0 миграций.
-   - `DownTo(1)` откатывает `000002`: удаляет триггеры, функцию, индекс и `merchants.archived_at`, возвращает `public_merchants` (4 колонки) и `public_promo_codes` к схеме v1.
-   - `DownTo(0)` полностью очищает схему (`Ready()` → unavailable), последующий `Up` снова чисто поднимает `[1, 2]`.
+   - `DownTo(1)` откатывает `000002`: удаляет триггеры, функцию, индекс и `merchants.archived_at`, возвращает `public_merchants` (4 колонки) и `public_promo_codes` к схеме v1 (`Ready()` → `unavailable`, `/ready` → `503`).
+   - `DownTo(0)` полностью очищает схему (`Ready()` → unavailable), последующий `Up` снова чисто поднимает `[1, 2]` (`Ready()` → `nil`, `/ready` → `200`).
 5. **`internal/storage/postgres/catalog_constraints_test.go`:**
    - `INSERT INTO promo_checks` (`method='api'`) для архивного магазина → SQLSTATE `23514`, constraint `promo_checks_merchant_archived`.
    - `INSERT INTO promo_checks` (`method='manual'`) для архивного магазина → SQLSTATE `23514`, constraint `promo_checks_merchant_archived`.
-   - `INSERT INTO promo_checks` (`method='api'`) при `merchant.check_button=false`, `merchant.auto_check=false`, `global.check_button=false`, `global.auto_check=false` и `promo_code.auto_check=false` → SQLSTATE `23514`, constraint `promo_checks_verification_disabled`.
+   - `INSERT INTO promo_checks` (`method='api'`) при `merchant.auto_check=false`, `global.auto_check=false` и `promo_code.auto_check=false` → SQLSTATE `23514`, constraint `promo_checks_verification_disabled`; при `check_button=false` на любом уровне `INSERT` и `queued → running` **успешны**.
    - `INSERT INTO promo_checks` (`method='manual'`) при отключённой проверке у **неархивного** магазина → **успешно** (ручной fallback работает).
    - `UPDATE promo_checks SET status='running', started_at=now()` из `queued` после отключения проверки или архивирования → SQLSTATE `23514` (`promo_checks_verification_disabled` / `promo_checks_merchant_archived`).
    - `UPDATE promo_checks SET status='applied', started_at=now(), finished_at=now(), result='{}'` и `status='rejected'` напрямую из `queued` после отключения проверки или архивирования → SQLSTATE `23514` (`promo_checks_verification_disabled` / `promo_checks_merchant_archived`).
@@ -1042,7 +1036,7 @@ PATH="$HOME/go/bin:$PATH" golangci-lint run --config=.golangci.yml ./...
    - `enabled=false` **не скрывает** магазин и его промокоды в публичном каталоге и поиске; `GetMerchant`/`ListMerchants`/`GetPromoCode`/`ListPromoCodes` возвращают `VerificationEnabled == false`, сохраняя `latest_check`.
    - `EnqueuePromoCheck` возвращает `ErrVerificationDisabled`, количество строк в `promo_checks` не растёт.
    - `enabled=true` возвращает `VerificationEnabled == true` (если нет `global` `false`), `EnqueuePromoCheck` снова создаёт `queued` задачу.
-   - При активном `global.check_button=false` или `global.auto_check=false` локальное `enabled=true` не включает эффективную проверку.
+   - При активном `global.auto_check=false` локальное `enabled=true` не включает эффективную проверку; `check_button=false` на любом уровне не влияет на `verification_enabled`, не блокирует `EnqueuePromoCheck` и не перезаписывается операциями `SetMerchantVerification` и `ArchiveMerchant`.
 9. **Архивирование с сохранением истории (`ArchiveMerchant`):**
    - Магазин с промокодами и историей `promo_checks` переходит в `archived` с непустым `archived_at`.
    - Исчезает из публичного каталога и поиска (`ErrNotFound` на `GetMerchant` / `GetPromoCode`), остаётся доступен в `ListAdminMerchants`/`GetAdminMerchant` с неизменным `promo_code_count` и `promo_check_count` и всеми исходными строками `promo_checks` в БД.

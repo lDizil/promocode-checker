@@ -3,6 +3,8 @@ package httpapi
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,15 +12,20 @@ import (
 	"mime"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5/stdlib"
 
 	"github.com/lDizil/promocode-checker/backend/internal/catalog"
+	"github.com/lDizil/promocode-checker/backend/internal/database"
 	"github.com/lDizil/promocode-checker/backend/internal/httpapi/oas"
 )
 
@@ -437,6 +444,109 @@ func TestReady(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestReadyRejectsSchemaV1AndAcceptsV2WithPostgres(t *testing.T) {
+	dsn := os.Getenv("PROMOCODE_TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("set PROMOCODE_TEST_DATABASE_URL to test /ready against PostgreSQL schema versions")
+	}
+
+	cfg, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		t.Fatal("invalid PROMOCODE_TEST_DATABASE_URL")
+	}
+	cfg.ConnConfig.ConnectTimeout = 5 * time.Second
+
+	var suffix [8]byte
+	if _, err = rand.Read(suffix[:]); err != nil {
+		t.Fatal(err)
+	}
+	schema := "test_http_ready_" + hex.EncodeToString(suffix[:])
+	ident := pgx.Identifier{schema}.Sanitize()
+
+	control := stdlib.OpenDB(*cfg.ConnConfig)
+	t.Cleanup(func() { _ = control.Close() })
+	if _, err = control.ExecContext(t.Context(), "CREATE SCHEMA "+ident); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		cleanupCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if _, dropErr := control.ExecContext(cleanupCtx, "DROP SCHEMA "+ident+" CASCADE"); dropErr != nil {
+			t.Errorf("drop isolated ready test schema: %v", dropErr)
+		}
+	})
+
+	cfg.ConnConfig.RuntimeParams["search_path"] = schema
+	migrateDB := stdlib.OpenDB(*cfg.ConnConfig)
+	migrateDB.SetMaxOpenConns(2)
+	t.Cleanup(func() { _ = migrateDB.Close() })
+
+	provider, err := database.NewMigrator(migrateDB, "../../migrations", slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	pool, err := pgxpool.NewWithConfig(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+
+	var logs bytes.Buffer
+	h := mustHandler(t, nil, func(ctx context.Context) error {
+		return database.Ready(ctx, pool)
+	}, slog.New(slog.NewTextHandler(&logs, nil)))
+
+	assertReadyHTTP := func(wantCode int, wantStatus string) {
+		t.Helper()
+		logs.Reset()
+		got := getJSON[map[string]string](t, h, "/ready", wantCode)
+		if len(got) != 1 || got["status"] != wantStatus {
+			t.Fatalf("GET /ready = %v, want status %q", got, wantStatus)
+		}
+		if wantCode == http.StatusOK {
+			if logs.Len() != 0 {
+				t.Fatalf("expected empty logs on 200 /ready, got %s", logs.String())
+			}
+			return
+		}
+		logText := logs.String()
+		if !strings.Contains(logText, "error_type=database.schemaUnavailableError") {
+			t.Fatalf("expected schemaUnavailableError in log, got %s", logText)
+		}
+		if strings.Contains(logText, "sqlstate=") {
+			t.Fatalf("readiness check must not trigger Postgres SQL errors, got %s", logText)
+		}
+	}
+
+	// Empty schema -> 503.
+	assertReadyHTTP(http.StatusServiceUnavailable, "unavailable")
+
+	// Schema v1 (missing archived_at and verification_enabled) -> 503 without Postgres SQL error.
+	if _, err = provider.UpTo(t.Context(), 1); err != nil {
+		t.Fatal(err)
+	}
+	assertReadyHTTP(http.StatusServiceUnavailable, "unavailable")
+
+	// Schema v2 -> 200.
+	if _, err = provider.Up(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	assertReadyHTTP(http.StatusOK, "ready")
+
+	// Roll back to schema v1 -> 503 without Postgres SQL error.
+	if _, err = provider.DownTo(t.Context(), 1); err != nil {
+		t.Fatal(err)
+	}
+	assertReadyHTTP(http.StatusServiceUnavailable, "unavailable")
+
+	// Migrate back to schema v2 -> 200.
+	if _, err = provider.Up(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	assertReadyHTTP(http.StatusOK, "ready")
 }
 
 func mustHandler(t *testing.T, service Catalog, ready func(context.Context) error, logger *slog.Logger) http.Handler {

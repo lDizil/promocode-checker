@@ -319,7 +319,7 @@ paths:
         - AdminBearer: []
       parameters:
         - $ref: '#/components/parameters/ID'
-      description: Временно отключить или возобновить проверку промокодов магазина, не скрывая магазин. Размер JSON-тела не более 64 КиБ.
+      description: Временно отключить или возобновить проверку промокодов магазина (auto_check), не скрывая магазин и не меняя настройку кнопки check_button. Размер JSON-тела не более 64 КиБ.
       requestBody:
         required: true
         content:
@@ -585,10 +585,10 @@ components:
           description: Итоговая видимость в публичном каталоге с учётом archived_at и глобального флага visible.
         verification_enabled:
           type: boolean
-          description: Локальный переключатель проверки промокодов магазина (check_button и auto_check; всегда false для архивного магазина).
+          description: Локальный переключатель проверки промокодов магазина (auto_check; не затрагивает check_button; всегда false для архивного магазина).
         effective_verification_enabled:
           type: boolean
-          description: Итоговая доступность проверки с учётом archived_at и глобальных флагов.
+          description: Итоговая доступность проверки с учётом archived_at и глобального флага auto_check.
         verification_message:
           type: string
           description: Сообщение при недоступной проверке («Проверка временно недоступна»). Отсутствует при effective_verification_enabled=true.

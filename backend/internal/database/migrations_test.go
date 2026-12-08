@@ -71,13 +71,23 @@ func TestGooseAppliesAndRollsBackCoreSchema(t *testing.T) {
 		}
 	})
 
+	t.Run("users role column missing", func(t *testing.T) {
+		if _, execErr := db.ExecContext(t.Context(), "ALTER TABLE users RENAME COLUMN role TO missing_role"); execErr != nil {
+			t.Fatal(execErr)
+		}
+		assertReadiness(t, pool, false)
+		if _, execErr := db.ExecContext(t.Context(), "ALTER TABLE users RENAME COLUMN missing_role TO role"); execErr != nil {
+			t.Fatal(execErr)
+		}
+	})
+
 	if _, err = provider.DownTo(t.Context(), 1); err != nil {
 		t.Fatal(err)
 	}
 	assertDomainRelations(t, db, 7)
 	assertCatalogForeignKeys(t, db, 2)
 	assertAdminMerchantsSchema(t, db, false)
-	assertReadiness(t, pool, true)
+	assertReadiness(t, pool, false)
 
 	if _, err = provider.DownTo(t.Context(), 0); err != nil {
 		t.Fatal(err)

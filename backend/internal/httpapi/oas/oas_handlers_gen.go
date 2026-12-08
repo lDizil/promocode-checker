@@ -1182,8 +1182,9 @@ func (s *Server) handleListPromoCodesRequest(args [0]string, argsEscaped bool, w
 // handleSetAdminMerchantVerificationRequest handles setAdminMerchantVerification operation.
 //
 // Временно отключить или возобновить проверку
-// промокодов магазина, не скрывая магазин. Размер
-// JSON-тела не более 64 КиБ.
+// промокодов магазина (auto_check), не скрывая магазин и не
+// меняя настройку кнопки check_button. Размер JSON-тела не более
+// 64 КиБ.
 //
 // PUT /api/v1/admin/merchants/{id}/verification
 func (s *Server) handleSetAdminMerchantVerificationRequest(args [1]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {

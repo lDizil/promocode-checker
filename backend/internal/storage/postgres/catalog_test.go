@@ -139,6 +139,57 @@ func TestCatalogPromoVisibility(t *testing.T) {
 	}
 }
 
+func TestCatalogVerificationEnabledIgnoresCheckButton(t *testing.T) {
+	db := openCatalogTest(t)
+	merchant := db.merchant(t, "Button Shop")
+	first := db.promo(t, merchant, "BTN1", "groceries", "published")
+	second := db.promo(t, merchant, "BTN2", "groceries", "published")
+
+	// check_button=false at every scope controls UI button display only and does not disable verification_enabled.
+	db.flag(t, "global", nil, "check_button", false)
+	db.flag(t, "merchant", &merchant, "check_button", false)
+	db.flag(t, "promo_code", &first, "check_button", false)
+
+	gotMerchant, err := db.store.GetMerchant(db.ctx, merchant)
+	if err != nil || !gotMerchant.VerificationEnabled {
+		t.Fatalf("merchant verification_enabled with check_button=false: %+v, err=%v", gotMerchant, err)
+	}
+	gotPromos := db.promos(t, catalog.PromoFilter{Page: catalog.Page{Limit: 10}}, first, second)
+	if !gotPromos[0].VerificationEnabled || !gotPromos[1].VerificationEnabled {
+		t.Fatalf("promo verification_enabled with check_button=false: %+v", gotPromos)
+	}
+
+	// promo_code auto_check=false disables only that promo code.
+	db.flag(t, "promo_code", &first, "auto_check", false)
+	gotFirst, err := db.store.GetPromoCode(db.ctx, first)
+	if err != nil || gotFirst.VerificationEnabled {
+		t.Fatalf("promo with promo_code auto_check=false: %+v, err=%v", gotFirst, err)
+	}
+	gotSecond, err := db.store.GetPromoCode(db.ctx, second)
+	if err != nil || !gotSecond.VerificationEnabled {
+		t.Fatalf("sibling promo should remain verification_enabled=true: %+v, err=%v", gotSecond, err)
+	}
+
+	// merchant auto_check=false disables merchant and all its promo codes.
+	db.flag(t, "merchant", &merchant, "auto_check", false)
+	gotMerchant, err = db.store.GetMerchant(db.ctx, merchant)
+	if err != nil || gotMerchant.VerificationEnabled {
+		t.Fatalf("merchant with merchant auto_check=false: %+v, err=%v", gotMerchant, err)
+	}
+	gotSecond, err = db.store.GetPromoCode(db.ctx, second)
+	if err != nil || gotSecond.VerificationEnabled {
+		t.Fatalf("promo with merchant auto_check=false: %+v, err=%v", gotSecond, err)
+	}
+
+	// global auto_check=false overrides local auto_check=true.
+	db.exec(t, `UPDATE feature_flags SET enabled = true WHERE scope = 'merchant' AND scope_id = $1 AND flag = 'auto_check'`, merchant)
+	db.flag(t, "global", nil, "auto_check", false)
+	gotMerchant, err = db.store.GetMerchant(db.ctx, merchant)
+	if err != nil || gotMerchant.VerificationEnabled {
+		t.Fatalf("merchant with global auto_check=false: %+v, err=%v", gotMerchant, err)
+	}
+}
+
 func TestCatalogGlobalVisibility(t *testing.T) {
 	db := openCatalogTest(t)
 	merchant := db.merchant(t, "Alpha")

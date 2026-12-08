@@ -13,7 +13,7 @@ SELECT m.id, m.name, m.site_url, m.description,
        NOT EXISTS (
            SELECT 1
            FROM feature_flags AS f
-           WHERE f.flag IN ('check_button', 'auto_check') AND NOT f.enabled
+           WHERE f.flag = 'auto_check' AND NOT f.enabled
              AND (f.scope = 'global' OR (f.scope = 'merchant' AND f.scope_id = m.id))
        ) AS verification_enabled
 FROM merchants AS m
@@ -45,7 +45,7 @@ SELECT p.id, m.id AS merchant_id, p.code, p.category, p.benefit_kind, p.benefit_
        (m.verification_enabled AND NOT EXISTS (
            SELECT 1
            FROM feature_flags AS f
-           WHERE f.flag IN ('check_button', 'auto_check') AND NOT f.enabled
+           WHERE f.flag = 'auto_check' AND NOT f.enabled
              AND f.scope = 'promo_code' AND f.scope_id = p.id
        )) AS verification_enabled
 FROM promo_codes AS p
@@ -113,7 +113,7 @@ BEGIN
     IF NEW.method = 'api' AND EXISTS (
         SELECT 1
         FROM feature_flags AS f
-        WHERE f.flag IN ('check_button', 'auto_check')
+        WHERE f.flag = 'auto_check'
           AND NOT f.enabled
           AND (
               f.scope = 'global'

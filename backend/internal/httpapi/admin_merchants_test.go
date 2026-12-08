@@ -547,6 +547,12 @@ func TestAdminMerchantsEndToEndWithPostgres(t *testing.T) {
 		VALUES ($1, 'manual', 'applied', '{}', now() - interval '1 hour', now() - interval '30 minutes')
 	`, pID)
 	require.NoError(t, err)
+	// Seed separate check_button=false flag to verify pause/resume/archive never overwrite it.
+	_, err = tx.Exec(ctx, `
+		INSERT INTO feature_flags (scope, scope_id, flag, enabled)
+		VALUES ('merchant', $1, 'check_button', false)
+	`, mID)
+	require.NoError(t, err)
 
 	store := postgres.NewCatalog(tx)
 	authenticator, err := auth.NewAuthenticator(auth.Config{
@@ -629,7 +635,13 @@ func TestAdminMerchantsEndToEndWithPostgres(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "queued", job.Status)
 
-	// 5. Archive merchant -> disappears from public catalog, preserves promo check history, blocks further mutations with 409.
+	var checkButtonEnabled bool
+	require.NoError(t, tx.QueryRow(ctx, `
+		SELECT enabled FROM feature_flags WHERE scope = 'merchant' AND scope_id = $1 AND flag = 'check_button'
+	`, mID).Scan(&checkButtonEnabled))
+	assert.False(t, checkButtonEnabled, "verification pause/resume must not overwrite check_button=false")
+
+	// 5. Archive merchant -> disappears from public catalog, preserves promo check history and check_button, blocks further mutations with 409.
 	wArchive := performCatalogWrite(t, h, http.MethodPost, "/api/v1/admin/merchants/"+mID.String()+"/archive", "Bearer "+adminTok, "")
 	require.Equal(t, http.StatusOK, wArchive.Code)
 	var archived oas.AdminMerchant
@@ -652,12 +664,17 @@ func TestAdminMerchantsEndToEndWithPostgres(t *testing.T) {
 	assertCatalogWriteError(t, performCatalogWrite(t, h, http.MethodPatch, "/api/v1/merchants/"+mID.String(), "Bearer "+adminTok, `{"name":"Renamed"}`), http.StatusConflict, "merchant is archived")
 	assertCatalogWriteError(t, performCatalogWrite(t, h, http.MethodDelete, "/api/v1/merchants/"+mID.String(), "Bearer "+adminTok, ""), http.StatusConflict, "merchant is archived")
 
-	// Idempotent archive preserves original archived_at.
+	// Idempotent archive preserves original archived_at and existing check_button setting.
 	wArchiveAgain := performCatalogWrite(t, h, http.MethodPost, "/api/v1/admin/merchants/"+mID.String()+"/archive", "Bearer "+adminTok, "")
 	require.Equal(t, http.StatusOK, wArchiveAgain.Code)
 	var archivedAgain oas.AdminMerchant
 	require.NoError(t, json.Unmarshal(wArchiveAgain.Body.Bytes(), &archivedAgain))
 	assert.True(t, archivedAgain.ArchivedAt.Value.Equal(archived.ArchivedAt.Value))
+
+	require.NoError(t, tx.QueryRow(ctx, `
+		SELECT enabled FROM feature_flags WHERE scope = 'merchant' AND scope_id = $1 AND flag = 'check_button'
+	`, mID).Scan(&checkButtonEnabled))
+	assert.False(t, checkButtonEnabled, "archive must not overwrite check_button=false")
 
 	// 6. Immediate DB role downgrade takes effect without restart.
 	_, err = tx.Exec(ctx, `UPDATE users SET role = 'editor' WHERE auth_subject = $1`, testAdminSub)

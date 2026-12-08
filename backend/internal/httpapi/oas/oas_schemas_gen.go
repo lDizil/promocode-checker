@@ -55,10 +55,11 @@ type AdminMerchant struct {
 	// archived_at и глобального флага visible.
 	EffectiveVisible bool `json:"effective_visible"`
 	// Локальный переключатель проверки промокодов магазина
-	// (check_button и auto_check; всегда false для архивного магазина).
+	// (auto_check; не затрагивает check_button; всегда false для архивного
+	// магазина).
 	VerificationEnabled bool `json:"verification_enabled"`
 	// Итоговая доступность проверки с учётом archived_at и
-	// глобальных флагов.
+	// глобального флага auto_check.
 	EffectiveVerificationEnabled bool `json:"effective_verification_enabled"`
 	// Сообщение при недоступной проверке («Проверка
 	// временно недоступна»). Отсутствует при

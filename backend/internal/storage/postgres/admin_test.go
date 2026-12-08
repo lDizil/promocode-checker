@@ -48,8 +48,8 @@ func TestAdminMerchantsListFiltersAndCounts(t *testing.T) {
 		       ($2, 'api', 'inconclusive', '{}', now() - interval '30 minutes', now() - interval '20 minutes')
 	`, p1, p2)
 
+	db.flag(t, "merchant", &alphaA, "check_button", false)
 	db.flag(t, "merchant", &betaHidden, "visible", false)
-	db.flag(t, "merchant", &gammaPaused, "check_button", false)
 	db.flag(t, "merchant", &gammaPaused, "auto_check", false)
 	// Archive delta directly via ArchiveMerchant so flags + archived_at are set consistently.
 	archivedRes, err := db.store.ArchiveMerchant(db.ctx, deltaArchived)
@@ -145,6 +145,13 @@ func TestAdminMerchantsListFiltersAndCounts(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.Equal(t, []uuid.UUID{alphaA}, adminMerchantIDs(bySiteURL))
+
+	// Global check_button=false does NOT affect effective_verification_enabled; only auto_check does.
+	db.flag(t, "global", nil, "check_button", false)
+	gotWithGlobalBtnOff, err := db.store.GetAdminMerchant(db.ctx, alphaA)
+	require.NoError(t, err)
+	assert.True(t, gotWithGlobalBtnOff.VerificationEnabled)
+	assert.True(t, gotWithGlobalBtnOff.EffectiveVerificationEnabled)
 
 	// Global kill-switches affect effective_* but NOT local flags or status/verification_enabled filters.
 	db.flag(t, "global", nil, "visible", false)
@@ -323,8 +330,21 @@ func TestAdminMerchantPauseAndResumeVerification(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "queued", job.Status)
 
-	// Global kill-switch overrides local enabled=true.
+	// Global check_button=false does NOT override effective verification or block EnqueuePromoCheck.
 	db.flag(t, "global", nil, "check_button", false)
+	withGlobalBtnOff, err := db.store.SetMerchantVerification(db.ctx, merchant, true)
+	require.NoError(t, err)
+	assert.True(t, withGlobalBtnOff.VerificationEnabled)
+	assert.True(t, withGlobalBtnOff.EffectiveVerificationEnabled)
+	pubMerchant, err = db.store.GetMerchant(db.ctx, merchant)
+	require.NoError(t, err)
+	assert.True(t, pubMerchant.VerificationEnabled)
+	btnJob, err := db.store.EnqueuePromoCheck(db.ctx, promo)
+	require.NoError(t, err)
+	assert.Equal(t, "queued", btnJob.Status)
+
+	// Global auto_check=false kill-switch overrides local enabled=true.
+	db.flag(t, "global", nil, "auto_check", false)
 	withGlobalOff, err := db.store.SetMerchantVerification(db.ctx, merchant, true)
 	require.NoError(t, err)
 	assert.True(t, withGlobalOff.VerificationEnabled)
@@ -446,6 +466,150 @@ func TestAdminMerchantArchivePreservesHistoryAndBlocksMutations(t *testing.T) {
 	assert.Equal(t, flagsBefore, flagsAfter)
 }
 
+func TestAdminMerchantVerificationAndArchivePreserveCheckButton(t *testing.T) {
+	db := openCatalogTest(t)
+
+	noBtnMerchant := db.merchant(t, "No Button Row Shop")
+	hiddenBtnMerchant := db.merchant(t, "Hidden Button Shop")
+	shownBtnMerchant := db.merchant(t, "Shown Button Shop")
+
+	hiddenBtnPromo := db.promo(t, hiddenBtnMerchant, "BTN-HIDE", "groceries", "published")
+	shownBtnPromo := db.promo(t, shownBtnMerchant, "BTN-SHOW", "groceries", "published")
+	db.exec(t, `
+		INSERT INTO promo_checks (promo_code_id, method, status, result, started_at, finished_at)
+		VALUES ($1, 'manual', 'applied', '{}', now() - interval '2 hours', now() - interval '1 hour'),
+		       ($2, 'manual', 'applied', '{}', now() - interval '2 hours', now() - interval '1 hour')
+	`, hiddenBtnPromo, shownBtnPromo)
+
+	// Configure check_button=false at global, merchant, and promo_code scopes; shownBtnMerchant has check_button=true.
+	db.flag(t, "global", nil, "check_button", false)
+	db.flag(t, "merchant", &hiddenBtnMerchant, "check_button", false)
+	db.flag(t, "promo_code", &hiddenBtnPromo, "check_button", false)
+	db.flag(t, "merchant", &shownBtnMerchant, "check_button", true)
+
+	checkButtonState := func(mID uuid.UUID) (exists, enabled bool) {
+		t.Helper()
+		err := db.tx.QueryRow(db.ctx, `
+			SELECT enabled
+			FROM feature_flags
+			WHERE scope = 'merchant' AND scope_id = $1 AND flag = 'check_button'
+		`, mID).Scan(&enabled)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return false, false
+		}
+		require.NoError(t, err)
+		return true, enabled
+	}
+
+	// 1. check_button=false at all scopes does not disable verification_enabled or block EnqueuePromoCheck.
+	gotAdmin, err := db.store.GetAdminMerchant(db.ctx, hiddenBtnMerchant)
+	require.NoError(t, err)
+	assert.True(t, gotAdmin.VerificationEnabled)
+	assert.True(t, gotAdmin.EffectiveVerificationEnabled)
+
+	pubMerchant, err := db.store.GetMerchant(db.ctx, hiddenBtnMerchant)
+	require.NoError(t, err)
+	assert.True(t, pubMerchant.VerificationEnabled)
+
+	pubPromo, err := db.store.GetPromoCode(db.ctx, hiddenBtnPromo)
+	require.NoError(t, err)
+	assert.True(t, pubPromo.VerificationEnabled)
+
+	job, err := db.store.EnqueuePromoCheck(db.ctx, hiddenBtnPromo)
+	require.NoError(t, err)
+	assert.Equal(t, "queued", job.Status)
+
+	// 2. Pausing and resuming merchant with no check_button row must NOT create one.
+	_, err = db.store.SetMerchantVerification(db.ctx, noBtnMerchant, false)
+	require.NoError(t, err)
+	exists, _ := checkButtonState(noBtnMerchant)
+	assert.False(t, exists, "pause must not create check_button flag")
+
+	_, err = db.store.SetMerchantVerification(db.ctx, noBtnMerchant, true)
+	require.NoError(t, err)
+	exists, _ = checkButtonState(noBtnMerchant)
+	assert.False(t, exists, "resume must not create check_button flag")
+
+	// 3. Pausing and resuming merchant with existing check_button=false must keep check_button=false untouched.
+	paused, err := db.store.SetMerchantVerification(db.ctx, hiddenBtnMerchant, false)
+	require.NoError(t, err)
+	assert.False(t, paused.VerificationEnabled)
+	assert.False(t, paused.EffectiveVerificationEnabled)
+	exists, enabled := checkButtonState(hiddenBtnMerchant)
+	assert.True(t, exists)
+	assert.False(t, enabled, "pause must keep existing check_button=false")
+
+	withSavepoint(t, db, func(tx pgx.Tx) {
+		_, enqueueErr := NewCatalog(tx).EnqueuePromoCheck(db.ctx, hiddenBtnPromo)
+		require.ErrorIs(t, enqueueErr, catalog.ErrVerificationDisabled)
+	})
+
+	resumed, err := db.store.SetMerchantVerification(db.ctx, hiddenBtnMerchant, true)
+	require.NoError(t, err)
+	assert.True(t, resumed.VerificationEnabled)
+	assert.True(t, resumed.EffectiveVerificationEnabled)
+	exists, enabled = checkButtonState(hiddenBtnMerchant)
+	assert.True(t, exists)
+	assert.False(t, enabled, "resume must not overwrite existing check_button=false")
+
+	resumedJob, err := db.store.EnqueuePromoCheck(db.ctx, hiddenBtnPromo)
+	require.NoError(t, err)
+	assert.Equal(t, "queued", resumedJob.Status)
+
+	// 4. ArchiveMerchant preserves existing check_button (false, true, or absent) while disabling visible+auto_check
+	//    and blocking all new api and manual checks without losing history.
+	archivedHiddenBtn, err := db.store.ArchiveMerchant(db.ctx, hiddenBtnMerchant)
+	require.NoError(t, err)
+	assert.Equal(t, catalog.VisibilityArchived, archivedHiddenBtn.VisibilityStatus)
+	assert.False(t, archivedHiddenBtn.Visible)
+	assert.False(t, archivedHiddenBtn.VerificationEnabled)
+	assert.Equal(t, int64(3), archivedHiddenBtn.PromoCheckCount)
+	exists, enabled = checkButtonState(hiddenBtnMerchant)
+	assert.True(t, exists)
+	assert.False(t, enabled, "archive must preserve existing check_button=false")
+
+	archivedShownBtn, err := db.store.ArchiveMerchant(db.ctx, shownBtnMerchant)
+	require.NoError(t, err)
+	assert.Equal(t, catalog.VisibilityArchived, archivedShownBtn.VisibilityStatus)
+	assert.False(t, archivedShownBtn.Visible)
+	assert.False(t, archivedShownBtn.VerificationEnabled)
+	assert.Equal(t, int64(1), archivedShownBtn.PromoCheckCount)
+	exists, enabled = checkButtonState(shownBtnMerchant)
+	assert.True(t, exists)
+	assert.True(t, enabled, "archive must preserve existing check_button=true")
+
+	_, err = db.store.ArchiveMerchant(db.ctx, noBtnMerchant)
+	require.NoError(t, err)
+	exists, _ = checkButtonState(noBtnMerchant)
+	assert.False(t, exists, "archive must not create missing check_button flag")
+
+	for _, archivedID := range []uuid.UUID{hiddenBtnMerchant, shownBtnMerchant} {
+		var visibleFlag, autoCheckFlag bool
+		require.NoError(t, db.tx.QueryRow(db.ctx, `
+			SELECT enabled FROM feature_flags WHERE scope = 'merchant' AND scope_id = $1 AND flag = 'visible'
+		`, archivedID).Scan(&visibleFlag))
+		require.NoError(t, db.tx.QueryRow(db.ctx, `
+			SELECT enabled FROM feature_flags WHERE scope = 'merchant' AND scope_id = $1 AND flag = 'auto_check'
+		`, archivedID).Scan(&autoCheckFlag))
+		assert.False(t, visibleFlag)
+		assert.False(t, autoCheckFlag)
+	}
+
+	for _, promoID := range []uuid.UUID{hiddenBtnPromo, shownBtnPromo} {
+		withSavepoint(t, db, func(tx pgx.Tx) {
+			_, enqueueErr := NewCatalog(tx).EnqueuePromoCheck(db.ctx, promoID)
+			require.ErrorIs(t, enqueueErr, catalog.ErrMerchantArchived)
+		})
+		withSavepoint(t, db, func(tx pgx.Tx) {
+			_, manualErr := tx.Exec(db.ctx, `
+				INSERT INTO promo_checks (promo_code_id, method, status, result, started_at, finished_at)
+				VALUES ($1, 'manual', 'applied', '{}', now(), now())
+			`, promoID)
+			assertPgConstraint(t, manualErr, "23514", "promo_checks_merchant_archived")
+		})
+	}
+}
+
 func TestGetUserByAuthSubjectQuery(t *testing.T) {
 	db := openCatalogTest(t)
 
@@ -526,7 +690,6 @@ func TestAdminMerchantLockSerializationWithPool(t *testing.T) {
 		_, err = tx.Exec(ctx, `
 			INSERT INTO feature_flags (scope, scope_id, flag, enabled)
 			VALUES ('merchant', $1, 'visible', false),
-			       ('merchant', $1, 'check_button', false),
 			       ('merchant', $1, 'auto_check', false)
 			ON CONFLICT (scope, scope_id, flag) DO UPDATE SET enabled = EXCLUDED.enabled
 		`, merchantID)
@@ -569,8 +732,7 @@ func TestAdminMerchantLockSerializationWithPool(t *testing.T) {
 
 		_, err = tx.Exec(ctx, `
 			INSERT INTO feature_flags (scope, scope_id, flag, enabled)
-			VALUES ('merchant', $1, 'check_button', false),
-			       ('merchant', $1, 'auto_check', false)
+			VALUES ('merchant', $1, 'auto_check', false)
 			ON CONFLICT (scope, scope_id, flag) DO UPDATE SET enabled = EXCLUDED.enabled
 		`, merchantID)
 		require.NoError(t, err)

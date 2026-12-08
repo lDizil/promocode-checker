@@ -1,6 +1,6 @@
 # Backend
 
-Каркас Go API с подключением к PostgreSQL. `GET /health` проверяет, работает ли HTTP-сервер; `GET /ready` возвращает `503`, если PostgreSQL недоступен.
+Каркас Go API с подключением к PostgreSQL. `GET /health` проверяет, работает ли HTTP-сервер; `GET /ready` возвращает `503`, если PostgreSQL или обязательная схема/колонки недоступны.
 
 ## Запуск локально
 
@@ -39,7 +39,7 @@ go run ./cmd/api
   - `GET /api/v1/admin/merchants` (фильтры `status=visible|hidden|archived`, `verification_enabled=true|false`, `search`, пагинация `limit`/`offset`);
   - `GET /api/v1/admin/merchants/{id}` (локальные и эффективные флаги, `archived_at`, счётчики `promo_code_count` и `promo_check_count`);
   - `PUT /api/v1/admin/merchants/{id}/visibility` (`{"visible": true|false}`) — скрыть/вернуть магазин и его промокоды в каталоге и поиске;
-  - `PUT /api/v1/admin/merchants/{id}/verification` (`{"enabled": true|false}`) — временно отключить/возобновить проверку промокодов без скрытия магазина (публичный каталог отдаёт `verification_enabled: false` и `verification_message: "Проверка временно недоступна"`, а БД блокирует новые `api`-задания);
+  - `PUT /api/v1/admin/merchants/{id}/verification` (`{"enabled": true|false}`) — временно отключить/возобновить проверку промокодов (`auto_check`) без скрытия магазина и без изменения настройки кнопки `check_button` (публичный каталог отдаёт `verification_enabled: false` и `verification_message: "Проверка временно недоступна"`, а БД блокирует новые `api`-задания);
   - `POST /api/v1/admin/merchants/{id}/archive` — перевести магазин в архив с сохранением истории проверок (последующие мутации магазина возвращают `409 Conflict`).
 
 ## Миграции, кодогенерация, тесты и линтер
