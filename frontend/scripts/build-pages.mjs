@@ -16,7 +16,6 @@ function normalizeBasePath(raw) {
 }
 
 const basePath = normalizeBasePath(process.env['PAGES_BASE_PATH'] ?? process.env['VITE_BASE_PATH'])
-const storybookBasePath = `${basePath}storybook/`
 
 function run(bin, args, extraEnv) {
   execFileSync(bin, args, {
@@ -50,9 +49,7 @@ cpSync(spaPublicDir, outDir, { recursive: true })
 copyFileSync(indexHtml, join(outDir, '404.html'))
 writeFileSync(join(outDir, '.nojekyll'), '')
 
-console.log(`Building Storybook (base=${storybookBasePath})...`)
-run(storybookBin, ['build', '--quiet', '--output-dir', storybookOutDir], {
-  VITE_BASE_PATH: storybookBasePath,
-})
+console.log(`Building Storybook into ${storybookOutDir}...`)
+run(storybookBin, ['build', '--quiet', '--output-dir', storybookOutDir], {})
 
 console.log(`GitHub Pages bundle ready at ${outDir}`)

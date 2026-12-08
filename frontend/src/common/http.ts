@@ -26,11 +26,17 @@ export function isNotFound(error: unknown): boolean {
   return error instanceof ApiError && error.status === 404
 }
 
-/** Normalizes Vite's BASE_URL into a leading-slash path prefix without trailing slash (or `''` for root `/`). */
+/** Normalizes Vite's BASE_URL (including Storybook's relative `./` base) into a leading-slash path prefix without trailing slash (or `''` for root `/`). */
 export function basePrefix(): string {
   const base = import.meta.env.BASE_URL ?? '/'
-  if (!base.startsWith('/') || base === '/') return ''
-  return base.endsWith('/') ? base.slice(0, -1) : base
+  if (base === '/') return ''
+  if (base.startsWith('/')) return base.endsWith('/') ? base.slice(0, -1) : base
+  if (typeof window !== 'undefined') {
+    const pathname = new URL(base, window.location.href).pathname
+    if (pathname === '/') return ''
+    return pathname.endsWith('/') ? pathname.slice(0, -1) : pathname
+  }
+  return ''
 }
 
 /** Prefixes a root-relative public asset path (e.g. `/brands/ozon.svg`) with the active base path. */

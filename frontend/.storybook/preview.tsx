@@ -9,6 +9,7 @@ import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } fr
 import addonMsw from 'msw-storybook-addon'
 
 import { auditPage, type Rule } from '../scripts/verify/audit.ts'
+import { publicAssetUrl } from '../src/common/http.ts'
 
 // Fixed clock: «2 ч назад» and deadlines render the same in every run.
 export const STORY_NOW = new Date('2026-11-16T12:00:00+03:00')
@@ -21,18 +22,14 @@ export const STORY_NOW = new Date('2026-11-16T12:00:00+03:00')
  */
 const STORY_RULES = ['icon-off-center', 'text-clipped', 'broken-image'] as const satisfies readonly Rule[]
 
-// Resolve mockServiceWorker.js against Vite's BASE_URL so both Vitest browser mode and static subpath Storybook work.
+// Resolve mockServiceWorker.js via publicAssetUrl so both Vitest browser mode and static subpath Storybook work.
 async function setupStorybookMsw() {
   const { setupWorker } = await import('msw/browser')
   const worker = setupWorker()
-  const base = import.meta.env.BASE_URL ?? '/'
-  const workerUrl = base.startsWith('/')
-    ? `${base.endsWith('/') ? base : `${base}/`}mockServiceWorker.js`
-    : new URL('./mockServiceWorker.js', window.location.href).pathname
   await worker.start({
     quiet: true,
     onUnhandledFrame: 'bypass',
-    serviceWorker: { url: workerUrl },
+    serviceWorker: { url: publicAssetUrl('/mockServiceWorker.js') },
   })
   return worker
 }

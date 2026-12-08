@@ -2,10 +2,7 @@ import viteReact from '@vitejs/plugin-react'
 import { browserslistToTargets } from 'lightningcss'
 import { defineConfig } from 'vite'
 
-const base = process.env['VITE_BASE_PATH']
-
 export default defineConfig({
-  ...(base ? { base } : {}),
   resolve: { tsconfigPaths: true },
   css: {
     transformer: 'lightningcss',

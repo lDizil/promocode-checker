@@ -21,8 +21,6 @@ jobs:
   build:
     name: Build Mock UI & Storybook
     runs-on: ubuntu-latest
-    outputs:
-      base_path: ${{ steps.base_path.outputs.value }}
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v4

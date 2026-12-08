@@ -26,8 +26,13 @@ export function readClientTheme(): ThemePreference {
     .split('; ')
     .find((entry) => entry.startsWith(`${COOKIE}=`))
     ?.slice(COOKIE.length + 1)
-  const parsed = themePreference.safeParse(raw ? decodeURIComponent(raw) : undefined)
-  return parsed.success ? parsed.data : 'system'
+  if (!raw) return 'system'
+  try {
+    const parsed = themePreference.safeParse(decodeURIComponent(raw))
+    return parsed.success ? parsed.data : 'system'
+  } catch {
+    return 'system'
+  }
 }
 
 export function writeClientTheme(data: ThemePreference): void {

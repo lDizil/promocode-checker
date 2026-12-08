@@ -22,12 +22,14 @@ concurrency:
 
 permissions:
   contents: read
-  packages: write
 
 jobs:
   build-and-push:
     name: Docker (${{ matrix.component }})
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     strategy:
       fail-fast: false
       matrix:
@@ -40,6 +42,8 @@ jobs:
             file: ./frontend/Dockerfile
     steps:
       - uses: actions/checkout@v5
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v4
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
       - name: Compute image metadata inputs
@@ -62,28 +66,33 @@ jobs:
           tags: |
             type=ref,event=branch
             type=sha,prefix=sha-
-      - name: Build and push image
+      - name: Build and push multi-arch image
         id: build
         uses: docker/build-push-action@v7
         with:
           context: ${{ matrix.context }}
           file: ${{ matrix.file }}
-          platforms: ${{ github.event_name == 'pull_request' && 'linux/amd64' || 'linux/amd64,linux/arm64' }}
+          platforms: linux/amd64,linux/arm64
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
-            VERSION=main-${{ github.sha }}
+            VERSION=${{ github.ref_name }}-${{ github.sha }}
             COMMIT=${{ github.sha }}
             BUILD_DATE=${{ steps.vars.outputs.build_date }}
           cache-from: type=gha,scope=${{ matrix.component }}
           cache-to: type=gha,mode=max,scope=${{ matrix.component }}
       - name: Publish image summary
         if: github.event_name != 'pull_request'
+        env:
+          COMPONENT: ${{ matrix.component }}
+          IMAGE_TAGS: ${{ steps.meta.outputs.tags }}
+          IMAGE_DIGEST: ${{ steps.build.outputs.digest }}
         run: |
           {
-            echo "### Published \`${{ matrix.component }}\` image"
+            echo "### Published \`${COMPONENT}\` image"
             echo ""
-            echo "- **Image:** \`ghcr.io/${{ steps.vars.outputs.repo_lower }}/${{ matrix.component }}:main\`"
-            echo "- **Digest:** \`${{ steps.build.outputs.digest }}\`"
+            echo "- **Digest:** \`${IMAGE_DIGEST}\`"
+            echo "- **Tags:**"
+            printf '%s\n' "$IMAGE_TAGS" | sed 's/^/  - `/' | sed 's/$/`/'
           } >> "$GITHUB_STEP_SUMMARY"

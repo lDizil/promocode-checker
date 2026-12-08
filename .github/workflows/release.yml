@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'SemVer version to tag and release (e.g. 0.2.0 or v0.2.0)'
+        description: 'SemVer version to tag and release from main (e.g. 0.2.0 or v0.2.0)'
         required: true
         type: string
       prerelease:
@@ -21,8 +21,7 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: write
-  packages: write
+  contents: read
 
 jobs:
   prepare:
@@ -39,15 +38,20 @@ jobs:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
-      - name: Validate SemVer and resolve tag
+      - name: Validate SemVer and resolve release metadata
         id: meta
         env:
           EVENT_NAME: ${{ github.event_name }}
           INPUT_VERSION: ${{ inputs.version }}
           INPUT_PRERELEASE: ${{ inputs.prerelease }}
           REF_NAME: ${{ github.ref_name }}
+          FULL_REF: ${{ github.ref }}
         run: |
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            if [ "$FULL_REF" != "refs/heads/main" ]; then
+              echo "::error::Manual releases must be triggered from main (got ${FULL_REF})."
+              exit 1
+            fi
             RAW="${INPUT_VERSION#v}"
             TAG="v${RAW}"
           else
@@ -55,25 +59,19 @@ jobs:
             RAW="${TAG#v}"
           fi
 
-          if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+          if ! LC_ALL=C bash -c '[[ "$1" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]' _ "$TAG"; then
             echo "::error::Invalid SemVer tag '${TAG}'. Expected vMAJOR.MINOR.PATCH (optional -prerelease)."
             exit 1
           fi
 
-          IS_PRE="false"
-          if [ "$INPUT_PRERELEASE" = "true" ] || printf '%s' "$RAW" | grep -q '-'; then
-            IS_PRE="true"
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
+            echo "::error::Tag ${TAG} already exists."
+            exit 1
           fi
 
-          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
-            if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
-              echo "::error::Tag ${TAG} already exists."
-              exit 1
-            fi
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git tag -a "$TAG" -m "Release ${TAG}"
-            git push origin "$TAG"
+          IS_PRE="false"
+          if [ "$INPUT_PRERELEASE" = "true" ] || [[ "$RAW" == *-* ]]; then
+            IS_PRE="true"
           fi
 
           {
@@ -184,6 +182,9 @@ jobs:
     name: Publish image (${{ matrix.component }})
     needs: [prepare, verify-backend, verify-frontend]
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     strategy:
       fail-fast: false
       matrix:
@@ -196,6 +197,8 @@ jobs:
             file: ./frontend/Dockerfile
     steps:
       - uses: actions/checkout@v5
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v4
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
       - name: Log in to GitHub Container Registry
@@ -204,7 +207,7 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Generate image tags and labels
+      - name: Generate image tags
         id: meta
         env:
           IMAGE: ghcr.io/${{ needs.prepare.outputs.repo_lower }}/${{ matrix.component }}
@@ -242,7 +245,10 @@ jobs:
           cache-from: type=gha,scope=${{ matrix.component }}
           cache-to: type=gha,mode=max,scope=${{ matrix.component }}
       - name: Save image digest
-        run: echo "${{ steps.build.outputs.digest }}" > "digest-${{ matrix.component }}.txt"
+        env:
+          COMPONENT: ${{ matrix.component }}
+          IMAGE_DIGEST: ${{ steps.build.outputs.digest }}
+        run: printf '%s\n' "$IMAGE_DIGEST" > "digest-${COMPONENT}.txt"
       - uses: actions/upload-artifact@v4
         with:
           name: digest-${{ matrix.component }}
@@ -299,8 +305,12 @@ jobs:
     name: Publish GitHub Release
     needs: [prepare, images, binaries]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
       - uses: actions/download-artifact@v4
         with:
           name: release-notes
@@ -317,6 +327,20 @@ jobs:
         with:
           name: digest-frontend
           path: release-artifacts
+      - name: Push release tag after verification
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+          TARGET_SHA: ${{ github.sha }}
+        run: |
+          if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
+            echo "::error::Tag ${TAG} already exists."
+            exit 1
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$TAG" "$TARGET_SHA" -m "Release ${TAG}"
+          git push origin "$TAG"
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
