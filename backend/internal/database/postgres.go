@@ -36,6 +36,7 @@ func Ready(ctx context.Context, pool *pgxpool.Pool) error {
 			AND COALESCE(has_table_privilege(to_regclass('promo_codes'), 'SELECT'), false)
 			AND COALESCE(has_table_privilege(to_regclass('promo_checks'), 'SELECT'), false)
 			AND COALESCE(has_table_privilege(to_regclass('feature_flags'), 'SELECT'), false)
+			AND COALESCE(has_table_privilege(to_regclass('users'), 'SELECT'), false)
 			AND COALESCE(has_table_privilege(to_regclass('public_merchants'), 'SELECT'), false)
 			AND COALESCE(has_table_privilege(to_regclass('public_promo_codes'), 'SELECT'), false)
 	`).Scan(&ready); err != nil {

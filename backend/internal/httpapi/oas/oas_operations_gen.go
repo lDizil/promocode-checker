@@ -6,12 +6,17 @@ package oas
 type OperationName = string
 
 const (
-	GetMerchantOperation     OperationName = "GetMerchant"
-	GetPromoCodeOperation    OperationName = "GetPromoCode"
-	HideMerchantOperation    OperationName = "HideMerchant"
-	HidePromoCodeOperation   OperationName = "HidePromoCode"
-	ListMerchantsOperation   OperationName = "ListMerchants"
-	ListPromoCodesOperation  OperationName = "ListPromoCodes"
-	UpdateMerchantOperation  OperationName = "UpdateMerchant"
-	UpdatePromoCodeOperation OperationName = "UpdatePromoCode"
+	ArchiveAdminMerchantOperation         OperationName = "ArchiveAdminMerchant"
+	GetAdminMerchantOperation             OperationName = "GetAdminMerchant"
+	GetMerchantOperation                  OperationName = "GetMerchant"
+	GetPromoCodeOperation                 OperationName = "GetPromoCode"
+	HideMerchantOperation                 OperationName = "HideMerchant"
+	HidePromoCodeOperation                OperationName = "HidePromoCode"
+	ListAdminMerchantsOperation           OperationName = "ListAdminMerchants"
+	ListMerchantsOperation                OperationName = "ListMerchants"
+	ListPromoCodesOperation               OperationName = "ListPromoCodes"
+	SetAdminMerchantVerificationOperation OperationName = "SetAdminMerchantVerification"
+	SetAdminMerchantVisibilityOperation   OperationName = "SetAdminMerchantVisibility"
+	UpdateMerchantOperation               OperationName = "UpdateMerchant"
+	UpdatePromoCodeOperation              OperationName = "UpdatePromoCode"
 )

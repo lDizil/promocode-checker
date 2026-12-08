@@ -2,7 +2,9 @@ version: "2"
 sql:
   - engine: postgresql
     schema: migrations
-    queries: internal/storage/postgres/catalog.sql
+    queries:
+      - internal/storage/postgres/catalog.sql
+      - internal/storage/postgres/admin.sql
     gen:
       go:
         package: catalogsql
@@ -44,3 +46,8 @@ sql:
             go_type: {type: "string", pointer: true}
           - column: "public_promo_codes.check_platform"
             go_type: {type: "string", pointer: true}
+          # View-level verification_enabled expressions are always non-null booleans.
+          - column: "public_merchants.verification_enabled"
+            go_type: "bool"
+          - column: "public_promo_codes.verification_enabled"
+            go_type: "bool"

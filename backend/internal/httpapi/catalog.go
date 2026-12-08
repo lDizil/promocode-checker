@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/ogen-go/ogen/ogenerrors"
 	"github.com/ogen-go/ogen/validate"
 
+	"github.com/lDizil/promocode-checker/backend/internal/auth"
 	"github.com/lDizil/promocode-checker/backend/internal/catalog"
 	"github.com/lDizil/promocode-checker/backend/internal/httpapi/oas"
 )
@@ -71,9 +73,18 @@ func (h *handler) GetPromoCode(ctx context.Context, params oas.GetPromoCodeParam
 
 func (h *handler) NewError(ctx context.Context, err error) *oas.DefaultErrorStatusCodeWithHeaders {
 	if _, ok := errors.AsType[*ogenerrors.SecurityError](err); ok {
-		res := errorDTO(http.StatusUnauthorized, "unauthorized")
-		res.WWWAuthenticate = oas.NewOptString("Bearer")
-		return res
+		switch {
+		case errors.Is(err, auth.ErrForbidden):
+			return errorDTO(http.StatusForbidden, "forbidden")
+		case errors.Is(err, auth.ErrUnauthenticated),
+			errors.Is(err, ogenerrors.ErrSecurityRequirementIsNotSatisfied):
+			res := errorDTO(http.StatusUnauthorized, "unauthorized")
+			res.WWWAuthenticate = oas.NewOptString("Bearer")
+			return res
+		default:
+			// Storage/internal error from UserStore inside SecurityHandler:
+			// fall through to safe h.logFailure + 500 Internal Server Error.
+		}
 	}
 
 	if request, ok := errors.AsType[*ogenerrors.DecodeRequestError](err); ok {
@@ -110,7 +121,7 @@ func invalidBodyMessage(err error) string {
 	var fields []string
 	for _, field := range invalid.Fields {
 		switch field.Name {
-		case "name", "site_url", "description", "valid_from", "valid_until", "target_url":
+		case "name", "site_url", "description", "valid_from", "valid_until", "target_url", "visible", "enabled":
 			fields = append(fields, field.Name)
 		case "benefit":
 			fields = appendInvalidFields(fields, field, "kind", "value", "currency")
@@ -156,9 +167,19 @@ func invalidParamMessage(decode *ogenerrors.DecodeParamsError) string {
 		return "offset must be a single integer between 0 and 10000"
 	case "merchant_id":
 		return "merchant_id must be a single UUID"
+	case "status":
+		return "status must be visible, hidden, or archived"
+	case "verification_enabled":
+		return "verification_enabled must be a single boolean"
 	case "id":
 		switch decode.OperationName() {
-		case oas.GetMerchantOperation, oas.UpdateMerchantOperation, oas.HideMerchantOperation:
+		case oas.GetMerchantOperation,
+			oas.UpdateMerchantOperation,
+			oas.HideMerchantOperation,
+			oas.GetAdminMerchantOperation,
+			oas.SetAdminMerchantVisibilityOperation,
+			oas.SetAdminMerchantVerificationOperation,
+			oas.ArchiveAdminMerchantOperation:
 			return "merchant ID must be a UUID"
 		case oas.GetPromoCodeOperation, oas.UpdatePromoCodeOperation, oas.HidePromoCodeOperation:
 			return "promo code ID must be a UUID"
@@ -173,6 +194,12 @@ func (h *handler) handleTransportError(ctx context.Context, w http.ResponseWrite
 }
 
 func (h *handler) catalogOperationErrors(req middleware.Request, next middleware.Next) (middleware.Response, error) {
+	if req.OperationName == oas.ListAdminMerchantsOperation && req.Raw.URL.RawQuery != "" {
+		if _, err := url.ParseQuery(req.Raw.URL.RawQuery); err != nil {
+			return middleware.Response{}, errorDTO(http.StatusBadRequest, "invalid query string")
+		}
+	}
+
 	response, err := next(req)
 	if err == nil {
 		return response, nil
@@ -187,6 +214,10 @@ func (h *handler) catalogOperationErrors(req middleware.Request, next middleware
 		return response, errorDTO(http.StatusBadRequest, message)
 	case errors.Is(err, catalog.ErrNotFound):
 		return response, errorDTO(http.StatusNotFound, "not found")
+	case errors.Is(err, catalog.ErrMerchantArchived):
+		return response, errorDTO(http.StatusConflict, "merchant is archived")
+	case errors.Is(err, catalog.ErrVerificationDisabled):
+		return response, errorDTO(http.StatusServiceUnavailable, catalog.VerificationUnavailableMessage)
 	default:
 		h.logFailure(req.Context, req.Raw.Method+" "+req.Raw.Pattern, "catalog request failed", err)
 		return response, errorDTO(http.StatusInternalServerError, "internal server error")
@@ -198,12 +229,17 @@ func errorDTO(status int, message string) *oas.DefaultErrorStatusCodeWithHeaders
 }
 
 func merchantDTO(result catalog.Merchant) oas.Merchant {
-	return oas.Merchant{
-		ID:          result.ID,
-		Name:        result.Name,
-		SiteURL:     result.SiteURL,
-		Description: optDTO(result.Description, oas.NewOptString),
+	dto := oas.Merchant{
+		ID:                  result.ID,
+		Name:                result.Name,
+		SiteURL:             result.SiteURL,
+		Description:         optDTO(result.Description, oas.NewOptString),
+		VerificationEnabled: result.VerificationEnabled,
 	}
+	if !result.VerificationEnabled {
+		dto.VerificationMessage = oas.NewOptString(catalog.VerificationUnavailableMessage)
+	}
+	return dto
 }
 
 func promoCodeDTO(result catalog.PromoCode) oas.PromoCode {
@@ -222,10 +258,14 @@ func promoCodeDTO(result catalog.PromoCode) oas.PromoCode {
 			Platform:         oas.Platform(result.Conditions.Platform),
 			MinOrderCurrency: optStringAs(result.Conditions.MinOrderCurrency, oas.NewOptCurrency),
 		},
-		ValidFrom:  optDTO(result.ValidFrom, oas.NewOptDateTime),
-		ValidUntil: optDTO(result.ValidUntil, oas.NewOptDateTime),
-		ApplyURL:   result.ApplyURL,
-		SourceURL:  optDTO(result.SourceURL, oas.NewOptString),
+		ValidFrom:           optDTO(result.ValidFrom, oas.NewOptDateTime),
+		ValidUntil:          optDTO(result.ValidUntil, oas.NewOptDateTime),
+		ApplyURL:            result.ApplyURL,
+		SourceURL:           optDTO(result.SourceURL, oas.NewOptString),
+		VerificationEnabled: result.VerificationEnabled,
+	}
+	if !result.VerificationEnabled {
+		dto.VerificationMessage = oas.NewOptString(catalog.VerificationUnavailableMessage)
 	}
 	if len(result.Conditions.IncludeProducts) != 0 {
 		dto.Conditions.IncludeProducts = result.Conditions.IncludeProducts

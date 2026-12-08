@@ -39,6 +39,288 @@ func (s *AdminBearer) SetRoles(val []string) {
 	s.Roles = val
 }
 
+// Ref: #/components/schemas/AdminMerchant
+type AdminMerchant struct {
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+	// Пустая строка, если у магазина нет безопасного
+	// HTTP(S)-адреса.
+	SiteURL          string                  `json:"site_url"`
+	Description      OptString               `json:"description"`
+	VisibilityStatus AdminMerchantVisibility `json:"visibility_status"`
+	// Локальный флаг видимости магазина (false для скрытого
+	// или архивного).
+	Visible bool `json:"visible"`
+	// Итоговая видимость в публичном каталоге с учётом
+	// archived_at и глобального флага visible.
+	EffectiveVisible bool `json:"effective_visible"`
+	// Локальный переключатель проверки промокодов магазина
+	// (check_button и auto_check; всегда false для архивного магазина).
+	VerificationEnabled bool `json:"verification_enabled"`
+	// Итоговая доступность проверки с учётом archived_at и
+	// глобальных флагов.
+	EffectiveVerificationEnabled bool `json:"effective_verification_enabled"`
+	// Сообщение при недоступной проверке («Проверка
+	// временно недоступна»). Отсутствует при
+	// effective_verification_enabled=true.
+	VerificationMessage OptString `json:"verification_message"`
+	// Время перевода магазина в архив (UTC); отсутствует у
+	// неархивных магазинов.
+	ArchivedAt      OptDateTime `json:"archived_at"`
+	PromoCodeCount  int64       `json:"promo_code_count"`
+	PromoCheckCount int64       `json:"promo_check_count"`
+}
+
+// GetID returns the value of ID.
+func (s *AdminMerchant) GetID() uuid.UUID {
+	return s.ID
+}
+
+// GetName returns the value of Name.
+func (s *AdminMerchant) GetName() string {
+	return s.Name
+}
+
+// GetSiteURL returns the value of SiteURL.
+func (s *AdminMerchant) GetSiteURL() string {
+	return s.SiteURL
+}
+
+// GetDescription returns the value of Description.
+func (s *AdminMerchant) GetDescription() OptString {
+	return s.Description
+}
+
+// GetVisibilityStatus returns the value of VisibilityStatus.
+func (s *AdminMerchant) GetVisibilityStatus() AdminMerchantVisibility {
+	return s.VisibilityStatus
+}
+
+// GetVisible returns the value of Visible.
+func (s *AdminMerchant) GetVisible() bool {
+	return s.Visible
+}
+
+// GetEffectiveVisible returns the value of EffectiveVisible.
+func (s *AdminMerchant) GetEffectiveVisible() bool {
+	return s.EffectiveVisible
+}
+
+// GetVerificationEnabled returns the value of VerificationEnabled.
+func (s *AdminMerchant) GetVerificationEnabled() bool {
+	return s.VerificationEnabled
+}
+
+// GetEffectiveVerificationEnabled returns the value of EffectiveVerificationEnabled.
+func (s *AdminMerchant) GetEffectiveVerificationEnabled() bool {
+	return s.EffectiveVerificationEnabled
+}
+
+// GetVerificationMessage returns the value of VerificationMessage.
+func (s *AdminMerchant) GetVerificationMessage() OptString {
+	return s.VerificationMessage
+}
+
+// GetArchivedAt returns the value of ArchivedAt.
+func (s *AdminMerchant) GetArchivedAt() OptDateTime {
+	return s.ArchivedAt
+}
+
+// GetPromoCodeCount returns the value of PromoCodeCount.
+func (s *AdminMerchant) GetPromoCodeCount() int64 {
+	return s.PromoCodeCount
+}
+
+// GetPromoCheckCount returns the value of PromoCheckCount.
+func (s *AdminMerchant) GetPromoCheckCount() int64 {
+	return s.PromoCheckCount
+}
+
+// SetID sets the value of ID.
+func (s *AdminMerchant) SetID(val uuid.UUID) {
+	s.ID = val
+}
+
+// SetName sets the value of Name.
+func (s *AdminMerchant) SetName(val string) {
+	s.Name = val
+}
+
+// SetSiteURL sets the value of SiteURL.
+func (s *AdminMerchant) SetSiteURL(val string) {
+	s.SiteURL = val
+}
+
+// SetDescription sets the value of Description.
+func (s *AdminMerchant) SetDescription(val OptString) {
+	s.Description = val
+}
+
+// SetVisibilityStatus sets the value of VisibilityStatus.
+func (s *AdminMerchant) SetVisibilityStatus(val AdminMerchantVisibility) {
+	s.VisibilityStatus = val
+}
+
+// SetVisible sets the value of Visible.
+func (s *AdminMerchant) SetVisible(val bool) {
+	s.Visible = val
+}
+
+// SetEffectiveVisible sets the value of EffectiveVisible.
+func (s *AdminMerchant) SetEffectiveVisible(val bool) {
+	s.EffectiveVisible = val
+}
+
+// SetVerificationEnabled sets the value of VerificationEnabled.
+func (s *AdminMerchant) SetVerificationEnabled(val bool) {
+	s.VerificationEnabled = val
+}
+
+// SetEffectiveVerificationEnabled sets the value of EffectiveVerificationEnabled.
+func (s *AdminMerchant) SetEffectiveVerificationEnabled(val bool) {
+	s.EffectiveVerificationEnabled = val
+}
+
+// SetVerificationMessage sets the value of VerificationMessage.
+func (s *AdminMerchant) SetVerificationMessage(val OptString) {
+	s.VerificationMessage = val
+}
+
+// SetArchivedAt sets the value of ArchivedAt.
+func (s *AdminMerchant) SetArchivedAt(val OptDateTime) {
+	s.ArchivedAt = val
+}
+
+// SetPromoCodeCount sets the value of PromoCodeCount.
+func (s *AdminMerchant) SetPromoCodeCount(val int64) {
+	s.PromoCodeCount = val
+}
+
+// SetPromoCheckCount sets the value of PromoCheckCount.
+func (s *AdminMerchant) SetPromoCheckCount(val int64) {
+	s.PromoCheckCount = val
+}
+
+func (*AdminMerchant) archiveAdminMerchantRes()         {}
+func (*AdminMerchant) getAdminMerchantRes()             {}
+func (*AdminMerchant) setAdminMerchantVerificationRes() {}
+func (*AdminMerchant) setAdminMerchantVisibilityRes()   {}
+
+// Ref: #/components/schemas/AdminMerchantPage
+type AdminMerchantPage struct {
+	Items   []AdminMerchant `json:"items"`
+	Limit   int             `json:"limit"`
+	Offset  int             `json:"offset"`
+	HasMore bool            `json:"has_more"`
+}
+
+// GetItems returns the value of Items.
+func (s *AdminMerchantPage) GetItems() []AdminMerchant {
+	return s.Items
+}
+
+// GetLimit returns the value of Limit.
+func (s *AdminMerchantPage) GetLimit() int {
+	return s.Limit
+}
+
+// GetOffset returns the value of Offset.
+func (s *AdminMerchantPage) GetOffset() int {
+	return s.Offset
+}
+
+// GetHasMore returns the value of HasMore.
+func (s *AdminMerchantPage) GetHasMore() bool {
+	return s.HasMore
+}
+
+// SetItems sets the value of Items.
+func (s *AdminMerchantPage) SetItems(val []AdminMerchant) {
+	s.Items = val
+}
+
+// SetLimit sets the value of Limit.
+func (s *AdminMerchantPage) SetLimit(val int) {
+	s.Limit = val
+}
+
+// SetOffset sets the value of Offset.
+func (s *AdminMerchantPage) SetOffset(val int) {
+	s.Offset = val
+}
+
+// SetHasMore sets the value of HasMore.
+func (s *AdminMerchantPage) SetHasMore(val bool) {
+	s.HasMore = val
+}
+
+func (*AdminMerchantPage) listAdminMerchantsRes() {}
+
+// Ref: #/components/schemas/AdminMerchantVisibility
+type AdminMerchantVisibility string
+
+const (
+	AdminMerchantVisibilityVisible  AdminMerchantVisibility = "visible"
+	AdminMerchantVisibilityHidden   AdminMerchantVisibility = "hidden"
+	AdminMerchantVisibilityArchived AdminMerchantVisibility = "archived"
+)
+
+// AllValues returns all AdminMerchantVisibility values.
+func (AdminMerchantVisibility) AllValues() []AdminMerchantVisibility {
+	return []AdminMerchantVisibility{
+		AdminMerchantVisibilityVisible,
+		AdminMerchantVisibilityHidden,
+		AdminMerchantVisibilityArchived,
+	}
+}
+
+// MarshalText implements encoding.TextMarshaler.
+func (s AdminMerchantVisibility) MarshalText() ([]byte, error) {
+	switch s {
+	case AdminMerchantVisibilityVisible:
+		return []byte(s), nil
+	case AdminMerchantVisibilityHidden:
+		return []byte(s), nil
+	case AdminMerchantVisibilityArchived:
+		return []byte(s), nil
+	default:
+		return nil, errors.Errorf("invalid value: %q", s)
+	}
+}
+
+// UnmarshalText implements encoding.TextUnmarshaler.
+func (s *AdminMerchantVisibility) UnmarshalText(data []byte) error {
+	switch AdminMerchantVisibility(data) {
+	case AdminMerchantVisibilityVisible:
+		*s = AdminMerchantVisibilityVisible
+		return nil
+	case AdminMerchantVisibilityHidden:
+		*s = AdminMerchantVisibilityHidden
+		return nil
+	case AdminMerchantVisibilityArchived:
+		*s = AdminMerchantVisibilityArchived
+		return nil
+	default:
+		return errors.Errorf("invalid value: %q", data)
+	}
+}
+
+type ArchiveAdminMerchantBadRequest Error
+
+func (*ArchiveAdminMerchantBadRequest) archiveAdminMerchantRes() {}
+
+type ArchiveAdminMerchantForbidden Error
+
+func (*ArchiveAdminMerchantForbidden) archiveAdminMerchantRes() {}
+
+type ArchiveAdminMerchantInternalServerError Error
+
+func (*ArchiveAdminMerchantInternalServerError) archiveAdminMerchantRes() {}
+
+type ArchiveAdminMerchantNotFound Error
+
+func (*ArchiveAdminMerchantNotFound) archiveAdminMerchantRes() {}
+
 // Ref: #/components/schemas/Benefit
 type Benefit struct {
 	Kind BenefitKind `json:"kind"`
@@ -445,6 +727,22 @@ func (s *Error) SetError(val string) {
 	s.Error = val
 }
 
+type GetAdminMerchantBadRequest Error
+
+func (*GetAdminMerchantBadRequest) getAdminMerchantRes() {}
+
+type GetAdminMerchantForbidden Error
+
+func (*GetAdminMerchantForbidden) getAdminMerchantRes() {}
+
+type GetAdminMerchantInternalServerError Error
+
+func (*GetAdminMerchantInternalServerError) getAdminMerchantRes() {}
+
+type GetAdminMerchantNotFound Error
+
+func (*GetAdminMerchantNotFound) getAdminMerchantRes() {}
+
 type GetMerchantBadRequest Error
 
 func (*GetMerchantBadRequest) getMerchantRes() {}
@@ -473,6 +771,14 @@ type HideMerchantBadRequest Error
 
 func (*HideMerchantBadRequest) hideMerchantRes() {}
 
+type HideMerchantConflict Error
+
+func (*HideMerchantConflict) hideMerchantRes() {}
+
+type HideMerchantForbidden Error
+
+func (*HideMerchantForbidden) hideMerchantRes() {}
+
 type HideMerchantInternalServerError Error
 
 func (*HideMerchantInternalServerError) hideMerchantRes() {}
@@ -489,6 +795,10 @@ func (*HideMerchantNotFound) hideMerchantRes() {}
 type HidePromoCodeBadRequest Error
 
 func (*HidePromoCodeBadRequest) hidePromoCodeRes() {}
+
+type HidePromoCodeForbidden Error
+
+func (*HidePromoCodeForbidden) hidePromoCodeRes() {}
 
 type HidePromoCodeInternalServerError Error
 
@@ -635,6 +945,18 @@ func (s *LatestCheckStatus) UnmarshalText(data []byte) error {
 	}
 }
 
+type ListAdminMerchantsBadRequest Error
+
+func (*ListAdminMerchantsBadRequest) listAdminMerchantsRes() {}
+
+type ListAdminMerchantsForbidden Error
+
+func (*ListAdminMerchantsForbidden) listAdminMerchantsRes() {}
+
+type ListAdminMerchantsInternalServerError Error
+
+func (*ListAdminMerchantsInternalServerError) listAdminMerchantsRes() {}
+
 type ListMerchantsBadRequest Error
 
 func (*ListMerchantsBadRequest) listMerchantsRes() {}
@@ -659,6 +981,12 @@ type Merchant struct {
 	// HTTP(S)-адреса.
 	SiteURL     string    `json:"site_url"`
 	Description OptString `json:"description"`
+	// Доступна ли проверка промокодов для этого магазина.
+	VerificationEnabled bool `json:"verification_enabled"`
+	// Сообщение пользователю при недоступной проверке
+	// («Проверка временно недоступна»). Отсутствует при
+	// verification_enabled=true.
+	VerificationMessage OptString `json:"verification_message"`
 }
 
 // GetID returns the value of ID.
@@ -681,6 +1009,16 @@ func (s *Merchant) GetDescription() OptString {
 	return s.Description
 }
 
+// GetVerificationEnabled returns the value of VerificationEnabled.
+func (s *Merchant) GetVerificationEnabled() bool {
+	return s.VerificationEnabled
+}
+
+// GetVerificationMessage returns the value of VerificationMessage.
+func (s *Merchant) GetVerificationMessage() OptString {
+	return s.VerificationMessage
+}
+
 // SetID sets the value of ID.
 func (s *Merchant) SetID(val uuid.UUID) {
 	s.ID = val
@@ -699,6 +1037,16 @@ func (s *Merchant) SetSiteURL(val string) {
 // SetDescription sets the value of Description.
 func (s *Merchant) SetDescription(val OptString) {
 	s.Description = val
+}
+
+// SetVerificationEnabled sets the value of VerificationEnabled.
+func (s *Merchant) SetVerificationEnabled(val bool) {
+	s.VerificationEnabled = val
+}
+
+// SetVerificationMessage sets the value of VerificationMessage.
+func (s *Merchant) SetVerificationMessage(val OptString) {
+	s.VerificationMessage = val
 }
 
 func (*Merchant) getMerchantRes() {}
@@ -794,6 +1142,85 @@ func (s *MerchantPatch) SetDescription(val OptNilString) {
 	s.Description = val
 }
 
+// Ref: #/components/schemas/MerchantVerificationUpdate
+type MerchantVerificationUpdate struct {
+	// True — возобновить проверку промокодов; false — временно
+	// отключить.
+	Enabled bool `json:"enabled"`
+}
+
+// GetEnabled returns the value of Enabled.
+func (s *MerchantVerificationUpdate) GetEnabled() bool {
+	return s.Enabled
+}
+
+// SetEnabled sets the value of Enabled.
+func (s *MerchantVerificationUpdate) SetEnabled(val bool) {
+	s.Enabled = val
+}
+
+// Ref: #/components/schemas/MerchantVisibilityUpdate
+type MerchantVisibilityUpdate struct {
+	// True — вернуть магазин в каталог и поиск; false — скрыть.
+	Visible bool `json:"visible"`
+}
+
+// GetVisible returns the value of Visible.
+func (s *MerchantVisibilityUpdate) GetVisible() bool {
+	return s.Visible
+}
+
+// SetVisible sets the value of Visible.
+func (s *MerchantVisibilityUpdate) SetVisible(val bool) {
+	s.Visible = val
+}
+
+// NewOptAdminMerchantVisibility returns new OptAdminMerchantVisibility with value set to v.
+func NewOptAdminMerchantVisibility(v AdminMerchantVisibility) OptAdminMerchantVisibility {
+	return OptAdminMerchantVisibility{
+		Value: v,
+		Set:   true,
+	}
+}
+
+// OptAdminMerchantVisibility is optional AdminMerchantVisibility.
+type OptAdminMerchantVisibility struct {
+	Value AdminMerchantVisibility
+	Set   bool
+}
+
+// IsSet returns true if OptAdminMerchantVisibility was set.
+func (o OptAdminMerchantVisibility) IsSet() bool { return o.Set }
+
+// Reset unsets value.
+func (o *OptAdminMerchantVisibility) Reset() {
+	var v AdminMerchantVisibility
+	o.Value = v
+	o.Set = false
+}
+
+// SetTo sets value to v.
+func (o *OptAdminMerchantVisibility) SetTo(v AdminMerchantVisibility) {
+	o.Set = true
+	o.Value = v
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o OptAdminMerchantVisibility) Get() (v AdminMerchantVisibility, ok bool) {
+	if !o.Set {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o OptAdminMerchantVisibility) Or(d AdminMerchantVisibility) AdminMerchantVisibility {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
+
 // NewOptBenefitPatch returns new OptBenefitPatch with value set to v.
 func NewOptBenefitPatch(v BenefitPatch) OptBenefitPatch {
 	return OptBenefitPatch{
@@ -834,6 +1261,52 @@ func (o OptBenefitPatch) Get() (v BenefitPatch, ok bool) {
 
 // Or returns value if set, or given parameter if does not.
 func (o OptBenefitPatch) Or(d BenefitPatch) BenefitPatch {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
+
+// NewOptBool returns new OptBool with value set to v.
+func NewOptBool(v bool) OptBool {
+	return OptBool{
+		Value: v,
+		Set:   true,
+	}
+}
+
+// OptBool is optional bool.
+type OptBool struct {
+	Value bool
+	Set   bool
+}
+
+// IsSet returns true if OptBool was set.
+func (o OptBool) IsSet() bool { return o.Set }
+
+// Reset unsets value.
+func (o *OptBool) Reset() {
+	var v bool
+	o.Value = v
+	o.Set = false
+}
+
+// SetTo sets value to v.
+func (o *OptBool) SetTo(v bool) {
+	o.Set = true
+	o.Value = v
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o OptBool) Get() (v bool, ok bool) {
+	if !o.Set {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o OptBool) Or(d bool) bool {
 	if v, ok := o.Get(); ok {
 		return v
 	}
@@ -1510,6 +1983,13 @@ type PromoCode struct {
 	// Безопасный HTTP(S)-адрес источника, если он есть.
 	SourceURL   OptString      `json:"source_url"`
 	LatestCheck OptLatestCheck `json:"latest_check"`
+	// Доступна ли проверка этого промокода с учётом флагов
+	// магазина и глобальных флагов.
+	VerificationEnabled bool `json:"verification_enabled"`
+	// Сообщение пользователю при недоступной проверке
+	// («Проверка временно недоступна»). Отсутствует при
+	// verification_enabled=true.
+	VerificationMessage OptString `json:"verification_message"`
 }
 
 // GetID returns the value of ID.
@@ -1567,6 +2047,16 @@ func (s *PromoCode) GetLatestCheck() OptLatestCheck {
 	return s.LatestCheck
 }
 
+// GetVerificationEnabled returns the value of VerificationEnabled.
+func (s *PromoCode) GetVerificationEnabled() bool {
+	return s.VerificationEnabled
+}
+
+// GetVerificationMessage returns the value of VerificationMessage.
+func (s *PromoCode) GetVerificationMessage() OptString {
+	return s.VerificationMessage
+}
+
 // SetID sets the value of ID.
 func (s *PromoCode) SetID(val uuid.UUID) {
 	s.ID = val
@@ -1620,6 +2110,16 @@ func (s *PromoCode) SetSourceURL(val OptString) {
 // SetLatestCheck sets the value of LatestCheck.
 func (s *PromoCode) SetLatestCheck(val OptLatestCheck) {
 	s.LatestCheck = val
+}
+
+// SetVerificationEnabled sets the value of VerificationEnabled.
+func (s *PromoCode) SetVerificationEnabled(val bool) {
+	s.VerificationEnabled = val
+}
+
+// SetVerificationMessage sets the value of VerificationMessage.
+func (s *PromoCode) SetVerificationMessage(val OptString) {
+	s.VerificationMessage = val
 }
 
 func (*PromoCode) getPromoCodeRes() {}
@@ -1739,6 +2239,87 @@ func (s *PromoCodePatch) SetTargetURL(val OptNilString) {
 	s.TargetURL = val
 }
 
+type SetAdminMerchantVerificationBadRequest Error
+
+func (*SetAdminMerchantVerificationBadRequest) setAdminMerchantVerificationRes() {}
+
+type SetAdminMerchantVerificationConflict Error
+
+func (*SetAdminMerchantVerificationConflict) setAdminMerchantVerificationRes() {}
+
+type SetAdminMerchantVerificationForbidden Error
+
+func (*SetAdminMerchantVerificationForbidden) setAdminMerchantVerificationRes() {}
+
+type SetAdminMerchantVerificationInternalServerError Error
+
+func (*SetAdminMerchantVerificationInternalServerError) setAdminMerchantVerificationRes() {}
+
+type SetAdminMerchantVerificationNotFound Error
+
+func (*SetAdminMerchantVerificationNotFound) setAdminMerchantVerificationRes() {}
+
+type SetAdminMerchantVerificationRequestEntityTooLarge Error
+
+func (*SetAdminMerchantVerificationRequestEntityTooLarge) setAdminMerchantVerificationRes() {}
+
+type SetAdminMerchantVerificationUnsupportedMediaType Error
+
+func (*SetAdminMerchantVerificationUnsupportedMediaType) setAdminMerchantVerificationRes() {}
+
+type SetAdminMerchantVisibilityBadRequest Error
+
+func (*SetAdminMerchantVisibilityBadRequest) setAdminMerchantVisibilityRes() {}
+
+type SetAdminMerchantVisibilityConflict Error
+
+func (*SetAdminMerchantVisibilityConflict) setAdminMerchantVisibilityRes() {}
+
+type SetAdminMerchantVisibilityForbidden Error
+
+func (*SetAdminMerchantVisibilityForbidden) setAdminMerchantVisibilityRes() {}
+
+type SetAdminMerchantVisibilityInternalServerError Error
+
+func (*SetAdminMerchantVisibilityInternalServerError) setAdminMerchantVisibilityRes() {}
+
+type SetAdminMerchantVisibilityNotFound Error
+
+func (*SetAdminMerchantVisibilityNotFound) setAdminMerchantVisibilityRes() {}
+
+type SetAdminMerchantVisibilityRequestEntityTooLarge Error
+
+func (*SetAdminMerchantVisibilityRequestEntityTooLarge) setAdminMerchantVisibilityRes() {}
+
+type SetAdminMerchantVisibilityUnsupportedMediaType Error
+
+func (*SetAdminMerchantVisibilityUnsupportedMediaType) setAdminMerchantVisibilityRes() {}
+
+type StaffBearer struct {
+	Token string
+	Roles []string
+}
+
+// GetToken returns the value of Token.
+func (s *StaffBearer) GetToken() string {
+	return s.Token
+}
+
+// GetRoles returns the value of Roles.
+func (s *StaffBearer) GetRoles() []string {
+	return s.Roles
+}
+
+// SetToken sets the value of Token.
+func (s *StaffBearer) SetToken(val string) {
+	s.Token = val
+}
+
+// SetRoles sets the value of Roles.
+func (s *StaffBearer) SetRoles(val []string) {
+	s.Roles = val
+}
+
 // UnauthorizedHeaders wraps Error with response headers.
 type UnauthorizedHeaders struct {
 	WWWAuthenticate string
@@ -1765,14 +2346,27 @@ func (s *UnauthorizedHeaders) SetResponse(val Error) {
 	s.Response = val
 }
 
-func (*UnauthorizedHeaders) hideMerchantRes()    {}
-func (*UnauthorizedHeaders) hidePromoCodeRes()   {}
-func (*UnauthorizedHeaders) updateMerchantRes()  {}
-func (*UnauthorizedHeaders) updatePromoCodeRes() {}
+func (*UnauthorizedHeaders) archiveAdminMerchantRes()         {}
+func (*UnauthorizedHeaders) getAdminMerchantRes()             {}
+func (*UnauthorizedHeaders) hideMerchantRes()                 {}
+func (*UnauthorizedHeaders) hidePromoCodeRes()                {}
+func (*UnauthorizedHeaders) listAdminMerchantsRes()           {}
+func (*UnauthorizedHeaders) setAdminMerchantVerificationRes() {}
+func (*UnauthorizedHeaders) setAdminMerchantVisibilityRes()   {}
+func (*UnauthorizedHeaders) updateMerchantRes()               {}
+func (*UnauthorizedHeaders) updatePromoCodeRes()              {}
 
 type UpdateMerchantBadRequest Error
 
 func (*UpdateMerchantBadRequest) updateMerchantRes() {}
+
+type UpdateMerchantConflict Error
+
+func (*UpdateMerchantConflict) updateMerchantRes() {}
+
+type UpdateMerchantForbidden Error
+
+func (*UpdateMerchantForbidden) updateMerchantRes() {}
 
 type UpdateMerchantInternalServerError Error
 
@@ -1798,6 +2392,10 @@ func (*UpdateMerchantUnsupportedMediaType) updateMerchantRes() {}
 type UpdatePromoCodeBadRequest Error
 
 func (*UpdatePromoCodeBadRequest) updatePromoCodeRes() {}
+
+type UpdatePromoCodeForbidden Error
+
+func (*UpdatePromoCodeForbidden) updatePromoCodeRes() {}
 
 type UpdatePromoCodeInternalServerError Error
 

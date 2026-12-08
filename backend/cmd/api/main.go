@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/lDizil/promocode-checker/backend/internal/auth"
 	"github.com/lDizil/promocode-checker/backend/internal/buildinfo"
 	"github.com/lDizil/promocode-checker/backend/internal/catalog"
 	"github.com/lDizil/promocode-checker/backend/internal/config"
@@ -55,9 +56,26 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	store := postgres.NewCatalog(pool)
 	service := catalog.New(store)
 	editor := catalog.NewEditor(store)
-	handler, err := httpapi.New(service, editor, cfg.CatalogWriteToken, func(ctx context.Context) error {
-		return database.Ready(ctx, pool)
-	}, logger)
+	adminMerchants := catalog.NewAdminService(store)
+	authenticator, err := auth.NewAuthenticator(auth.Config{
+		StaticAdminToken: cfg.CatalogWriteToken,
+		TokenSecret:      cfg.AuthTokenSecret,
+		Users:            store,
+	})
+	if err != nil {
+		return err
+	}
+
+	handler, err := httpapi.New(httpapi.Dependencies{
+		Catalog:        service,
+		Writer:         editor,
+		AdminMerchants: adminMerchants,
+		Auth:           authenticator,
+		CheckReady: func(ctx context.Context) error {
+			return database.Ready(ctx, pool)
+		},
+		Logger: logger,
+	})
 	if err != nil {
 		return err
 	}

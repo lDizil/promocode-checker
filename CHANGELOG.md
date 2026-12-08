@@ -6,6 +6,7 @@
 ## [Unreleased]
 
 ### Added
+- `BR-814`: добавлены админское управление магазинами (`/api/v1/admin/merchants*`: список с фильтрами и поиском, скрытие/возврат из каталога и поиска, временное отключение/возобновление проверки промокодов с сообщением «Проверка временно недоступна» в публичном каталоге и архивирование с сохранением истории проверок), DB-backed RBAC (`admin` / `editor` по таблице `users` с HS256 JWT через `PROMOCODE_AUTH_TOKEN_SECRET` и обратной совместимостью с `PROMOCODE_CATALOG_WRITE_TOKEN`) и миграция `000002_admin_merchants.sql` с триггерной защитой `promo_checks`.
 - `BR-812`: настроена ручная выкладка `test`-стенда из GitHub Actions (`.github/workflows/deploy-test.yml`) с выбором ветки/SHA, сборкой образов в GHCR, изолированным Compose-стеком (`deploy/compose.yaml`), smoke-проверкой и автоматическим/ручным откатом (`deploy/deploy.sh`, `deploy/tests/deploy_test.sh`, `.github/workflows/deploy-check.yml`, `deploy/README.md`, `README.md`).
 - `BR-804`: настроен строгий Go-линтер (`backend/.golangci.yml`, `golangci-lint v2`), `buildinfo`-версионирование бинарников и расширенный `backend.yml` (линтер, сборка, миграции, `-race` тесты с `postgres:18-alpine`, smoke-test `/health`/`/ready`, проверка Compose и `backend/Dockerfile`).
 - `BR-804`: добавлен деплой статического тестового UI с MSW-моками вместе со Storybook (`/storybook/`) на GitHub Pages (`.github/workflows/pages.yml`, `pnpm build:pages`).

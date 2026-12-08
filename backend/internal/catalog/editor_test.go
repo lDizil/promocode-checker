@@ -167,20 +167,36 @@ func TestEditorNormalizesPatchAndPreservesNullAndOmission(t *testing.T) {
 	require.Equal(t, patch, repo.promo)
 }
 
+func TestEditorPropagatesArchivedError(t *testing.T) {
+	t.Parallel()
+
+	repo := &editorWriteRecorder{err: ErrMerchantArchived}
+	editor := NewEditor(repo)
+	name := "Updated"
+
+	require.ErrorIs(t, editor.UpdateMerchant(t.Context(), editorResourceID, MerchantPatch{Name: &name}), ErrMerchantArchived)
+	require.ErrorIs(t, editor.HideMerchant(t.Context(), editorResourceID), ErrMerchantArchived)
+}
+
 type editorWriteRecorder struct {
 	WriteRepository
 	merchant MerchantPatch
 	promo    PromoCodePatch
+	err      error
 }
 
 var _ WriteRepository = (*editorWriteRecorder)(nil)
 
 func (r *editorWriteRecorder) UpdateMerchant(_ context.Context, _ uuid.UUID, patch MerchantPatch) error {
 	r.merchant = patch
-	return nil
+	return r.err
 }
 
 func (r *editorWriteRecorder) UpdatePromoCode(_ context.Context, _ uuid.UUID, patch PromoCodePatch) error {
 	r.promo = patch
-	return nil
+	return r.err
+}
+
+func (r *editorWriteRecorder) HideMerchant(_ context.Context, _ uuid.UUID) error {
+	return r.err
 }

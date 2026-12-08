@@ -85,6 +85,7 @@ shutdown_timeout: 10s
 	t.Setenv("PROMOCODE_DATABASE_URL", "dbname=example")
 	for _, name := range []string{
 		"PROMOCODE_HTTP_ADDR", "PROMOCODE_DB_MAX_CONNS", "PROMOCODE_STARTUP_TIMEOUT", "PROMOCODE_SHUTDOWN_TIMEOUT",
+		"PROMOCODE_CATALOG_WRITE_TOKEN", "PROMOCODE_AUTH_TOKEN_SECRET",
 	} {
 		t.Setenv(name, "")
 	}
@@ -119,6 +120,7 @@ catalog_write_token: ignored-from-file
 	t.Setenv("PROMOCODE_DATABASE_URL", "dbname=example")
 	for _, name := range []string{
 		"PROMOCODE_HTTP_ADDR", "PROMOCODE_DB_MAX_CONNS", "PROMOCODE_STARTUP_TIMEOUT", "PROMOCODE_SHUTDOWN_TIMEOUT",
+		"PROMOCODE_CATALOG_WRITE_TOKEN", "PROMOCODE_AUTH_TOKEN_SECRET",
 	} {
 		t.Setenv(name, "")
 	}
@@ -153,6 +155,60 @@ catalog_write_token: ignored-from-file
 			}
 			if err != nil || cfg.CatalogWriteToken != tc.value {
 				t.Fatal("expected the configured token to be preserved exactly")
+			}
+		})
+	}
+}
+
+func TestLoadCoreServiceAuthTokenSecret(t *testing.T) {
+	useConfig(t, `http_addr: ":8080"
+db_max_conns: 8
+startup_timeout: 5s
+shutdown_timeout: 10s
+auth_token_secret: ignored-from-file-even-when-at-least-32-bytes
+`)
+	t.Setenv("PROMOCODE_DATABASE_URL", "dbname=example")
+	for _, name := range []string{
+		"PROMOCODE_HTTP_ADDR", "PROMOCODE_DB_MAX_CONNS", "PROMOCODE_STARTUP_TIMEOUT", "PROMOCODE_SHUTDOWN_TIMEOUT",
+		"PROMOCODE_CATALOG_WRITE_TOKEN", "PROMOCODE_AUTH_TOKEN_SECRET",
+	} {
+		t.Setenv(name, "")
+	}
+
+	const (
+		envName = "PROMOCODE_AUTH_TOKEN_SECRET"
+		secret  = "Synthetic-only_JWT!Signing#Key$0123456789"
+	)
+	for _, tc := range []struct {
+		name      string
+		value     string
+		wantError string
+	}{
+		{name: "disabled and ignores yaml"},
+		{name: "valid secret preserved exactly", value: secret},
+		{name: "valid secret with internal space", value: "Synthetic passphrase with spaces 0123456789"},
+		{name: "too short", value: "short-secret", wantError: "at least 32 bytes"},
+		{name: "leading space", value: " " + secret, wantError: "leading or trailing whitespace"},
+		{name: "trailing space", value: secret + " ", wantError: "leading or trailing whitespace"},
+		{name: "trailing tab", value: secret + "\t", wantError: "leading or trailing whitespace"},
+		{name: "internal newline control char", value: secret[:16] + "\n" + secret[16:], wantError: "control characters"},
+		{name: "internal carriage return control char", value: secret[:16] + "\r" + secret[16:], wantError: "control characters"},
+		{name: "internal tab control char", value: secret[:16] + "\t" + secret[16:], wantError: "control characters"},
+		{name: "internal del control char", value: secret[:16] + "\x7f" + secret[16:], wantError: "control characters"},
+		{name: "invalid utf-8", value: secret + string([]byte{0xff}), wantError: "valid UTF-8"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv(envName, tc.value)
+			cfg, err := LoadCoreService()
+			if tc.wantError != "" {
+				if err == nil || !strings.Contains(err.Error(), envName) || !strings.Contains(err.Error(), tc.wantError) ||
+					strings.Contains(err.Error(), tc.value) || strings.Contains(err.Error(), secret) {
+					t.Fatalf("expected safe auth secret validation error containing %q, got %v", tc.wantError, err)
+				}
+				return
+			}
+			if err != nil || cfg.AuthTokenSecret != tc.value {
+				t.Fatalf("expected configured auth secret to be preserved exactly, got err=%v", err)
 			}
 		})
 	}

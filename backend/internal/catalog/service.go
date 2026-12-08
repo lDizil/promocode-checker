@@ -19,8 +19,10 @@ const (
 )
 
 var (
-	ErrInvalidInput = errors.New("invalid catalog input")
-	ErrNotFound     = errors.New("catalog resource not found")
+	ErrInvalidInput         = errors.New("invalid catalog input")
+	ErrNotFound             = errors.New("catalog resource not found")
+	ErrMerchantArchived     = errors.New("merchant is archived")
+	ErrVerificationDisabled = errors.New("verification is disabled")
 )
 
 type validationError string

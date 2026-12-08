@@ -20,18 +20,18 @@ func TestCatalogUpdateMerchant(t *testing.T) {
 	}))
 	merchant, err := db.store.GetMerchant(db.ctx, id)
 	require.NoError(t, err)
-	require.Equal(t, catalog.Merchant{ID: id, Name: name, SiteURL: shopURL, Description: &description}, merchant)
+	require.Equal(t, catalog.Merchant{ID: id, Name: name, SiteURL: shopURL, Description: &description, VerificationEnabled: true}, merchant)
 
 	site := "https://new-shop.example"
 	require.NoError(t, db.store.UpdateMerchant(db.ctx, id, catalog.MerchantPatch{SiteURL: &site}))
 	merchant, err = db.store.GetMerchant(db.ctx, id)
 	require.NoError(t, err)
-	require.Equal(t, catalog.Merchant{ID: id, Name: name, SiteURL: site, Description: &description}, merchant)
+	require.Equal(t, catalog.Merchant{ID: id, Name: name, SiteURL: site, Description: &description, VerificationEnabled: true}, merchant)
 
 	require.NoError(t, db.store.UpdateMerchant(db.ctx, id, catalog.MerchantPatch{Description: catalog.Change[*string]{Set: true}}))
 	merchant, err = db.store.GetMerchant(db.ctx, id)
 	require.NoError(t, err)
-	require.Equal(t, catalog.Merchant{ID: id, Name: name, SiteURL: site}, merchant)
+	require.Equal(t, catalog.Merchant{ID: id, Name: name, SiteURL: site, VerificationEnabled: true}, merchant)
 }
 
 func TestCatalogUpdatePromoCodeTerms(t *testing.T) {
@@ -104,6 +104,7 @@ func TestCatalogUpdatePromoCodeTerms(t *testing.T) {
 	require.Equal(t, catalog.PromoCode{
 		ID: id, MerchantID: merchant, Code: "WELCOME", Category: "groceries",
 		Benefit: newBenefit, Conditions: newConditions, ValidFrom: &from, ValidUntil: &until, ApplyURL: target,
+		VerificationEnabled: true,
 	}, promo)
 
 	var count int
@@ -185,6 +186,22 @@ func TestCatalogWritesMissingEntities(t *testing.T) {
 	var count int
 	require.NoError(t, db.tx.QueryRow(db.ctx, `SELECT count(*) FROM feature_flags`).Scan(&count))
 	require.Zero(t, count)
+}
+
+func TestCatalogWritesRejectArchivedMerchant(t *testing.T) {
+	db := openCatalogTest(t)
+	id := db.merchant(t, "Archived shop")
+	_, err := db.store.ArchiveMerchant(db.ctx, id)
+	require.NoError(t, err)
+
+	newName := "Should Not Update"
+	require.ErrorIs(t, db.store.UpdateMerchant(db.ctx, id, catalog.MerchantPatch{Name: &newName}), catalog.ErrMerchantArchived)
+	require.ErrorIs(t, db.store.HideMerchant(db.ctx, id), catalog.ErrMerchantArchived)
+
+	got, err := db.store.GetAdminMerchant(db.ctx, id)
+	require.NoError(t, err)
+	require.Equal(t, "Archived shop", got.Name)
+	require.Equal(t, catalog.VisibilityArchived, got.VisibilityStatus)
 }
 
 func TestCatalogInvalidResultingValidityPeriod(t *testing.T) {

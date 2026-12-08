@@ -28,7 +28,7 @@ var (
 )
 
 func TestListMerchantsPagination(t *testing.T) {
-	merchant := catalog.Merchant{ID: merchantID, Name: "Example Shop"}
+	merchant := catalog.Merchant{ID: merchantID, Name: "Example Shop", VerificationEnabled: true}
 	tests := []struct {
 		name     string
 		query    string
@@ -45,8 +45,8 @@ func TestListMerchantsPagination(t *testing.T) {
 			name:     "partial page with more results",
 			query:    "?limit=1&offset=2",
 			repoPage: catalog.Page{Limit: 2, Offset: 2},
-			rows:     []catalog.Merchant{merchant, {Name: "Next Shop"}},
-			want:     oas.MerchantPage{Items: []oas.Merchant{{ID: merchantID, Name: "Example Shop"}}, Limit: 1, Offset: 2, HasMore: true},
+			rows:     []catalog.Merchant{merchant, {Name: "Next Shop", VerificationEnabled: true}},
+			want:     oas.MerchantPage{Items: []oas.Merchant{{ID: merchantID, Name: "Example Shop", VerificationEnabled: true}}, Limit: 1, Offset: 2, HasMore: true},
 		},
 	}
 
@@ -72,8 +72,9 @@ func TestListMerchantsPagination(t *testing.T) {
 func TestListPromoCodesFilters(t *testing.T) {
 	promo := catalog.PromoCode{
 		ID: promoID, MerchantID: merchantID, Code: "SPRING20",
-		Benefit:    catalog.Benefit{Kind: "free_shipping"},
-		Conditions: catalog.Conditions{CustomerType: "unknown", Platform: "unknown"},
+		Benefit:             catalog.Benefit{Kind: "free_shipping"},
+		Conditions:          catalog.Conditions{CustomerType: "unknown", Platform: "unknown"},
+		VerificationEnabled: true,
 	}
 	service := catalog.New(repositoryStub{
 		listPromoCodes: func(filter catalog.PromoFilter) ([]catalog.PromoCode, error) {
@@ -90,8 +91,9 @@ func TestListPromoCodesFilters(t *testing.T) {
 	want := oas.PromoCodePage{
 		Items: []oas.PromoCode{{
 			ID: promoID, MerchantID: merchantID, Code: "SPRING20",
-			Benefit:    oas.Benefit{Kind: oas.BenefitKindFreeShipping},
-			Conditions: oas.Conditions{CustomerType: oas.CustomerTypeUnknown, Platform: oas.PlatformUnknown},
+			Benefit:             oas.Benefit{Kind: oas.BenefitKindFreeShipping},
+			Conditions:          oas.Conditions{CustomerType: oas.CustomerTypeUnknown, Platform: oas.PlatformUnknown},
+			VerificationEnabled: true,
 		}},
 		Limit: 3, Offset: 7,
 	}
@@ -125,11 +127,12 @@ func TestListPromoCodesMerchantFilterDistinguishesOmittedFromZeroUUID(t *testing
 
 func TestCatalogDetails(t *testing.T) {
 	var (
-		merchant = catalog.Merchant{ID: merchantID, Name: "Example Shop"}
+		merchant = catalog.Merchant{ID: merchantID, Name: "Example Shop", VerificationEnabled: true}
 		promo    = catalog.PromoCode{
 			ID: promoID, MerchantID: merchantID, Code: "SPRING20",
-			Benefit:    catalog.Benefit{Kind: "free_shipping"},
-			Conditions: catalog.Conditions{CustomerType: "unknown", Platform: "unknown"},
+			Benefit:             catalog.Benefit{Kind: "free_shipping"},
+			Conditions:          catalog.Conditions{CustomerType: "unknown", Platform: "unknown"},
+			VerificationEnabled: true,
 		}
 	)
 
@@ -149,17 +152,59 @@ func TestCatalogDetails(t *testing.T) {
 	})
 
 	h := mustHandler(t, service, nil, nil)
-	wantMerchant := oas.Merchant{ID: merchantID, Name: "Example Shop"}
+	wantMerchant := oas.Merchant{ID: merchantID, Name: "Example Shop", VerificationEnabled: true}
 	if got := getJSON[oas.Merchant](t, h, "/api/v1/merchants/"+strings.ToUpper(merchantID.String()), http.StatusOK); got != wantMerchant {
-		t.Errorf("merchant response = %+v, want %+v", got, merchant)
+		t.Errorf("merchant response = %+v, want %+v", got, wantMerchant)
 	}
 	wantPromo := oas.PromoCode{
 		ID: promoID, MerchantID: merchantID, Code: "SPRING20",
-		Benefit:    oas.Benefit{Kind: oas.BenefitKindFreeShipping},
-		Conditions: oas.Conditions{CustomerType: oas.CustomerTypeUnknown, Platform: oas.PlatformUnknown},
+		Benefit:             oas.Benefit{Kind: oas.BenefitKindFreeShipping},
+		Conditions:          oas.Conditions{CustomerType: oas.CustomerTypeUnknown, Platform: oas.PlatformUnknown},
+		VerificationEnabled: true,
 	}
 	if got := getJSON[oas.PromoCode](t, h, "/api/v1/promocodes/"+promoID.String(), http.StatusOK); !reflect.DeepEqual(got, wantPromo) {
 		t.Errorf("promo code response = %+v, want %+v", got, wantPromo)
+	}
+}
+
+func TestPublicVerificationMessageSerialization(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		enabled bool
+	}{
+		{name: "enabled omits message", enabled: true},
+		{name: "disabled includes message", enabled: false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			service := catalog.New(repositoryStub{
+				getMerchant: func(uuid.UUID) (catalog.Merchant, error) {
+					return catalog.Merchant{ID: merchantID, Name: "Example Shop", VerificationEnabled: tt.enabled}, nil
+				},
+				getPromoCode: func(uuid.UUID) (catalog.PromoCode, error) {
+					return catalog.PromoCode{
+						ID: promoID, MerchantID: merchantID, Code: "SPRING20",
+						Benefit:             catalog.Benefit{Kind: "free_shipping"},
+						Conditions:          catalog.Conditions{CustomerType: "unknown", Platform: "unknown"},
+						VerificationEnabled: tt.enabled,
+					}, nil
+				},
+			})
+			h := mustHandler(t, service, nil, nil)
+
+			for _, target := range []string{"/api/v1/merchants/" + merchantID.String(), "/api/v1/promocodes/" + promoID.String()} {
+				raw := getJSON[map[string]any](t, h, target, http.StatusOK)
+				if raw["verification_enabled"] != tt.enabled {
+					t.Errorf("%s verification_enabled = %v, want %v", target, raw["verification_enabled"], tt.enabled)
+				}
+				msg, hasMsg := raw["verification_message"]
+				if tt.enabled && hasMsg {
+					t.Errorf("%s should omit verification_message when enabled, got %v", target, msg)
+				}
+				if !tt.enabled && msg != catalog.VerificationUnavailableMessage {
+					t.Errorf("%s verification_message = %v, want %q", target, msg, catalog.VerificationUnavailableMessage)
+				}
+			}
+		})
 	}
 }
 
@@ -184,6 +229,7 @@ func TestPromoCodeProjectsLatestCheckAndOmitsEmptyProducts(t *testing.T) {
 				FinishedAt: finishedAt,
 				Context:    catalog.CheckContext{Platform: &platform},
 			},
+			VerificationEnabled: true,
 		}, nil
 	}}
 	h := mustHandler(t, catalog.New(repo), nil, nil)
@@ -261,6 +307,8 @@ func TestCatalogErrorsHideDetails(t *testing.T) {
 	}{
 		{"wrapped invalid input", fmt.Errorf("sensitive-storage-detail: %w", catalog.ErrInvalidInput), http.StatusBadRequest, "invalid input", ""},
 		{"not found", fmt.Errorf("sensitive-storage-detail: %w", catalog.ErrNotFound), http.StatusNotFound, "not found", ""},
+		{"merchant archived", fmt.Errorf("sensitive-storage-detail: %w", catalog.ErrMerchantArchived), http.StatusConflict, "merchant is archived", ""},
+		{"verification disabled", fmt.Errorf("sensitive-storage-detail: %w", catalog.ErrVerificationDisabled), http.StatusServiceUnavailable, catalog.VerificationUnavailableMessage, ""},
 		{"storage failure", errors.New("sensitive-storage-detail"), http.StatusInternalServerError, "internal server error", "error_type="},
 		{
 			name: "postgres failure",
@@ -393,7 +441,11 @@ func TestReady(t *testing.T) {
 
 func mustHandler(t *testing.T, service Catalog, ready func(context.Context) error, logger *slog.Logger) http.Handler {
 	t.Helper()
-	h, err := New(service, nil, "", ready, logger)
+	h, err := New(Dependencies{
+		Catalog:    service,
+		CheckReady: ready,
+		Logger:     logger,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

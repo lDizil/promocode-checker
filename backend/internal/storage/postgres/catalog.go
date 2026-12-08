@@ -15,14 +15,50 @@ import (
 	"github.com/lDizil/promocode-checker/backend/internal/storage/postgres/catalogsql"
 )
 
+const txRollbackTimeout = 5 * time.Second
+
+type DB interface {
+	catalogsql.DBTX
+	Begin(ctx context.Context) (pgx.Tx, error)
+}
+
 type CatalogStore struct {
+	db      DB
 	queries *catalogsql.Queries
 }
 
 var _ catalog.Repository = (*CatalogStore)(nil)
 
-func NewCatalog(db catalogsql.DBTX) *CatalogStore {
-	return &CatalogStore{queries: catalogsql.New(db)}
+func NewCatalog(db DB) *CatalogStore {
+	return &CatalogStore{
+		db:      db,
+		queries: catalogsql.New(db),
+	}
+}
+
+func (s *CatalogStore) withTx(ctx context.Context, fn func(*catalogsql.Queries) error) error {
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin transaction: %w", err)
+	}
+	committed := false
+	defer func() {
+		if committed {
+			return
+		}
+		rollbackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), txRollbackTimeout)
+		defer cancel()
+		_ = tx.Rollback(rollbackCtx)
+	}()
+
+	if err := fn(s.queries.WithTx(tx)); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit transaction: %w", err)
+	}
+	committed = true
+	return nil
 }
 
 func (s *CatalogStore) ListMerchants(ctx context.Context, page catalog.Page) ([]catalog.Merchant, error) {
@@ -84,10 +120,11 @@ func (s *CatalogStore) GetPromoCode(ctx context.Context, id uuid.UUID) (catalog.
 
 func mapMerchant(row catalogsql.PublicMerchant) catalog.Merchant {
 	return catalog.Merchant{
-		ID:          row.ID,
-		Name:        row.Name,
-		SiteURL:     safeHTTPURL(row.SiteURL),
-		Description: row.Description,
+		ID:                  row.ID,
+		Name:                row.Name,
+		SiteURL:             safeHTTPURL(row.SiteURL),
+		Description:         row.Description,
+		VerificationEnabled: row.VerificationEnabled,
 	}
 }
 
@@ -110,8 +147,9 @@ func mapPromoCode(row catalogsql.PublicPromoCode) catalog.PromoCode {
 			IncludeProducts:  row.IncludeProducts,
 			ExcludeProducts:  row.ExcludeProducts,
 		},
-		ValidFrom:  utcTime(row.ValidFrom),
-		ValidUntil: utcTime(row.ValidUntil),
+		ValidFrom:           utcTime(row.ValidFrom),
+		ValidUntil:          utcTime(row.ValidUntil),
+		VerificationEnabled: row.VerificationEnabled,
 	}
 
 	if row.TargetURL != nil {

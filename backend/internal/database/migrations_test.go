@@ -34,11 +34,10 @@ func TestGooseAppliesAndRollsBackCoreSchema(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 1 || got[0].Source.Version != 1 {
-		t.Fatalf("applied %v, want only version 1", got)
-	}
+	assertAppliedVersions(t, got, 1, 2)
 	assertDomainRelations(t, db, 7)
 	assertCatalogForeignKeys(t, db, 2)
+	assertAdminMerchantsSchema(t, db, true)
 	assertReadiness(t, pool, true)
 
 	got, err = provider.Up(t.Context())
@@ -52,28 +51,139 @@ func TestGooseAppliesAndRollsBackCoreSchema(t *testing.T) {
 	for _, view := range []string{"public_merchants", "public_promo_codes"} {
 		t.Run(view+" missing", func(t *testing.T) {
 			name := pgx.Identifier{view}.Sanitize()
-			if _, err := db.ExecContext(t.Context(), "ALTER VIEW "+name+" RENAME TO missing_view"); err != nil {
-				t.Fatal(err)
+			if _, execErr := db.ExecContext(t.Context(), "ALTER VIEW "+name+" RENAME TO missing_view"); execErr != nil {
+				t.Fatal(execErr)
 			}
 			assertReadiness(t, pool, false)
-			if _, err := db.ExecContext(t.Context(), "ALTER VIEW missing_view RENAME TO "+name); err != nil {
-				t.Fatal(err)
+			if _, execErr := db.ExecContext(t.Context(), "ALTER VIEW missing_view RENAME TO "+name); execErr != nil {
+				t.Fatal(execErr)
 			}
 		})
 	}
 
-	if _, err := provider.DownTo(t.Context(), 0); err != nil {
+	t.Run("users missing", func(t *testing.T) {
+		if _, execErr := db.ExecContext(t.Context(), "ALTER TABLE users RENAME TO missing_users"); execErr != nil {
+			t.Fatal(execErr)
+		}
+		assertReadiness(t, pool, false)
+		if _, execErr := db.ExecContext(t.Context(), "ALTER TABLE missing_users RENAME TO users"); execErr != nil {
+			t.Fatal(execErr)
+		}
+	})
+
+	if _, err = provider.DownTo(t.Context(), 1); err != nil {
+		t.Fatal(err)
+	}
+	assertDomainRelations(t, db, 7)
+	assertCatalogForeignKeys(t, db, 2)
+	assertAdminMerchantsSchema(t, db, false)
+	assertReadiness(t, pool, true)
+
+	if _, err = provider.DownTo(t.Context(), 0); err != nil {
 		t.Fatal(err)
 	}
 	assertDomainRelations(t, db, 0)
 	assertCatalogForeignKeys(t, db, 0)
 	assertReadiness(t, pool, false)
 
-	if _, err := provider.Up(t.Context()); err != nil {
+	got, err = provider.Up(t.Context())
+	if err != nil {
 		t.Fatal(err)
 	}
+	assertAppliedVersions(t, got, 1, 2)
 	assertDomainRelations(t, db, 7)
+	assertAdminMerchantsSchema(t, db, true)
 	assertReadiness(t, pool, true)
+}
+
+func assertAppliedVersions(t *testing.T, got []*goose.MigrationResult, want ...int64) {
+	t.Helper()
+	if len(got) != len(want) {
+		t.Fatalf("applied %d migrations (%v), want versions %v", len(got), got, want)
+	}
+	for i, version := range want {
+		if got[i].Source.Version != version {
+			t.Fatalf("migration[%d] version = %d, want %d", i, got[i].Source.Version, version)
+		}
+	}
+}
+
+func assertAdminMerchantsSchema(t *testing.T, db *sql.DB, wantPresent bool) {
+	t.Helper()
+
+	var (
+		hasArchivedAtCol      bool
+		hasArchivedAtIdx      bool
+		publicMerchantCols    int
+		hasPublicPromoVerif   bool
+		promoCheckTriggers    int
+		hasEnforceTriggerFunc bool
+	)
+	if err := db.QueryRowContext(t.Context(), `
+		SELECT EXISTS (
+			SELECT 1
+			FROM information_schema.columns
+			WHERE table_schema = current_schema() AND table_name = 'merchants' AND column_name = 'archived_at'
+		),
+		EXISTS (
+			SELECT 1
+			FROM pg_indexes
+			WHERE schemaname = current_schema() AND tablename = 'merchants' AND indexname = 'merchants_archived_at_idx'
+		),
+		(
+			SELECT count(*)
+			FROM information_schema.columns
+			WHERE table_schema = current_schema() AND table_name = 'public_merchants'
+		),
+		EXISTS (
+			SELECT 1
+			FROM information_schema.columns
+			WHERE table_schema = current_schema() AND table_name = 'public_promo_codes' AND column_name = 'verification_enabled'
+		),
+		(
+			SELECT count(*)
+			FROM pg_trigger AS tr
+			JOIN pg_class AS c ON c.oid = tr.tgrelid
+			JOIN pg_namespace AS n ON n.oid = c.relnamespace
+			WHERE n.nspname = current_schema()
+			  AND c.relname = 'promo_checks'
+			  AND NOT tr.tgisinternal
+			  AND tr.tgname IN ('promo_checks_enforce_merchant_state_insert', 'promo_checks_enforce_merchant_state_start')
+		),
+		EXISTS (
+			SELECT 1
+			FROM pg_proc AS p
+			JOIN pg_namespace AS n ON n.oid = p.pronamespace
+			WHERE n.nspname = current_schema() AND p.proname = 'enforce_promo_check_merchant_state'
+		)
+	`).Scan(
+		&hasArchivedAtCol,
+		&hasArchivedAtIdx,
+		&publicMerchantCols,
+		&hasPublicPromoVerif,
+		&promoCheckTriggers,
+		&hasEnforceTriggerFunc,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	wantPublicMerchantCols := 4
+	wantTriggers := 0
+	if wantPresent {
+		wantPublicMerchantCols = 5
+		wantTriggers = 2
+	}
+	if hasArchivedAtCol != wantPresent ||
+		hasArchivedAtIdx != wantPresent ||
+		publicMerchantCols != wantPublicMerchantCols ||
+		hasPublicPromoVerif != wantPresent ||
+		promoCheckTriggers != wantTriggers ||
+		hasEnforceTriggerFunc != wantPresent {
+		t.Fatalf(
+			"migration 000002 schema mismatch (wantPresent=%v): archived_at=%v idx=%v public_merchants_cols=%d public_promo_verif=%v triggers=%d func=%v",
+			wantPresent, hasArchivedAtCol, hasArchivedAtIdx, publicMerchantCols, hasPublicPromoVerif, promoCheckTriggers, hasEnforceTriggerFunc,
+		)
+	}
 }
 
 func assertReadiness(t *testing.T, pool *pgxpool.Pool, wantReady bool) {

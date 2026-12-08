@@ -45,7 +45,7 @@ paths:
     patch:
       operationId: updateMerchant
       security:
-        - AdminBearer: []
+        - StaffBearer: []
       parameters:
         - $ref: '#/components/parameters/ID'
       description: Размер JSON-тела не более 64 КиБ.
@@ -62,8 +62,12 @@ paths:
           $ref: '#/components/responses/Error'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Conflict'
         '413':
           $ref: '#/components/responses/PayloadTooLarge'
         '415':
@@ -85,8 +89,12 @@ paths:
           $ref: '#/components/responses/Error'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Conflict'
         '500':
           $ref: '#/components/responses/Error'
         default:
@@ -149,7 +157,7 @@ paths:
     patch:
       operationId: updatePromoCode
       security:
-        - AdminBearer: []
+        - StaffBearer: []
       parameters:
         - $ref: '#/components/parameters/ID'
       description: Размер JSON-тела не более 64 КиБ.
@@ -166,6 +174,8 @@ paths:
           $ref: '#/components/responses/Error'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/Error'
         '413':
@@ -189,6 +199,179 @@ paths:
           $ref: '#/components/responses/Error'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/DefaultError'
+  /api/v1/admin/merchants:
+    get:
+      operationId: listAdminMerchants
+      security:
+        - AdminBearer: []
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+        - name: status
+          in: query
+          description: Локальный статус видимости магазина (visible, hidden или archived).
+          schema:
+            $ref: '#/components/schemas/AdminMerchantVisibility'
+        - name: verification_enabled
+          in: query
+          description: Фильтр по локальному переключателю проверки промокодов магазина.
+          schema:
+            type: boolean
+        - name: search
+          in: query
+          description: Буквальный поиск по названию или адресу сайта без учёта регистра, до 100 символов после обрезки пробелов по краям.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Страница магазинов для админки.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminMerchantPage'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/DefaultError'
+  /api/v1/admin/merchants/{id}:
+    get:
+      operationId: getAdminMerchant
+      security:
+        - AdminBearer: []
+      parameters:
+        - $ref: '#/components/parameters/ID'
+      responses:
+        '200':
+          description: Магазин с админскими флагами и счётчиками.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminMerchant'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/DefaultError'
+  /api/v1/admin/merchants/{id}/visibility:
+    put:
+      operationId: setAdminMerchantVisibility
+      security:
+        - AdminBearer: []
+      parameters:
+        - $ref: '#/components/parameters/ID'
+      description: Скрыть магазин и его предложения из каталога и поиска или вернуть их. Размер JSON-тела не более 64 КиБ.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MerchantVisibilityUpdate'
+      responses:
+        '200':
+          description: Обновлённое состояние магазина.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminMerchant'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '500':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/DefaultError'
+  /api/v1/admin/merchants/{id}/verification:
+    put:
+      operationId: setAdminMerchantVerification
+      security:
+        - AdminBearer: []
+      parameters:
+        - $ref: '#/components/parameters/ID'
+      description: Временно отключить или возобновить проверку промокодов магазина, не скрывая магазин. Размер JSON-тела не более 64 КиБ.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MerchantVerificationUpdate'
+      responses:
+        '200':
+          description: Обновлённое состояние магазина.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminMerchant'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '500':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/DefaultError'
+  /api/v1/admin/merchants/{id}/archive:
+    post:
+      operationId: archiveAdminMerchant
+      security:
+        - AdminBearer: []
+      parameters:
+        - $ref: '#/components/parameters/ID'
+      description: Перевести магазин в архив с сохранением истории проверок. Повторный вызов идемпотентен.
+      responses:
+        '200':
+          description: Архивированный магазин.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminMerchant'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/Error'
         '500':
@@ -201,9 +384,14 @@ components:
       type: http
       scheme: bearer
       description: >-
-        Временный общий серверный токен для локальных административных операций.
-        По умолчанию операции записи отключены. Токен не предназначен для браузера;
-        идентификация пользователей и роли этим механизмом не поддерживаются.
+        Доступ только для администраторов: подписанный HS256 JWT пользователя с ролью
+        admin в таблице users либо локальный break-glass токен PROMOCODE_CATALOG_WRITE_TOKEN.
+    StaffBearer:
+      type: http
+      scheme: bearer
+      description: >-
+        Доступ для команды каталога: подписанный HS256 JWT пользователя с ролью editor
+        или admin в таблице users либо локальный break-glass токен PROMOCODE_CATALOG_WRITE_TOKEN.
   parameters:
     ID:
       name: id
@@ -250,12 +438,24 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
     Unauthorized:
-      description: Токен администратора отсутствует или недействителен.
+      description: Токен авторизации отсутствует или недействителен.
       headers:
         WWW-Authenticate:
           required: true
           schema:
             type: string
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Forbidden:
+      description: Недостаточно прав для выполнения операции.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Conflict:
+      description: Операция невозможна для ресурса в текущем состоянии (например, магазин находится в архиве).
       content:
         application/json:
           schema:
@@ -285,6 +485,9 @@ components:
     Platform:
       type: string
       enum: [unknown, both, web, app]
+    AdminMerchantVisibility:
+      type: string
+      enum: [visible, hidden, archived]
     PatchProductList:
       type: array
       maxItems: 100
@@ -300,7 +503,7 @@ components:
         error: { type: string }
     Merchant:
       type: object
-      required: [id, name, site_url]
+      required: [id, name, site_url, verification_enabled]
       properties:
         id:
           type: string
@@ -310,6 +513,14 @@ components:
           type: string
           description: Пустая строка, если у магазина нет безопасного HTTP(S)-адреса.
         description: { type: string }
+        verification_enabled:
+          type: boolean
+          description: Доступна ли проверка промокодов для этого магазина.
+        verification_message:
+          type: string
+          description: >-
+            Сообщение пользователю при недоступной проверке
+            («Проверка временно недоступна»). Отсутствует при verification_enabled=true.
     MerchantPatch:
       type: object
       additionalProperties: false
@@ -341,9 +552,90 @@ components:
         limit: { type: integer }
         offset: { type: integer }
         has_more: { type: boolean }
+    AdminMerchant:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - name
+        - site_url
+        - visibility_status
+        - visible
+        - effective_visible
+        - verification_enabled
+        - effective_verification_enabled
+        - promo_code_count
+        - promo_check_count
+      properties:
+        id:
+          type: string
+          format: uuid
+        name: { type: string }
+        site_url:
+          type: string
+          description: Пустая строка, если у магазина нет безопасного HTTP(S)-адреса.
+        description: { type: string }
+        visibility_status:
+          $ref: '#/components/schemas/AdminMerchantVisibility'
+        visible:
+          type: boolean
+          description: Локальный флаг видимости магазина (false для скрытого или архивного).
+        effective_visible:
+          type: boolean
+          description: Итоговая видимость в публичном каталоге с учётом archived_at и глобального флага visible.
+        verification_enabled:
+          type: boolean
+          description: Локальный переключатель проверки промокодов магазина (check_button и auto_check; всегда false для архивного магазина).
+        effective_verification_enabled:
+          type: boolean
+          description: Итоговая доступность проверки с учётом archived_at и глобальных флагов.
+        verification_message:
+          type: string
+          description: Сообщение при недоступной проверке («Проверка временно недоступна»). Отсутствует при effective_verification_enabled=true.
+        archived_at:
+          type: string
+          format: date-time
+          x-ogen-time-format: '2006-01-02T15:04:05.999999999Z07:00'
+          description: Время перевода магазина в архив (UTC); отсутствует у неархивных магазинов.
+        promo_code_count:
+          type: integer
+          format: int64
+          minimum: 0
+        promo_check_count:
+          type: integer
+          format: int64
+          minimum: 0
+    AdminMerchantPage:
+      type: object
+      additionalProperties: false
+      required: [items, limit, offset, has_more]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminMerchant'
+        limit: { type: integer }
+        offset: { type: integer }
+        has_more: { type: boolean }
+    MerchantVisibilityUpdate:
+      type: object
+      additionalProperties: false
+      required: [visible]
+      properties:
+        visible:
+          type: boolean
+          description: true — вернуть магазин в каталог и поиск; false — скрыть.
+    MerchantVerificationUpdate:
+      type: object
+      additionalProperties: false
+      required: [enabled]
+      properties:
+        enabled:
+          type: boolean
+          description: true — возобновить проверку промокодов; false — временно отключить.
     PromoCode:
       type: object
-      required: [id, merchant_id, code, category, benefit, conditions, apply_url]
+      required: [id, merchant_id, code, category, benefit, conditions, apply_url, verification_enabled]
       properties:
         id:
           type: string
@@ -373,6 +665,14 @@ components:
           description: Безопасный HTTP(S)-адрес источника, если он есть.
         latest_check:
           $ref: '#/components/schemas/LatestCheck'
+        verification_enabled:
+          type: boolean
+          description: Доступна ли проверка этого промокода с учётом флагов магазина и глобальных флагов.
+        verification_message:
+          type: string
+          description: >-
+            Сообщение пользователю при недоступной проверке
+            («Проверка временно недоступна»). Отсутствует при verification_enabled=true.
     PromoCodePatch:
       type: object
       additionalProperties: false

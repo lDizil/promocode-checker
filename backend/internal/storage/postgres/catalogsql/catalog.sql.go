@@ -14,7 +14,7 @@ import (
 )
 
 const getMerchant = `-- name: GetMerchant :one
-SELECT id, name, site_url, description FROM public_merchants WHERE id = $1
+SELECT id, name, site_url, description, verification_enabled FROM public_merchants WHERE id = $1
 `
 
 func (q *Queries) GetMerchant(ctx context.Context, id uuid.UUID) (PublicMerchant, error) {
@@ -25,12 +25,13 @@ func (q *Queries) GetMerchant(ctx context.Context, id uuid.UUID) (PublicMerchant
 		&i.Name,
 		&i.SiteURL,
 		&i.Description,
+		&i.VerificationEnabled,
 	)
 	return i, err
 }
 
 const getPromoCode = `-- name: GetPromoCode :one
-SELECT id, merchant_id, code, category, benefit_kind, benefit_value, currency, valid_from, valid_until, customer_type, platform, min_order_minor, min_order_currency, include_products, exclude_products, target_url, site_url, source_url, merchant_name, check_method, check_status, check_finished_at, check_customer_type, check_platform FROM public_promo_codes WHERE id = $1
+SELECT id, merchant_id, code, category, benefit_kind, benefit_value, currency, valid_from, valid_until, customer_type, platform, min_order_minor, min_order_currency, include_products, exclude_products, target_url, site_url, source_url, merchant_name, check_method, check_status, check_finished_at, check_customer_type, check_platform, verification_enabled FROM public_promo_codes WHERE id = $1
 `
 
 func (q *Queries) GetPromoCode(ctx context.Context, id uuid.UUID) (PublicPromoCode, error) {
@@ -61,6 +62,7 @@ func (q *Queries) GetPromoCode(ctx context.Context, id uuid.UUID) (PublicPromoCo
 		&i.CheckFinishedAt,
 		&i.CheckCustomerType,
 		&i.CheckPlatform,
+		&i.VerificationEnabled,
 	)
 	return i, err
 }
@@ -94,7 +96,7 @@ func (q *Queries) HidePromoCode(ctx context.Context, id uuid.UUID) (int64, error
 }
 
 const listMerchants = `-- name: ListMerchants :many
-SELECT id, name, site_url, description FROM public_merchants
+SELECT id, name, site_url, description, verification_enabled FROM public_merchants
 ORDER BY name, id
 LIMIT $2::bigint OFFSET $1::bigint
 `
@@ -118,6 +120,7 @@ func (q *Queries) ListMerchants(ctx context.Context, arg ListMerchantsParams) ([
 			&i.Name,
 			&i.SiteURL,
 			&i.Description,
+			&i.VerificationEnabled,
 		); err != nil {
 			return nil, err
 		}
@@ -130,7 +133,7 @@ func (q *Queries) ListMerchants(ctx context.Context, arg ListMerchantsParams) ([
 }
 
 const listPromoCodes = `-- name: ListPromoCodes :many
-SELECT id, merchant_id, code, category, benefit_kind, benefit_value, currency, valid_from, valid_until, customer_type, platform, min_order_minor, min_order_currency, include_products, exclude_products, target_url, site_url, source_url, merchant_name, check_method, check_status, check_finished_at, check_customer_type, check_platform FROM public_promo_codes
+SELECT id, merchant_id, code, category, benefit_kind, benefit_value, currency, valid_from, valid_until, customer_type, platform, min_order_minor, min_order_currency, include_products, exclude_products, target_url, site_url, source_url, merchant_name, check_method, check_status, check_finished_at, check_customer_type, check_platform, verification_enabled FROM public_promo_codes
 WHERE ($1::uuid IS NULL OR merchant_id = $1::uuid)
   AND ($2::text = '' OR category = $2::text)
   AND ($3::text = ''
@@ -188,6 +191,7 @@ func (q *Queries) ListPromoCodes(ctx context.Context, arg ListPromoCodesParams) 
 			&i.CheckFinishedAt,
 			&i.CheckCustomerType,
 			&i.CheckPlatform,
+			&i.VerificationEnabled,
 		); err != nil {
 			return nil, err
 		}

@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/spf13/viper"
 )
@@ -18,6 +20,7 @@ type CoreService struct {
 	HTTP              HTTP
 	Database          Database
 	CatalogWriteToken string
+	AuthTokenSecret   string
 }
 
 type HTTP struct {
@@ -73,6 +76,10 @@ func LoadCoreService() (CoreService, error) {
 	if err != nil {
 		return CoreService{}, err
 	}
+	authSecret, err := authTokenSecret()
+	if err != nil {
+		return CoreService{}, err
+	}
 
 	return CoreService{
 		HTTP: HTTP{
@@ -85,6 +92,7 @@ func LoadCoreService() (CoreService, error) {
 			StartupTimeout: startup,
 		},
 		CatalogWriteToken: writeToken,
+		AuthTokenSecret:   authSecret,
 	}, nil
 }
 
@@ -101,6 +109,27 @@ func catalogWriteToken() (string, error) {
 	}
 	if !bearerTokenPattern.MatchString(value) {
 		return "", errors.New(name + " must use the Bearer token alphabet without whitespace")
+	}
+	return value, nil
+}
+
+func authTokenSecret() (string, error) {
+	const name = "PROMOCODE_AUTH_TOKEN_SECRET"
+	value := os.Getenv(name)
+	if value == "" {
+		return "", nil
+	}
+	if len(value) < 32 {
+		return "", errors.New(name + " must be at least 32 bytes")
+	}
+	if !utf8.ValidString(value) {
+		return "", errors.New(name + " must be valid UTF-8")
+	}
+	if strings.TrimSpace(value) != value {
+		return "", errors.New(name + " must not have leading or trailing whitespace")
+	}
+	if strings.ContainsFunc(value, unicode.IsControl) {
+		return "", errors.New(name + " must not contain control characters")
 	}
 	return value, nil
 }

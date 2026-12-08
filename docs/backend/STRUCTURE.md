@@ -6,33 +6,45 @@
 
 ```text
 backend/
-├── api/openapi.yaml                # Публичный контракт каталога
+├── api/openapi.yaml                # Контракт публичного и админского REST API (OpenAPI 3.0.3)
 ├── cmd/
 │   ├── api/main.go                 # Собирает зависимости, запускает HTTP, останавливает по сигналу
 │   └── migrate/main.go             # Отдельная команда up / down / status
 ├── internal/
+│   ├── auth/
+│   │   ├── auth.go                 # HS256 JWT, статический admin-токен и DB-backed RBAC (editor / admin)
+│   │   └── auth_test.go
 │   ├── buildinfo/buildinfo.go      # Метаданные сборки (Version, Commit, Date через -ldflags)
-│   ├── config/config.go            # Viper: YAML и переопределения из окружения
+│   ├── config/config.go            # Viper: YAML и env-секреты/переопределения
 │   ├── database/
-│   │   ├── postgres.go           # pgxpool для API, database/sql для Goose, готовность
-│   │   ├── migrations.go         # Настраивает Goose и путь к SQL
-│   │   └── migrations_test.go    # Применение, откат и готовность схемы
+│   │   ├── postgres.go             # pgxpool для API, database/sql для Goose, готовность (включая users)
+│   │   ├── migrations.go           # Настраивает Goose и путь к SQL
+│   │   └── migrations_test.go      # Применение, откат и готовность схемы
 │   ├── catalog/
 │   │   ├── model.go                # Доменные модели без JSON-тегов
-│   │   ├── service.go              # Пагинация, фильтры и контракт Repository
-│   │   └── service_test.go
+│   │   ├── service.go              # Пагинация, фильтры, sentinel-ошибки и контракт Repository
+│   │   ├── editor.go               # Валидация PATCH/DELETE каталога
+│   │   ├── admin.go                # AdminService и AdminMerchantRepository для админки магазинов
+│   │   └── *_test.go
 │   ├── storage/postgres/
-│   │   ├── catalog.go              # Выполняет запросы и собирает данные каталога
-│   │   ├── catalog.sql             # Общие запросы для списков и деталей
+│   │   ├── catalog.go              # DB/withTx и чтение публичного каталога
+│   │   ├── catalog_write.go        # Запись каталога под FOR UPDATE и маппинг constraint-ошибок
+│   │   ├── admin.go                # Репозиторий админки магазинов и EnqueuePromoCheck
+│   │   ├── users.go                # Адаптер auth.UserStore к таблице users
+│   │   ├── catalog.sql             # Запросы публичного каталога и редактирования
+│   │   ├── admin.sql               # Запросы админки магазинов, блокировок, проверок и users
 │   │   ├── catalogsql/             # Код, сгенерированный sqlc
-│   │   └── catalog_test.go        # Сценарии на PostgreSQL
+│   │   └── *_test.go               # Интеграционные тесты, триггеры и конкурентные блокировки на PostgreSQL
 │   └── httpapi/
-│       ├── httpapi.go              # Сборка HTTP, health и ready
-│       ├── catalog.go              # Связывает HTTP с доменом и собирает DTO
+│       ├── httpapi.go              # Сборка HTTP, health/ready, лимиты тела и middleware
+│       ├── catalog.go              # Связывает HTTP с доменом, NewError и публичные DTO
+│       ├── catalog_write.go        # SecurityHandler (StaffBearer / AdminBearer) и PATCH/DELETE каталога
+│       ├── admin_merchants.go      # Ручки /api/v1/admin/merchants* и AdminMerchant DTO
 │       ├── oas/                    # Сервер и DTO, сгенерированные ogen
-│       └── httpapi_test.go
+│       └── *_test.go
 ├── migrations/
-│   └── 000001_core_schema.sql      # Таблицы, связи и публичные представления
+│   ├── 000001_core_schema.sql      # Таблицы, связи и публичные представления
+│   └── 000002_admin_merchants.sql  # archived_at, verification_enabled и триггеры promo_checks
 ├── testdata/demo_catalog.sql       # Вымышленные данные, загружаются вручную
 ├── config.yaml                     # Настройки без секретов
 ├── .golangci.yml                   # Конфигурация golangci-lint v2
@@ -46,9 +58,12 @@ backend/
 flowchart LR
     Entry["cmd/api"] --> Config["config"]
     Entry --> Pool["database · pgxpool"]
+    Entry --> Auth["auth.Authenticator"]
     Entry --> Handler["httpapi"]
-    Handler --> Catalog["catalog.Service"]
-    Catalog --> Store["postgres.CatalogStore"]
+    Handler --> Auth
+    Handler --> Catalog["catalog.Service · Editor · AdminService"]
+    Auth --> Store["postgres.CatalogStore"]
+    Catalog --> Store
     Store --> DB[("PostgreSQL")]
     Migrate["cmd/migrate · Goose"] --> DB
 ```
@@ -66,7 +81,7 @@ flowchart LR
 При подключении фронтенд опирается на контракт бэкенда: магазин открываем по UUID в `GET /api/v1/merchants/{id}`, а список его кодов запрашиваем с `merchant_id`. В первом релизе каталог содержит только промокоды.
 
 - Код опубликован, уже начался и не истёк, если сроки известны. `check_only` и `pending` не возвращаются ни списком, ни по ID.
-- Любой подходящий `visible=false` выключает показ: глобально, для магазина или для одного кода. `check_button` и `auto_check` не участвуют в этом фильтре.
+- Любой подходящий `visible=false` или архивный статус магазина (`archived_at IS NOT NULL`) выключает показ: глобально, для магазина или для одного кода. `check_button` и `auto_check` не скрывают записи, а переводят `verification_enabled` в `false` и добавляют в ответ `verification_message: "Проверка временно недоступна"`.
 - В `apply_url` берём допустимую HTTP(S)-ссылку из кода или из магазина. Если такой ссылки нет, `apply_url` остаётся пустым. Недопустимый `site_url` возвращаем пустым, а недопустимый `source_url` опускаем. Сумму выгоды отдаём строкой, чтобы в JSON не терялась десятичная точность.
 - `latest_check` — последняя завершённая ручная проверка текущих условий, с методом, итогом, временем и известными типом клиента и платформой. Таймаут не означает отказ и не меняет прошлую запись об успешной проверке. `reason_code`, сырой `result` и приватные автопроверки в публичный ответ не попадают.
 
@@ -78,7 +93,8 @@ flowchart LR
 |---|---|---|
 | `PROMOCODE_CONFIG_PATH` | Другой YAML-файл настроек для обеих команд | `config.yaml` в рабочей папке |
 | `PROMOCODE_HTTP_ADDR` | HTTP-адрес. Compose переопределяет на `:8080` внутри контейнера | `127.0.0.1:8080` |
-| `PROMOCODE_CATALOG_WRITE_TOKEN` | Серверный Bearer-токен для записи, не менее 32 байт | Запись отключена |
+| `PROMOCODE_CATALOG_WRITE_TOKEN` | Обратно совместимый серверный Bearer-токен с правами `admin` (env-only, ≥ 32 байт) | Отключён |
+| `PROMOCODE_AUTH_TOKEN_SECRET` | Секрет подписи HS256 JWT для DB-backed RBAC по таблице `users` (env-only, ≥ 32 байт) | Отключён |
 | `PROMOCODE_DATABASE_URL` | DSN для обеих команд | параметры `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`, `PGPASSWORD`, `PGSSLMODE` |
 | `PROMOCODE_DB_MAX_CONNS` | Максимум соединений API | `8` |
 | `PROMOCODE_STARTUP_TIMEOUT` | Сколько ждём начального подключения | `5s` |
@@ -98,11 +114,12 @@ Compose пробрасывает порт API только на loopback. `API_P
 
 ## HTTP
 
-Маршруты и форматы запросов — в [OpenAPI](../../backend/api/openapi.yaml). `DELETE` скрывает запись через `visible=false`, не удаляя данные и историю проверок.
+Маршруты, схемы безопасности (`StaffBearer` для `editor`/`admin`, `AdminBearer` только для `admin`) и форматы запросов — в [OpenAPI](../../backend/api/openapi.yaml). `DELETE` скрывает запись через `visible=false`, а `/api/v1/admin/merchants*` управляет видимостью, доступностью проверок и переводом магазина в архив без удаления истории проверок (`409 Conflict` при попытке изменить архивный магазин).
 
 ## Проверки
 
-- `catalog`: валидация входных данных и пагинация без БД.
-- `httpapi`: вызов ручек, JSON, HTTP-ошибки и readiness.
-- `postgres`: реальные запросы, фильтры, скрытие, сроки и выборка результатов на тестовой PostgreSQL; каждый тест откатывает свою транзакцию.
-- `migrations`: отдельная тестовая схема для проверки применения и отката начальной миграции Goose.
+- `auth`: строгая проверка HS256 JWT, статический токен и RBAC (`401`/`403`/проброс ошибок БД).
+- `catalog`: валидация входных данных, фильтров админки и пагинация без БД.
+- `httpapi`: вызов публичных и админских ручек, RBAC-матрица, JSON, HTTP-ошибки (`401`/`403`/`409`/`413`/`415`/`500`) и readiness.
+- `postgres`: реальные запросы, фильтры, скрытие, отключение проверок, архив, триггеры `promo_checks` и сериализация блокировок `FOR UPDATE` / `FOR KEY SHARE` на тестовой PostgreSQL.
+- `migrations`: отдельная тестовая схема для проверки применения (`Up`) и отката (`DownTo(1)`, `DownTo(0)`) миграций Goose.

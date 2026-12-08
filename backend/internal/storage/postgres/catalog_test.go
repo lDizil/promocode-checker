@@ -50,7 +50,8 @@ func TestCatalogMerchants(t *testing.T) {
 		t.Fatal(err)
 	}
 	if merchant.ID != first || merchant.Name != "Alpha" || merchant.SiteURL != shopURL ||
-		merchant.Description == nil || *merchant.Description != "Delivery and pickup" {
+		merchant.Description == nil || *merchant.Description != "Delivery and pickup" ||
+		!merchant.VerificationEnabled {
 		t.Fatalf("unexpected merchant: %+v", merchant)
 	}
 
@@ -108,7 +109,8 @@ func TestCatalogPromoVisibility(t *testing.T) {
 	if code.MerchantID != public || code.Code != "A-TARGET" || code.Category != "groceries" ||
 		code.ApplyURL != "https://shop.example/offer" ||
 		code.SourceURL == nil || *code.SourceURL != "https://offers.example/code" ||
-		code.ValidFrom == nil || code.ValidUntil == nil {
+		code.ValidFrom == nil || code.ValidUntil == nil ||
+		code.VerificationEnabled {
 		t.Fatalf("unexpected promo details: %+v", code)
 	}
 	if code.Benefit.Kind != "fixed" || code.Benefit.Value == nil || *code.Benefit.Value != "125.50" ||
@@ -126,7 +128,7 @@ func TestCatalogPromoVisibility(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if found.ID != noDates || found.ApplyURL != shopURL || found.ValidFrom != nil || found.ValidUntil != nil {
+	if found.ID != noDates || found.ApplyURL != shopURL || found.ValidFrom != nil || found.ValidUntil != nil || found.VerificationEnabled {
 		t.Fatalf("unexpected promo without dates or target URL: %+v", found)
 	}
 
