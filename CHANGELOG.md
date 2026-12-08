@@ -6,6 +6,7 @@
 ## [Unreleased]
 
 ### Added
+- `BR-812`: настроена ручная выкладка `test`-стенда из GitHub Actions (`.github/workflows/deploy-test.yml`) с выбором ветки/SHA, сборкой образов в GHCR, изолированным Compose-стеком (`deploy/compose.yaml`), smoke-проверкой и автоматическим/ручным откатом (`deploy/deploy.sh`, `deploy/tests/deploy_test.sh`, `.github/workflows/deploy-check.yml`, `deploy/README.md`, `README.md`).
 - `BR-804`: настроен строгий Go-линтер (`backend/.golangci.yml`, `golangci-lint v2`), `buildinfo`-версионирование бинарников и расширенный `backend.yml` (линтер, сборка, миграции, `-race` тесты с `postgres:18-alpine`, smoke-test `/health`/`/ready`, проверка Compose и `backend/Dockerfile`).
 - `BR-804`: добавлен деплой статического тестового UI с MSW-моками вместе со Storybook (`/storybook/`) на GitHub Pages (`.github/workflows/pages.yml`, `pnpm build:pages`).
 - `BR-804`: настроены SemVer-релизы с GitHub Releases и Go-архивами (`.github/workflows/release.yml`), публикация multi-arch Docker-образов `backend` и `frontend` в GHCR (`.github/workflows/images.yml`) и бейджи в `README.md`.

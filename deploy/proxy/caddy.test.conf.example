@@ -1,0 +1,26 @@
+# Host Caddy snippet for the isolated test stack (listening on 127.0.0.1:18080 and 127.0.0.1:13000).
+# Add to /etc/caddy/Caddyfile (or /etc/caddy/conf.d/promocode-test.caddy), replace the domain,
+# validate with `caddy validate`, and reload Caddy.
+
+test.example.com {
+    encode zstd gzip
+
+    header {
+        Strict-Transport-Security "max-age=31536000"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "SAMEORIGIN"
+        Referrer-Policy "strict-origin-when-cross-origin"
+        -Server
+    }
+
+    @backend {
+        path /health /ready /api/*
+    }
+    handle @backend {
+        reverse_proxy 127.0.0.1:18080
+    }
+
+    handle {
+        reverse_proxy 127.0.0.1:13000
+    }
+}
