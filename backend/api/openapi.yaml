@@ -280,7 +280,7 @@ paths:
         - AdminBearer: []
       parameters:
         - $ref: '#/components/parameters/ID'
-      description: Скрыть магазин и его предложения из каталога и поиска или вернуть их. Размер JSON-тела не более 64 КиБ.
+      description: Скрыть магазин и его промокоды из каталога и поиска или вернуть их. Размер JSON-тела не более 64 КиБ.
       requestBody:
         required: true
         content:

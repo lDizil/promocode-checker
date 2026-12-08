@@ -57,7 +57,7 @@ type Handler interface {
 	SetAdminMerchantVerification(ctx context.Context, req *MerchantVerificationUpdate, params SetAdminMerchantVerificationParams) (SetAdminMerchantVerificationRes, error)
 	// SetAdminMerchantVisibility implements setAdminMerchantVisibility operation.
 	//
-	// Скрыть магазин и его предложения из каталога и поиска
+	// Скрыть магазин и его промокоды из каталога и поиска
 	// или вернуть их. Размер JSON-тела не более 64 КиБ.
 	//
 	// PUT /api/v1/admin/merchants/{id}/visibility

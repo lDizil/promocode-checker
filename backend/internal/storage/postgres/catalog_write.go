@@ -106,8 +106,6 @@ func mapPostgresError(err error) error {
 			return catalog.ErrMerchantArchived
 		case "promo_checks_verification_disabled":
 			return catalog.ErrVerificationDisabled
-		case "promo_checks_merchant_required":
-			return fmt.Errorf("%w: %w", catalog.ErrInvalidInput, err)
 		}
 		return fmt.Errorf("%w: %w", catalog.ErrInvalidInput, err)
 	case "22P02", "22003", "22021":

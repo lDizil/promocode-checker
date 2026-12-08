@@ -1345,7 +1345,7 @@ func (s *Server) handleSetAdminMerchantVerificationRequest(args [1]string, argsE
 
 // handleSetAdminMerchantVisibilityRequest handles setAdminMerchantVisibility operation.
 //
-// Скрыть магазин и его предложения из каталога и поиска
+// Скрыть магазин и его промокоды из каталога и поиска
 // или вернуть их. Размер JSON-тела не более 64 КиБ.
 //
 // PUT /api/v1/admin/merchants/{id}/visibility

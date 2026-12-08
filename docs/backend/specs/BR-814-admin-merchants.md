@@ -3,7 +3,7 @@
 - **YouTrack:** [BR-814](https://goddev.myjetbrains.com/youtrack/issue/BR-814) («Админка: управление магазинами»)
 - **GitHub Issue:** [#19](https://github.com/lDizil/promocode-checker/issues/19)
 - **Ветка:** `BR-814-admin-merchants`
-- **Статус:** Spec-First Design (готово к ревью перед реализацией)
+- **Статус:** реализовано (PR #20)
 - **Связанные документы:** [ARD](../../ARD.md) · [ROADMAP](../../ROADMAP.md) · [ARCHITECTURE](../ARCHITECTURE.md) · [DATABASE](../DATABASE.md) · [STRUCTURE](../STRUCTURE.md) · [GLOSSARY](../../../GLOSSARY.md)
 
 ---
