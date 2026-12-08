@@ -24,6 +24,15 @@ go run ./cmd/api
 
 Обычные настройки хранятся в [`config.yaml`](config.yaml); их можно переопределить переменными `PROMOCODE_HTTP_ADDR`, `PROMOCODE_DB_MAX_CONNS`, `PROMOCODE_STARTUP_TIMEOUT` и `PROMOCODE_SHUTDOWN_TIMEOUT`. Для другого файла используйте `PROMOCODE_CONFIG_PATH`. Подключение задаётся через `PROMOCODE_DATABASE_URL` или переменные `PG*`.
 
-## Тесты
+## Тесты и линтер
 
-Из `backend/`: `go test ./...`. Тесты не требуют запущенной базы.
+Из `backend/`:
+
+```sh
+go test -race ./...
+golangci-lint run ./...
+```
+
+Unit-тесты не требуют запущенной базы. Для интеграционных тестов миграций и PostgreSQL задайте `PROMOCODE_TEST_DATABASE_URL` на пустую тестовую БД (в CI поднимается отдельный сервис `postgres:18-alpine`).
+
+Проверка версии собранных бинарников: `go run ./cmd/api --version` и `go run ./cmd/migrate --version`.
