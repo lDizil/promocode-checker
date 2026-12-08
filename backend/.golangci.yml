@@ -1,0 +1,168 @@
+version: "2"
+
+run:
+  timeout: 5m
+  tests: true
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 50
+
+linters:
+  enable:
+    # Correctness & bug detection
+    - govet
+    - staticcheck
+    - unused
+    - errcheck
+    - errorlint
+    - nilerr
+    - nilnil
+    - forcetypeassert
+    - copyloopvar
+    - durationcheck
+    - reassign
+    - ineffassign
+    - unconvert
+    - unparam
+    - wastedassign
+    # Security & resource lifecycle
+    - gosec
+    - bidichk
+    - asciicheck
+    - bodyclose
+    - noctx
+    - containedctx
+    - fatcontext
+    - sqlclosecheck
+    - rowserrcheck
+    - contextcheck
+    # Style & readability
+    - gocritic
+    - revive
+    - whitespace
+    - misspell
+    - dupword
+    - predeclared
+    - errname
+    - perfsprint
+    - goconst
+    # Complexity
+    - gocyclo
+    - nestif
+    - funlen
+    - dupl
+    # Logging
+    - sloglint
+    - loggercheck
+    # Testing
+    - testifylint
+    - thelper
+    - usetesting
+    # Modernization & meta
+    - modernize
+    - exptostd
+    - intrange
+    - usestdlibvars
+    - exhaustive
+    - nolintlint
+
+  exclusions:
+    generated: lax
+    paths:
+      - internal/httpapi/oas$
+      - internal/storage/postgres/catalogsql$
+      - internal/catalog/repository_mock_test\.go$
+    rules:
+      - path: _test\.go$
+        linters:
+          - funlen
+          - dupl
+          - goconst
+          - gocyclo
+
+  settings:
+    dupl:
+      threshold: 120
+    errcheck:
+      check-type-assertions: true
+    exhaustive:
+      default-signifies-exhaustive: true
+    funlen:
+      lines: 100
+      statements: 60
+    goconst:
+      min-len: 3
+      min-occurrences: 4
+    gocritic:
+      enabled-tags:
+        - diagnostic
+        - style
+        - performance
+      disabled-checks:
+        - hugeParam
+    gocyclo:
+      min-complexity: 15
+    govet:
+      enable-all: true
+      disable:
+        - fieldalignment
+    nestif:
+      min-complexity: 5
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+    revive:
+      rules:
+        - name: blank-imports
+        - name: context-as-argument
+          arguments:
+            - allowTypesBefore: "*testing.T"
+        - name: context-keys-type
+        - name: dot-imports
+        - name: empty-block
+        - name: error-naming
+        - name: error-return
+        - name: error-strings
+        - name: errorf
+        - name: exported
+          disabled: true
+        - name: increment-decrement
+        - name: indent-error-flow
+        - name: range
+        - name: receiver-naming
+        - name: redefines-builtin-id
+        - name: superfluous-else
+        - name: time-naming
+        - name: unexported-return
+        - name: unreachable-code
+        - name: unused-parameter
+        - name: var-declaration
+        - name: var-naming
+    sloglint:
+      no-mixed-args: true
+      kv-only: true
+      attr-only: false
+      no-global: default
+      context: scope
+      static-msg: true
+      key-naming-case: snake
+
+formatters:
+  enable:
+    - gofumpt
+    - goimports
+  settings:
+    gofumpt:
+      extra:
+        group-params: true
+        clothe-returns: true
+    goimports:
+      local-prefixes:
+        - github.com/lDizil/promocode-checker/backend
+  exclusions:
+    generated: lax
+    paths:
+      - internal/httpapi/oas$
+      - internal/storage/postgres/catalogsql$
+      - internal/catalog/repository_mock_test\.go$

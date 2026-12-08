@@ -30,8 +30,7 @@ func (e validationError) Error() string { return ErrInvalidInput.Error() + ": " 
 func (e validationError) Unwrap() error { return ErrInvalidInput }
 
 func ValidationMessage(err error) string {
-	var inputErr validationError
-	if errors.As(err, &inputErr) {
+	if inputErr, ok := errors.AsType[validationError](err); ok {
 		return string(inputErr)
 	}
 	return ""

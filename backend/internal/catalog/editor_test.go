@@ -15,7 +15,7 @@ var editorResourceID = uuid.MustParse("50f3288e-21bc-49ef-876c-84b41028c081")
 
 func TestEditorRejectsInvalidPatchBeforeStorage(t *testing.T) {
 	editor := NewEditor(nil)
-	badURL := "https://user:pass@shop.example"
+	badURL := "https://user:pass@shop.example" //nolint:gosec // G101: synthetic URL used to verify credentials rejection
 	blank := "  "
 	longName := strings.Repeat("я", 201)
 	longDescription := strings.Repeat("я", 4001)
@@ -25,36 +25,36 @@ func TestEditorRejectsInvalidPatchBeforeStorage(t *testing.T) {
 
 	for _, tc := range []struct {
 		name    string
-		invalid func(*testing.T) error
+		invalid func(context.Context) error
 		message string
 	}{
-		{"empty merchant patch", func(t *testing.T) error {
-			return editor.UpdateMerchant(t.Context(), editorResourceID, MerchantPatch{})
+		{"empty merchant patch", func(ctx context.Context) error {
+			return editor.UpdateMerchant(ctx, editorResourceID, MerchantPatch{})
 		}, "at least one field"},
-		{"blank merchant name", func(t *testing.T) error {
-			return editor.UpdateMerchant(t.Context(), editorResourceID, MerchantPatch{Name: &blank})
+		{"blank merchant name", func(ctx context.Context) error {
+			return editor.UpdateMerchant(ctx, editorResourceID, MerchantPatch{Name: &blank})
 		}, "name must be non-empty"},
-		{"long merchant name", func(t *testing.T) error {
-			return editor.UpdateMerchant(t.Context(), editorResourceID, MerchantPatch{Name: &longName})
+		{"long merchant name", func(ctx context.Context) error {
+			return editor.UpdateMerchant(ctx, editorResourceID, MerchantPatch{Name: &longName})
 		}, "at most 200 characters"},
-		{"long description", func(t *testing.T) error {
-			return editor.UpdateMerchant(t.Context(), editorResourceID, MerchantPatch{Description: Change[*string]{Set: true, Value: &longDescription}})
+		{"long description", func(ctx context.Context) error {
+			return editor.UpdateMerchant(ctx, editorResourceID, MerchantPatch{Description: Change[*string]{Set: true, Value: &longDescription}})
 		}, "at most 4000 characters"},
-		{"merchant URL with credentials", func(t *testing.T) error {
-			return editor.UpdateMerchant(t.Context(), editorResourceID, MerchantPatch{SiteURL: &badURL})
+		{"merchant URL with credentials", func(ctx context.Context) error {
+			return editor.UpdateMerchant(ctx, editorResourceID, MerchantPatch{SiteURL: &badURL})
 		}, "URL without credentials"},
-		{"long promo target URL", func(t *testing.T) error {
-			return editor.UpdatePromoCode(t.Context(), editorResourceID, PromoCodePatch{TargetURL: Change[*string]{Set: true, Value: &longURL}})
+		{"long promo target URL", func(ctx context.Context) error {
+			return editor.UpdatePromoCode(ctx, editorResourceID, PromoCodePatch{TargetURL: Change[*string]{Set: true, Value: &longURL}})
 		}, "at most 2048 characters"},
-		{"invalid validity interval", func(t *testing.T) error {
-			return editor.UpdatePromoCode(t.Context(), editorResourceID, PromoCodePatch{
+		{"invalid validity interval", func(ctx context.Context) error {
+			return editor.UpdatePromoCode(ctx, editorResourceID, PromoCodePatch{
 				ValidFrom:  Change[*time.Time]{Set: true, Value: &start},
 				ValidUntil: Change[*time.Time]{Set: true, Value: &end},
 			})
 		}, "valid_until must not be before valid_from"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			err := tc.invalid(t)
+			err := tc.invalid(t.Context())
 			if !errors.Is(err, ErrInvalidInput) || !strings.Contains(ValidationMessage(err), tc.message) {
 				t.Fatalf("got %v, want invalid input containing %q", err, tc.message)
 			}

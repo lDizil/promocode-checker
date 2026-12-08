@@ -64,9 +64,9 @@ func (s *CatalogStore) ListPromoCodes(ctx context.Context, filter catalog.PromoF
 		return nil, fmt.Errorf("list promo codes: %w", err)
 	}
 
-	var codes []catalog.PromoCode
-	for _, row := range rows {
-		codes = append(codes, mapPromoCode(row))
+	codes := make([]catalog.PromoCode, 0, len(rows))
+	for i := range rows {
+		codes = append(codes, mapPromoCode(rows[i]))
 	}
 	return codes, nil
 }

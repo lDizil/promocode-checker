@@ -23,7 +23,7 @@ const (
 
 var (
 	ErrInvalidValidityPeriod error = validationError("valid_until must not be before valid_from")
-	decimalPattern                 = regexp.MustCompile(`^[0-9]+(\.[0-9]+)?$`)
+	decimalPattern                 = regexp.MustCompile(`^\d+(\.\d+)?$`)
 	currencyPattern                = regexp.MustCompile(`^[A-Z]{3}$`)
 )
 
@@ -90,23 +90,14 @@ func (e *Editor) UpdateMerchant(ctx context.Context, id uuid.UUID, patch Merchan
 }
 
 func (e *Editor) UpdatePromoCode(ctx context.Context, id uuid.UUID, patch PromoCodePatch) error {
-	if patch.Benefit == nil && patch.Conditions == nil && !patch.ValidFrom.Set && !patch.ValidUntil.Set && !patch.TargetURL.Set {
+	if isEmptyPromoCodePatch(patch) {
 		return validationError("promo code patch must contain at least one field")
 	}
-
-	from, until := patch.ValidFrom.Value, patch.ValidUntil.Value
-	if patch.ValidFrom.Set && !validPatchDate(from) || patch.ValidUntil.Set && !validPatchDate(until) {
-		return validationError("validity dates must be between years 1 and 9999")
+	if err := validatePromoCodeValidity(patch.ValidFrom, patch.ValidUntil); err != nil {
+		return err
 	}
-	if patch.ValidFrom.Set && patch.ValidUntil.Set && from != nil && until != nil && until.Before(*from) {
-		return ErrInvalidValidityPeriod
-	}
-	if patch.TargetURL.Set && patch.TargetURL.Value != nil {
-		target, ok := normalizePatchURL(*patch.TargetURL.Value)
-		if !ok {
-			return validationError("target_url must be an absolute HTTP(S) URL without credentials and at most 2048 characters")
-		}
-		patch.TargetURL.Value = &target
+	if err := normalizePromoCodeTargetURL(&patch.TargetURL); err != nil {
+		return err
 	}
 	if patch.Benefit != nil {
 		if err := validateBenefit(*patch.Benefit); err != nil {
@@ -120,6 +111,37 @@ func (e *Editor) UpdatePromoCode(ctx context.Context, id uuid.UUID, patch PromoC
 	}
 
 	return e.repo.UpdatePromoCode(ctx, id, patch)
+}
+
+func isEmptyPromoCodePatch(patch PromoCodePatch) bool {
+	return patch.Benefit == nil &&
+		patch.Conditions == nil &&
+		!patch.ValidFrom.Set &&
+		!patch.ValidUntil.Set &&
+		!patch.TargetURL.Set
+}
+
+func validatePromoCodeValidity(validFrom, validUntil Change[*time.Time]) error {
+	from, until := validFrom.Value, validUntil.Value
+	if validFrom.Set && !validPatchDate(from) || validUntil.Set && !validPatchDate(until) {
+		return validationError("validity dates must be between years 1 and 9999")
+	}
+	if validFrom.Set && validUntil.Set && from != nil && until != nil && until.Before(*from) {
+		return ErrInvalidValidityPeriod
+	}
+	return nil
+}
+
+func normalizePromoCodeTargetURL(targetURL *Change[*string]) error {
+	if !targetURL.Set || targetURL.Value == nil {
+		return nil
+	}
+	target, ok := normalizePatchURL(*targetURL.Value)
+	if !ok {
+		return validationError("target_url must be an absolute HTTP(S) URL without credentials and at most 2048 characters")
+	}
+	targetURL.Value = &target
+	return nil
 }
 
 func (e *Editor) HideMerchant(ctx context.Context, id uuid.UUID) error {

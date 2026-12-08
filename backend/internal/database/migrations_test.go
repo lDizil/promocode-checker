@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"errors"
-	"io"
 	"log/slog"
 	"os"
 	"testing"
@@ -86,8 +85,7 @@ func assertReadiness(t *testing.T, pool *pgxpool.Pool, wantReady bool) {
 		}
 		return
 	}
-	var unavailable schemaUnavailableError
-	if !errors.As(err, &unavailable) {
+	if _, ok := errors.AsType[schemaUnavailableError](err); !ok {
 		t.Fatalf("expected unavailable catalog schema, got %v", err)
 	}
 }
@@ -172,5 +170,5 @@ func assertCatalogForeignKeys(t *testing.T, db *sql.DB, want int) {
 }
 
 func testLogger() *slog.Logger {
-	return slog.New(slog.NewTextHandler(io.Discard, nil))
+	return slog.New(slog.DiscardHandler)
 }

@@ -330,7 +330,7 @@ func TestCatalogDoesNotExposeUnsafeLinks(t *testing.T) {
 }
 
 type catalogTestDB struct {
-	ctx   context.Context
+	ctx   context.Context //nolint:containedctx // test fixture shares one timeout context across helper methods
 	tx    pgx.Tx
 	store *CatalogStore
 }
@@ -356,8 +356,8 @@ func openCatalogTest(t *testing.T) catalogTestDB {
 	t.Cleanup(func() {
 		cleanupCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		if err := conn.Close(cleanupCtx); err != nil {
-			t.Errorf("close test database connection: %v", err)
+		if closeErr := conn.Close(cleanupCtx); closeErr != nil {
+			t.Errorf("close test database connection: %v", closeErr)
 		}
 	})
 
@@ -432,9 +432,9 @@ func (db catalogTestDB) promos(t *testing.T, filter catalog.PromoFilter, want ..
 		t.Fatal(err)
 	}
 
-	var ids []uuid.UUID
-	for _, code := range codes {
-		ids = append(ids, code.ID)
+	ids := make([]uuid.UUID, 0, len(codes))
+	for i := range codes {
+		ids = append(ids, codes[i].ID)
 	}
 	if !slices.Equal(ids, want) {
 		t.Fatalf("filter %+v returned IDs %v, want %v", filter, ids, want)
