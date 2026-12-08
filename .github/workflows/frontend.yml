@@ -6,6 +6,7 @@ on:
   push:
     branches: [main]
     paths: ['frontend/**', '.githooks/**', '.github/workflows/frontend.yml']
+  workflow_dispatch:
 
 concurrency:
   group: frontend-${{ github.workflow }}-${{ github.ref }}
