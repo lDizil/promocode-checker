@@ -21,8 +21,24 @@ export const STORY_NOW = new Date('2026-11-16T12:00:00+03:00')
  */
 const STORY_RULES = ['icon-off-center', 'text-clipped', 'broken-image'] as const satisfies readonly Rule[]
 
+// Resolve mockServiceWorker.js against Vite's BASE_URL so both Vitest browser mode and static subpath Storybook work.
+async function setupStorybookMsw() {
+  const { setupWorker } = await import('msw/browser')
+  const worker = setupWorker()
+  const base = import.meta.env.BASE_URL ?? '/'
+  const workerUrl = base.startsWith('/')
+    ? `${base.endsWith('/') ? base : `${base}/`}mockServiceWorker.js`
+    : new URL('./mockServiceWorker.js', window.location.href).pathname
+  await worker.start({
+    quiet: true,
+    onUnhandledFrame: 'bypass',
+    serviceWorker: { url: workerUrl },
+  })
+  return worker
+}
+
 export default definePreview({
-  addons: [addonDocs(), addonA11y(), addonMsw()],
+  addons: [addonDocs(), addonA11y(), addonMsw(setupStorybookMsw)],
   parameters: {
     layout: 'padded',
     a11y: {

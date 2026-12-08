@@ -8,8 +8,7 @@ export type ThemePreference = z.infer<typeof themePreference>
 const COOKIE = 'theme'
 const YEAR_S = 60 * 60 * 24 * 365
 
-// Read on the server during SSR so <html data-theme> is right before paint (ADR 0001).
-export const getThemePreference = createServerFn({ method: 'GET' }).handler((): ThemePreference => {
+const getServerThemePreference = createServerFn({ method: 'GET' }).handler((): ThemePreference => {
   const parsed = themePreference.safeParse(getCookie(COOKIE))
   return parsed.success ? parsed.data : 'system'
 })
@@ -20,3 +19,25 @@ export const saveThemePreference = createServerFn({ method: 'POST' })
     setCookie(COOKIE, data, { path: '/', maxAge: YEAR_S, sameSite: 'lax' })
     return data
   })
+
+export function readClientTheme(): ThemePreference {
+  if (typeof document === 'undefined') return 'system'
+  const raw = document.cookie
+    .split('; ')
+    .find((entry) => entry.startsWith(`${COOKIE}=`))
+    ?.slice(COOKIE.length + 1)
+  const parsed = themePreference.safeParse(raw ? decodeURIComponent(raw) : undefined)
+  return parsed.success ? parsed.data : 'system'
+}
+
+export function writeClientTheme(data: ThemePreference): void {
+  if (typeof document === 'undefined') return
+  document.cookie = `${COOKIE}=${encodeURIComponent(data)}; path=/; max-age=${YEAR_S}; samesite=lax`
+}
+
+// Read on the server during SSR so <html data-theme> is right before paint (ADR 0001).
+// In static demo builds (no Node server), read from the browser cookie instead.
+export async function getThemePreference(): Promise<ThemePreference> {
+  if (import.meta.env.VITE_STATIC_DEMO === 'on') return readClientTheme()
+  return getServerThemePreference()
+}

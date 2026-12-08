@@ -1,5 +1,7 @@
 import { http, HttpResponse } from 'msw'
 
+import { publicAssetUrl } from '@/common/http.ts'
+
 import type { MerchantDto, MerchantSummaryDto } from './merchant.dto.ts'
 
 const HOUR = 60 * 60 * 1000
@@ -26,7 +28,7 @@ function buildSeeds(now: Date): Record<string, MerchantSeed> {
     dto: {
       slug,
       name,
-      logo_url,
+      logo_url: logo_url ? publicAssetUrl(logo_url) : null,
       site_url,
       category,
       category_slug,

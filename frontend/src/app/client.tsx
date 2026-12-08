@@ -13,4 +13,6 @@ hydrateRoot(
   <StrictMode>
     <StartClient />
   </StrictMode>,
+  // Static GitHub Pages demo reuses one shell HTML (404.html) across routes and saved theme cookies.
+  import.meta.env.VITE_STATIC_DEMO === 'on' ? { onRecoverableError: () => {} } : undefined,
 )

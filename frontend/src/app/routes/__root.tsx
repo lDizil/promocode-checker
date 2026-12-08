@@ -2,9 +2,10 @@ import type { QueryClient } from '@tanstack/react-query'
 import { createRootRouteWithContext, HeadContent, Scripts } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
 
+import { publicAssetUrl } from '@/common/http.ts'
 import { Toaster } from '@/common/ui/Toast/index.ts'
 import { AppShell } from '@/modules/shell/index.ts'
-import { getThemePreference, type ThemePreference } from '@/modules/theme/index.ts'
+import { getThemePreference, readClientTheme, type ThemePreference } from '@/modules/theme/index.ts'
 import { ErrorPage } from '@/pages/error.tsx'
 import { NotFoundPage } from '@/pages/not-found.tsx'
 
@@ -28,7 +29,7 @@ export const Route = createRootRouteWithContext<RouterContext>()({
       { title: 'Рабочий код — проверенные промокоды и бесплатные офферы' },
     ],
     links: [
-      { rel: 'icon', href: '/favicon.svg', type: 'image/svg+xml' },
+      { rel: 'icon', href: publicAssetUrl('/favicon.svg'), type: 'image/svg+xml' },
       { rel: 'preconnect', href: 'https://fonts.googleapis.com' },
       { rel: 'preconnect', href: 'https://fonts.gstatic.com', crossOrigin: 'anonymous' },
       { rel: 'stylesheet', href: FONTS },
@@ -43,7 +44,8 @@ export const Route = createRootRouteWithContext<RouterContext>()({
 
 /** Document + app shell; also wraps root error/not-found states, so navigation survives a failure. */
 function RootDocument({ children }: { children: ReactNode }) {
-  const { theme } = Route.useRouteContext()
+  const { theme: routeTheme } = Route.useRouteContext()
+  const theme = import.meta.env.VITE_STATIC_DEMO === 'on' ? readClientTheme() : routeTheme
   return (
     <html lang="ru" data-theme={theme === 'system' ? undefined : theme}>
       <head>

@@ -25,6 +25,7 @@
     "verify:install": "node scripts/verify/gate.ts install",
     "storybook": "storybook dev -p 6006",
     "build-storybook": "storybook build",
+    "build:pages": "node scripts/build-pages.mjs",
     "tokens": "node scripts/build-tokens.mjs"
   },
   "dependencies": {

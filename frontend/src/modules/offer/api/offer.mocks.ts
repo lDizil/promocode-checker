@@ -1,19 +1,25 @@
 import type { Faker } from '@faker-js/faker'
 import { http, HttpResponse } from 'msw'
 
+import { publicAssetUrl } from '@/common/http.ts'
+
 import type { OfferDto } from './offer.dto.ts'
 
 const MIN = 60 * 1000
 const HOUR = 60 * MIN
 const ago = (now: Date, ms: number) => new Date(now.getTime() - ms).toISOString()
 
-const SAMOKAT = { slug: 'samokat', name: 'Самокат', logo_url: '/brands/samokat.svg' }
-const YANDEX_EDA = { slug: 'yandex-eda', name: 'Яндекс Еда', logo_url: '/brands/yandex-eda.svg' }
-const OZON = { slug: 'ozon', name: 'Ozon', logo_url: '/brands/ozon.svg' }
-const WILDBERRIES = { slug: 'wildberries', name: 'Wildberries', logo_url: '/brands/wildberries.svg' }
-const LITRES = { slug: 'litres', name: 'Литрес', logo_url: '/brands/litres.svg' }
-const YANDEX_CLOUD = { slug: 'yandex-cloud', name: 'Yandex Cloud', logo_url: '/brands/yandex-cloud.svg' }
-const GITHUB = { slug: 'github', name: 'GitHub Student Pack', logo_url: '/brands/github.svg' }
+const SAMOKAT = { slug: 'samokat', name: 'Самокат', logo_url: publicAssetUrl('/brands/samokat.svg') }
+const YANDEX_EDA = { slug: 'yandex-eda', name: 'Яндекс Еда', logo_url: publicAssetUrl('/brands/yandex-eda.svg') }
+const OZON = { slug: 'ozon', name: 'Ozon', logo_url: publicAssetUrl('/brands/ozon.svg') }
+const WILDBERRIES = { slug: 'wildberries', name: 'Wildberries', logo_url: publicAssetUrl('/brands/wildberries.svg') }
+const LITRES = { slug: 'litres', name: 'Литрес', logo_url: publicAssetUrl('/brands/litres.svg') }
+const YANDEX_CLOUD = {
+  slug: 'yandex-cloud',
+  name: 'Yandex Cloud',
+  logo_url: publicAssetUrl('/brands/yandex-cloud.svg'),
+}
+const GITHUB = { slug: 'github', name: 'GitHub Student Pack', logo_url: publicAssetUrl('/brands/github.svg') }
 const PEREKRESTOK = { slug: 'perekrestok', name: 'Перекрёсток', logo_url: null }
 const CLOUDFLARE = { slug: 'cloudflare', name: 'Cloudflare', logo_url: null }
 const KUPER = { slug: 'kuper', name: 'Купер', logo_url: null }

@@ -12,6 +12,7 @@ coverage/
 .nitro/
 .tanstack/
 storybook-static/
+dist-pages/
 __screenshots__/
 frontend/src/app/routeTree.gen.ts
 frontend/.verify/

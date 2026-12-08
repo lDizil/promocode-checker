@@ -6,8 +6,11 @@ import { defineConfig } from 'vite'
 
 // Browsers that shipped Baseline Widely available features as of 2026-11 (~30 months back); see AGENTS.md.
 const cssTargets = browserslistToTargets(['chrome >= 125', 'edge >= 125', 'firefox >= 126', 'safari >= 17.5'])
+const staticDemo = process.env['VITE_STATIC_DEMO'] === 'on'
+const base = process.env['VITE_BASE_PATH'] || '/'
 
 export default defineConfig({
+  base,
   server: { port: 3000 },
   resolve: { tsconfigPaths: true },
   css: {
@@ -25,6 +28,14 @@ export default defineConfig({
       },
       server: { entry: 'app/server.ts' },
       client: { entry: 'app/client.tsx' },
+      ...(staticDemo
+        ? {
+            spa: {
+              enabled: true,
+              prerender: { outputPath: '/index.html' },
+            },
+          }
+        : {}),
     }),
     nitro(),
     viteReact(),

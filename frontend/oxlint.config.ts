@@ -7,7 +7,13 @@ export default defineConfig({
   ...feod,
   plugins: ['typescript', 'react', 'jsx-a11y', 'import', 'unicorn', 'oxc', 'vitest'],
   categories: { correctness: 'error', suspicious: 'warn' },
-  ignorePatterns: ['src/app/routeTree.gen.ts', 'public/mockServiceWorker.js', '.output/**', 'storybook-static/**'],
+  ignorePatterns: [
+    'src/app/routeTree.gen.ts',
+    'public/mockServiceWorker.js',
+    '.output/**',
+    'storybook-static/**',
+    'dist-pages/**',
+  ],
   rules: {
     ...feod.rules,
     // ADR 0002: UI kit components are folders with an index.ts inside common/ui.
