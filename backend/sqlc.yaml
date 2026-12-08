@@ -11,3 +11,36 @@ sql:
         emit_pointers_for_null_types: true
         omit_unused_structs: true
         initialisms: ["id", "url"]
+        overrides:
+          - db_type: "uuid"
+            go_type: {import: "github.com/google/uuid", type: "UUID"}
+          - db_type: "uuid"
+            nullable: true
+            go_type: {import: "github.com/google/uuid", type: "UUID", pointer: true}
+          - db_type: "timestamptz"
+            go_type: {import: "time", type: "Time"}
+          - db_type: "timestamptz"
+            nullable: true
+            go_type: {import: "time", type: "Time", pointer: true}
+          # Published rows require a category and benefit kind.
+          - column: "public_promo_codes.category"
+            go_type: "string"
+          - column: "public_promo_codes.benefit_kind"
+            go_type: "string"
+          # SQLC does not infer these nullable casts, CASE expressions and lateral join columns.
+          - column: "public_promo_codes.benefit_value"
+            go_type: {type: "string", pointer: true}
+          - column: "public_promo_codes.valid_from"
+            go_type: {import: "time", type: "Time", pointer: true}
+          - column: "public_promo_codes.valid_until"
+            go_type: {import: "time", type: "Time", pointer: true}
+          - column: "public_promo_codes.check_method"
+            go_type: {type: "string", pointer: true}
+          - column: "public_promo_codes.check_status"
+            go_type: {type: "string", pointer: true}
+          - column: "public_promo_codes.check_finished_at"
+            go_type: {import: "time", type: "Time", pointer: true}
+          - column: "public_promo_codes.check_customer_type"
+            go_type: {type: "string", pointer: true}
+          - column: "public_promo_codes.check_platform"
+            go_type: {type: "string", pointer: true}

@@ -1,6 +1,7 @@
 package postgres
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -8,13 +9,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"github.com/lDizil/promocode-checker/backend/internal/catalog"
 )
 
 const shopURL = "https://shop.example"
-const missingCatalogID = "00000000-0000-0000-0000-000000000000"
 
 func TestCatalogMerchants(t *testing.T) {
 	db := openCatalogTest(t)
@@ -23,10 +24,10 @@ func TestCatalogMerchants(t *testing.T) {
 	last := db.merchant(t, "Zulu")
 	hidden := db.merchant(t, "Aardvark")
 	db.flag(t, "merchant", &hidden, "visible", false)
-	db.exec(t, `UPDATE merchants SET description = 'Delivery and pickup' WHERE id = $1::text::uuid`, first)
+	db.exec(t, `UPDATE merchants SET description = 'Delivery and pickup' WHERE id = $1`, first)
 
-	want := []string{first, second}
-	slices.Sort(want)
+	want := []uuid.UUID{first, second}
+	slices.SortFunc(want, compareUUID)
 
 	merchants, err := db.store.ListMerchants(db.ctx, catalog.Page{Limit: 2})
 	if err != nil {
@@ -75,10 +76,10 @@ func TestCatalogPromoVisibility(t *testing.T) {
 	hiddenPromo := db.promo(t, public, "HIDDEN-PROMO", "groceries", "published")
 	hiddenMerchantPromo := db.promo(t, hidden, "HIDDEN-SHOP", "groceries", "published")
 
-	var pendingWithoutMerchant string
+	var pendingWithoutMerchant uuid.UUID
 	if err := db.tx.QueryRow(db.ctx, `
 		INSERT INTO promo_codes (code, submitted_merchant_name)
-		VALUES ('PENDING-WITHOUT-MERCHANT', 'Unknown shop') RETURNING id::text
+		VALUES ('PENDING-WITHOUT-MERCHANT', 'Unknown shop') RETURNING id
 	`).Scan(&pendingWithoutMerchant); err != nil {
 		t.Fatalf("insert pending promo code without a merchant: %v", err)
 	}
@@ -90,11 +91,11 @@ func TestCatalogPromoVisibility(t *testing.T) {
             customer_type = 'new', platform = 'web', min_order_minor = 120000, min_order_currency = 'RUB',
             include_products = ARRAY['coffee'], exclude_products = ARRAY['sale'],
             target_url = 'https://shop.example/offer', source_url = 'https://offers.example/code'
-        WHERE id = $1::text::uuid`, details)
-	db.exec(t, `UPDATE promo_codes SET valid_until = now() + interval '1 day' WHERE id = $1::text::uuid`, onlyEnd)
-	db.exec(t, `UPDATE promo_codes SET valid_from = now() - interval '1 day' WHERE id = $1::text::uuid`, onlyStart)
-	db.exec(t, `UPDATE promo_codes SET valid_until = now() - interval '1 day' WHERE id = $1::text::uuid`, expired)
-	db.exec(t, `UPDATE promo_codes SET valid_from = now() + interval '1 day' WHERE id = $1::text::uuid`, notStarted)
+        WHERE id = $1`, details)
+	db.exec(t, `UPDATE promo_codes SET valid_until = now() + interval '1 day' WHERE id = $1`, onlyEnd)
+	db.exec(t, `UPDATE promo_codes SET valid_from = now() - interval '1 day' WHERE id = $1`, onlyStart)
+	db.exec(t, `UPDATE promo_codes SET valid_until = now() - interval '1 day' WHERE id = $1`, expired)
+	db.exec(t, `UPDATE promo_codes SET valid_from = now() + interval '1 day' WHERE id = $1`, notStarted)
 	db.flag(t, "merchant", &hidden, "visible", false)
 	db.flag(t, "promo_code", &hiddenMerchantPromo, "visible", true)
 	db.flag(t, "promo_code", &hiddenPromo, "visible", false)
@@ -129,7 +130,7 @@ func TestCatalogPromoVisibility(t *testing.T) {
 		t.Fatalf("unexpected promo without dates or target URL: %+v", found)
 	}
 
-	for _, id := range []string{pending, checkOnly, rejected, expired, notStarted, hiddenPromo, hiddenMerchantPromo, pendingWithoutMerchant, missingCatalogID} {
+	for _, id := range []uuid.UUID{pending, checkOnly, rejected, expired, notStarted, hiddenPromo, hiddenMerchantPromo, pendingWithoutMerchant, uuid.Nil} {
 		if _, err := db.store.GetPromoCode(db.ctx, id); !errors.Is(err, catalog.ErrNotFound) {
 			t.Errorf("non-public promo %s: got %v, want ErrNotFound", id, err)
 		}
@@ -170,18 +171,19 @@ func TestCatalogPromoFiltersAndPagination(t *testing.T) {
 	third := db.promo(t, firstMerchant, "Z-OFFERXY", "delivery", "published")
 	fourth := db.promo(t, secondMerchant, "SAVE", "groceries", "published")
 
-	ties := []string{first, second}
-	slices.Sort(ties)
+	ties := []uuid.UUID{first, second}
+	slices.SortFunc(ties, compareUUID)
 	page := catalog.Page{Limit: 10}
 	db.promos(t, catalog.PromoFilter{Page: catalog.Page{Limit: 1}}, ties[0])
 	db.promos(t, catalog.PromoFilter{Page: catalog.Page{Limit: 2, Offset: 1}}, ties[1], third)
 	db.promos(t, catalog.PromoFilter{Page: catalog.Page{Limit: 2, Offset: 3}}, fourth)
-	db.promos(t, catalog.PromoFilter{Page: page, MerchantID: secondMerchant}, fourth)
+	db.promos(t, catalog.PromoFilter{Page: page, MerchantID: &secondMerchant}, fourth)
+	db.promos(t, catalog.PromoFilter{Page: page, MerchantID: &uuid.Nil})
 	db.promos(t, catalog.PromoFilter{Page: page, Category: "delivery"}, third)
 	db.promos(t, catalog.PromoFilter{Page: page, Query: "offer%_"}, ties...)
 	db.promos(t, catalog.PromoFilter{Page: page, Query: "FARMER'S"}, ties[0], ties[1], third)
-	db.promos(t, catalog.PromoFilter{Page: page, MerchantID: firstMerchant, Category: "groceries", Query: "market"}, ties...)
-	db.promos(t, catalog.PromoFilter{Page: page, MerchantID: secondMerchant, Category: "groceries", Query: "%_"})
+	db.promos(t, catalog.PromoFilter{Page: page, MerchantID: &firstMerchant, Category: "groceries", Query: "market"}, ties...)
+	db.promos(t, catalog.PromoFilter{Page: page, MerchantID: &secondMerchant, Category: "groceries", Query: "%_"})
 }
 
 func TestCatalogLatestCheck(t *testing.T) {
@@ -194,22 +196,22 @@ func TestCatalogLatestCheck(t *testing.T) {
 	db.exec(t, `
         INSERT INTO promo_checks (promo_code_id, method, status, result, started_at, finished_at)
         VALUES
-            ($1::text::uuid, 'api', 'inconclusive', '{}',
+            ($1, 'api', 'inconclusive', '{}',
              now() - interval '110 minutes', now() - interval '95 minutes'),
-            ($1::text::uuid, 'manual', 'applied',
+            ($1, 'manual', 'applied',
              '{"context":{"customer_type":"new","platform":"web","order":"private-test-order"},"payload":"private-test-payload"}',
              now() - interval '90 minutes', now() - interval '60 minutes'),
-            ($1::text::uuid, 'manual', 'rejected', '{}',
+            ($1, 'manual', 'rejected', '{}',
              now() - interval '150 minutes', now() - interval '20 minutes'),
-            ($1::text::uuid, 'api', 'running', NULL, now() - interval '10 minutes', NULL),
-            ($1::text::uuid, 'api', 'rejected', '{}',
+            ($1, 'api', 'running', NULL, now() - interval '10 minutes', NULL),
+            ($1, 'api', 'rejected', '{}',
              now() - interval '20 minutes', now() - interval '5 minutes'),
-            ($1::text::uuid, 'manual', 'rejected', '{}',
+            ($1, 'manual', 'rejected', '{}',
              now() - interval '20 minutes', 'infinity'),
-            ($2::text::uuid, 'manual', 'applied', '{}',
+            ($2, 'manual', 'applied', '{}',
              now() - interval '150 minutes', now() - interval '30 minutes'),
-            ($2::text::uuid, 'manual', 'inconclusive', '{}', NULL, now() - interval '15 minutes'),
-            ($3::text::uuid, 'manual', 'applied',
+            ($2, 'manual', 'inconclusive', '{}', NULL, now() - interval '15 minutes'),
+            ($3, 'manual', 'applied',
              '{"context":{"customer_type":"private-test-customer","platform":{"region":"private-test-region"}}}',
              now() - interval '20 minutes', now() - interval '10 minutes')`, recent, stale, unknown)
 
@@ -234,55 +236,44 @@ func TestCatalogLatestCheck(t *testing.T) {
 	if got == nil || got.Status != "applied" || got.Context.CustomerType != nil || got.Context.Platform != nil {
 		t.Errorf("unexpected result with unknown context: %+v", got)
 	}
-
 }
 
-func TestCatalogLatestCheckReason(t *testing.T) {
+func TestCatalogShowsLatestAttemptWithoutReplacingPriorSuccess(t *testing.T) {
 	db := openCatalogTest(t)
 	merchant := db.merchant(t, "Alpha")
+	id := db.promo(t, merchant, "WELCOME", "groceries", "published")
+	db.exec(t, `
+		UPDATE promo_codes SET terms_updated_at = now() - interval '1 hour' WHERE id = $1`, id)
+	db.exec(t, `
+		INSERT INTO promo_checks (promo_code_id, method, status, result, started_at, finished_at)
+		VALUES
+			($1, 'manual', 'applied', '{}',
+			 now() - interval '25 minutes', now() - interval '20 minutes'),
+			($1, 'manual', 'inconclusive', '{"reason_code":"timeout"}',
+			 now() - interval '15 minutes', now() - interval '10 minutes'),
+			($1, 'api', 'inconclusive', '{"reason_code":"shop_unavailable"}',
+			 now() - interval '5 minutes', now())`, id)
 
-	for _, tc := range []struct {
-		name, status, result, want string
-	}{
-		{"timeout", "inconclusive", `{"reason_code":"timeout"}`, "timeout"},
-		{"not enough in cart", "rejected", `{"reason_code":"min_order"}`, "min_order"},
-		{"wrong status", "rejected", `{"reason_code":"timeout"}`, ""},
-		{"applied", "applied", `{"reason_code":"min_order"}`, ""},
-		{"internal reason", "inconclusive", `{"reason_code":"session_banned"}`, ""},
-		{"raw reason", "rejected", `{"reason_code":"private-test-order"}`, ""},
-		{"missing reason", "inconclusive", `{}`, ""},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			id := db.promo(t, merchant, "WELCOME", "groceries", "published")
-			db.exec(t, `
-				UPDATE promo_codes SET terms_updated_at = now() - interval '1 hour' WHERE id = $1::text::uuid`, id)
-			db.exec(t, `
-				INSERT INTO promo_checks (promo_code_id, method, status, result, started_at, finished_at)
-				VALUES
-					($1::text::uuid, 'manual', 'applied', '{}',
-					 now() - interval '25 minutes', now() - interval '20 minutes'),
-					($1::text::uuid, 'manual', $2, $3::jsonb,
-					 now() - interval '15 minutes', now() - interval '10 minutes'),
-					($1::text::uuid, 'api', 'inconclusive', '{"reason_code":"shop_unavailable"}',
-					 now() - interval '5 minutes', now())`, id, tc.status, tc.result)
+	code, err := db.store.GetPromoCode(db.ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if check := code.Verification; check == nil || check.Method != "manual" || check.Status != "inconclusive" {
+		t.Fatalf("latest_check = %+v, want the latest manual attempt", check)
+	}
 
-			code, err := db.store.GetPromoCode(db.ctx, id)
-			if err != nil {
-				t.Fatal(err)
-			}
-			check := code.Verification
-			if check == nil || check.Method != "manual" || check.Status != tc.status {
-				t.Fatalf("latest_check = %+v, want manual %s", check, tc.status)
-			}
-
-			reason := ""
-			if check.ReasonCode != nil {
-				reason = *check.ReasonCode
-			}
-			if reason != tc.want {
-				t.Fatalf("reason code = %q, want %q", reason, tc.want)
-			}
-		})
+	var previousSuccess bool
+	var reason string
+	if err := db.tx.QueryRow(db.ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM promo_checks WHERE promo_code_id = $1 AND status = 'applied'
+		), (SELECT result ->> 'reason_code' FROM promo_checks
+		    WHERE promo_code_id = $1 AND method = 'manual' AND status = 'inconclusive')`, id).
+		Scan(&previousSuccess, &reason); err != nil {
+		t.Fatal(err)
+	}
+	if !previousSuccess || reason != "timeout" {
+		t.Fatalf("history changed: applied=%v, reason=%q", previousSuccess, reason)
 	}
 }
 
@@ -292,9 +283,9 @@ func TestCatalogDropsUnrepresentableDates(t *testing.T) {
 	unbounded := db.promo(t, merchant, "A-UNBOUNDED", "groceries", "published")
 	future := db.promo(t, merchant, "Z-FUTURE", "groceries", "published")
 	db.exec(t, `
-		UPDATE promo_codes SET valid_from = '-infinity', valid_until = 'infinity' WHERE id = $1::text::uuid
+		UPDATE promo_codes SET valid_from = '-infinity', valid_until = 'infinity' WHERE id = $1
 	`, unbounded)
-	db.exec(t, `UPDATE promo_codes SET valid_until = '11000-01-01' WHERE id = $1::text::uuid`, future)
+	db.exec(t, `UPDATE promo_codes SET valid_from = '0001-01-01 01:00:00+02', valid_until = '11000-01-01' WHERE id = $1`, future)
 
 	for _, code := range db.promos(t, catalog.PromoFilter{Page: catalog.Page{Limit: 10}}, unbounded, future) {
 		if code.ValidFrom != nil || code.ValidUntil != nil {
@@ -310,10 +301,10 @@ func TestCatalogDoesNotExposeUnsafeLinks(t *testing.T) {
 	fallback := db.promo(t, goodMerchant, "FALLBACK", "groceries", "published")
 	noLink := db.promo(t, badMerchant, "NO-LINK", "groceries", "published")
 
-	db.exec(t, `UPDATE merchants SET site_url = 'file:///local' WHERE id = $1::text::uuid`, badMerchant)
+	db.exec(t, `UPDATE merchants SET site_url = 'https://user:pass@shop.example' WHERE id = $1`, badMerchant)
 	db.exec(t, `
-		UPDATE promo_codes SET target_url = 'javascript:ignored', source_url = 'data:text/plain,ignored'
-		WHERE id IN ($1::text::uuid, $2::text::uuid)
+		UPDATE promo_codes SET target_url = 'https://user:pass@shop.example/offer', source_url = 'https://offers.example/%zz'
+		WHERE id IN ($1, $2)
 	`, fallback, noLink)
 
 	merchants, err := db.store.ListMerchants(db.ctx, catalog.Page{Limit: 10})
@@ -397,34 +388,34 @@ func openCatalogTest(t *testing.T) catalogTestDB {
 	return catalogTestDB{ctx: ctx, tx: tx, store: NewCatalog(tx)}
 }
 
-func (db catalogTestDB) merchant(t *testing.T, name string) string {
+func (db catalogTestDB) merchant(t *testing.T, name string) uuid.UUID {
 	t.Helper()
-	var id string
+	var id uuid.UUID
 	if err := db.tx.QueryRow(db.ctx, `
         INSERT INTO merchants (name, site_url)
-        VALUES ($1, $2) RETURNING id::text`, name, shopURL).Scan(&id); err != nil {
+        VALUES ($1, $2) RETURNING id`, name, shopURL).Scan(&id); err != nil {
 		t.Fatalf("insert merchant: %v", err)
 	}
 	return id
 }
 
-func (db catalogTestDB) promo(t *testing.T, merchantID, code, category, status string) string {
+func (db catalogTestDB) promo(t *testing.T, merchantID uuid.UUID, code, category, status string) uuid.UUID {
 	t.Helper()
-	var id string
+	var id uuid.UUID
 	if err := db.tx.QueryRow(db.ctx, `
         INSERT INTO promo_codes (merchant_id, code, category, publication_status, benefit_kind)
-        VALUES ($1::text::uuid, $2, $3, $4, 'free_shipping') RETURNING id::text`,
+        VALUES ($1, $2, $3, $4, 'free_shipping') RETURNING id`,
 		merchantID, code, category, status).Scan(&id); err != nil {
 		t.Fatalf("insert promo code: %v", err)
 	}
 	return id
 }
 
-func (db catalogTestDB) flag(t *testing.T, scope string, id *string, key string, enabled bool) {
+func (db catalogTestDB) flag(t *testing.T, scope string, id *uuid.UUID, key string, enabled bool) {
 	t.Helper()
 	db.exec(t, `
         INSERT INTO feature_flags (scope, scope_id, flag, enabled)
-        VALUES ($1, $2::text::uuid, $3, $4)`, scope, id, key, enabled)
+        VALUES ($1, $2, $3, $4)`, scope, id, key, enabled)
 }
 
 func (db catalogTestDB) exec(t *testing.T, query string, args ...any) {
@@ -434,14 +425,14 @@ func (db catalogTestDB) exec(t *testing.T, query string, args ...any) {
 	}
 }
 
-func (db catalogTestDB) promos(t *testing.T, filter catalog.PromoFilter, want ...string) []catalog.PromoCode {
+func (db catalogTestDB) promos(t *testing.T, filter catalog.PromoFilter, want ...uuid.UUID) []catalog.PromoCode {
 	t.Helper()
 	codes, err := db.store.ListPromoCodes(db.ctx, filter)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	var ids []string
+	var ids []uuid.UUID
 	for _, code := range codes {
 		ids = append(ids, code.ID)
 	}
@@ -449,4 +440,8 @@ func (db catalogTestDB) promos(t *testing.T, filter catalog.PromoFilter, want ..
 		t.Fatalf("filter %+v returned IDs %v, want %v", filter, ids, want)
 	}
 	return codes
+}
+
+func compareUUID(a, b uuid.UUID) int {
+	return bytes.Compare(a[:], b[:])
 }

@@ -4,9 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"regexp"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/google/uuid"
 )
 
 const (
@@ -20,7 +21,6 @@ const (
 var (
 	ErrInvalidInput = errors.New("invalid catalog input")
 	ErrNotFound     = errors.New("catalog resource not found")
-	idPattern       = regexp.MustCompile(`^[[:xdigit:]]{8}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{12}$`)
 )
 
 type validationError string
@@ -39,9 +39,9 @@ func ValidationMessage(err error) string {
 
 type Repository interface {
 	ListMerchants(ctx context.Context, page Page) ([]Merchant, error)
-	GetMerchant(ctx context.Context, id string) (Merchant, error)
+	GetMerchant(ctx context.Context, id uuid.UUID) (Merchant, error)
 	ListPromoCodes(ctx context.Context, filter PromoFilter) ([]PromoCode, error)
-	GetPromoCode(ctx context.Context, id string) (PromoCode, error)
+	GetPromoCode(ctx context.Context, id uuid.UUID) (PromoCode, error)
 }
 
 type Service struct {
@@ -65,10 +65,7 @@ func (s *Service) ListMerchants(ctx context.Context, page Page) (PageResult[Merc
 	return asPage(rows, page), nil
 }
 
-func (s *Service) GetMerchant(ctx context.Context, id string) (Merchant, error) {
-	if !idPattern.MatchString(id) {
-		return Merchant{}, validationError("merchant ID must be a UUID")
-	}
+func (s *Service) GetMerchant(ctx context.Context, id uuid.UUID) (Merchant, error) {
 	return s.repo.GetMerchant(ctx, id)
 }
 
@@ -80,9 +77,6 @@ func (s *Service) ListPromoCodes(ctx context.Context, filter PromoFilter) (PageR
 
 	filter.Category = strings.TrimSpace(filter.Category)
 	filter.Query = strings.TrimSpace(filter.Query)
-	if filter.MerchantID != "" && !idPattern.MatchString(filter.MerchantID) {
-		return PageResult[PromoCode]{}, validationError("merchant_id must be a UUID")
-	}
 	if !validTextFilter(filter.Category, maxCategoryLen) {
 		return PageResult[PromoCode]{}, validationError(fmt.Sprintf("category must be valid UTF-8 with no NUL bytes and at most %d characters", maxCategoryLen))
 	}
@@ -98,10 +92,7 @@ func (s *Service) ListPromoCodes(ctx context.Context, filter PromoFilter) (PageR
 	return asPage(rows, page), nil
 }
 
-func (s *Service) GetPromoCode(ctx context.Context, id string) (PromoCode, error) {
-	if !idPattern.MatchString(id) {
-		return PromoCode{}, validationError("promo code ID must be a UUID")
-	}
+func (s *Service) GetPromoCode(ctx context.Context, id uuid.UUID) (PromoCode, error) {
 	return s.repo.GetPromoCode(ctx, id)
 }
 

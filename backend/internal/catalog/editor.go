@@ -2,13 +2,30 @@ package catalog
 
 import (
 	"context"
+	"math/big"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/google/uuid"
 )
 
-var ErrInvalidValidityPeriod error = validationError("valid_until must not be before valid_from")
+const (
+	maxMerchantNameLen = 200
+	maxDescriptionLen  = 4000
+	maxURLLen          = 2048
+	maxBenefitValueLen = 64
+	maxProducts        = 100
+	maxProductNameLen  = 200
+)
+
+var (
+	ErrInvalidValidityPeriod error = validationError("valid_until must not be before valid_from")
+	decimalPattern                 = regexp.MustCompile(`^[0-9]+(\.[0-9]+)?$`)
+	currencyPattern                = regexp.MustCompile(`^[A-Z]{3}$`)
+)
 
 type Change[T any] struct {
 	Set   bool
@@ -30,10 +47,10 @@ type PromoCodePatch struct {
 }
 
 type WriteRepository interface {
-	UpdateMerchant(context.Context, string, MerchantPatch) error
-	UpdatePromoCode(context.Context, string, PromoCodePatch) error
-	HideMerchant(context.Context, string) error
-	HidePromoCode(context.Context, string) error
+	UpdateMerchant(context.Context, uuid.UUID, MerchantPatch) error
+	UpdatePromoCode(context.Context, uuid.UUID, PromoCodePatch) error
+	HideMerchant(context.Context, uuid.UUID) error
+	HidePromoCode(context.Context, uuid.UUID) error
 }
 
 type Editor struct {
@@ -46,39 +63,33 @@ func NewEditor(repo WriteRepository) *Editor {
 	return &Editor{repo: repo}
 }
 
-func (e *Editor) UpdateMerchant(ctx context.Context, id string, patch MerchantPatch) error {
-	if !idPattern.MatchString(id) {
-		return validationError("merchant ID must be a UUID")
-	}
+func (e *Editor) UpdateMerchant(ctx context.Context, id uuid.UUID, patch MerchantPatch) error {
 	if patch.Name == nil && patch.SiteURL == nil && !patch.Description.Set {
 		return validationError("merchant patch must contain at least one field")
 	}
 
 	if patch.Name != nil {
 		name := strings.TrimSpace(*patch.Name)
-		if name == "" || !validPatchText(name) {
-			return validationError("name must be non-empty text without NUL bytes")
+		if name == "" || !validPatchText(*patch.Name, maxMerchantNameLen) {
+			return validationError("name must be non-empty UTF-8 text without NUL bytes and at most 200 characters")
 		}
 		patch.Name = &name
 	}
 	if patch.SiteURL != nil {
-		site := strings.TrimSpace(*patch.SiteURL)
-		if !validPatchURL(site) {
-			return validationError("site_url must be an absolute HTTP(S) URL without credentials")
+		site, ok := normalizePatchURL(*patch.SiteURL)
+		if !ok {
+			return validationError("site_url must be an absolute HTTP(S) URL without credentials and at most 2048 characters")
 		}
 		patch.SiteURL = &site
 	}
-	if patch.Description.Set && patch.Description.Value != nil && !validPatchText(*patch.Description.Value) {
-		return validationError("description must be valid UTF-8 without NUL bytes")
+	if patch.Description.Set && patch.Description.Value != nil && !validPatchText(*patch.Description.Value, maxDescriptionLen) {
+		return validationError("description must be valid UTF-8 without NUL bytes and at most 4000 characters")
 	}
 
 	return e.repo.UpdateMerchant(ctx, id, patch)
 }
 
-func (e *Editor) UpdatePromoCode(ctx context.Context, id string, patch PromoCodePatch) error {
-	if !idPattern.MatchString(id) {
-		return validationError("promo code ID must be a UUID")
-	}
+func (e *Editor) UpdatePromoCode(ctx context.Context, id uuid.UUID, patch PromoCodePatch) error {
 	if patch.Benefit == nil && patch.Conditions == nil && !patch.ValidFrom.Set && !patch.ValidUntil.Set && !patch.TargetURL.Set {
 		return validationError("promo code patch must contain at least one field")
 	}
@@ -91,49 +102,115 @@ func (e *Editor) UpdatePromoCode(ctx context.Context, id string, patch PromoCode
 		return ErrInvalidValidityPeriod
 	}
 	if patch.TargetURL.Set && patch.TargetURL.Value != nil {
-		target := strings.TrimSpace(*patch.TargetURL.Value)
-		if !validPatchURL(target) {
-			return validationError("target_url must be an absolute HTTP(S) URL without credentials")
+		target, ok := normalizePatchURL(*patch.TargetURL.Value)
+		if !ok {
+			return validationError("target_url must be an absolute HTTP(S) URL without credentials and at most 2048 characters")
 		}
 		patch.TargetURL.Value = &target
 	}
-	if c := patch.Conditions; c != nil {
-		for _, products := range [][]string{c.IncludeProducts, c.ExcludeProducts} {
-			for _, product := range products {
-				if !validPatchText(product) {
-					return validationError("product names must be valid UTF-8 without NUL bytes")
-				}
-			}
+	if patch.Benefit != nil {
+		if err := validateBenefit(*patch.Benefit); err != nil {
+			return err
+		}
+	}
+	if patch.Conditions != nil {
+		if err := validateConditions(*patch.Conditions); err != nil {
+			return err
 		}
 	}
 
 	return e.repo.UpdatePromoCode(ctx, id, patch)
 }
 
-func (e *Editor) HideMerchant(ctx context.Context, id string) error {
-	if !idPattern.MatchString(id) {
-		return validationError("merchant ID must be a UUID")
-	}
+func (e *Editor) HideMerchant(ctx context.Context, id uuid.UUID) error {
 	return e.repo.HideMerchant(ctx, id)
 }
 
-func (e *Editor) HidePromoCode(ctx context.Context, id string) error {
-	if !idPattern.MatchString(id) {
-		return validationError("promo code ID must be a UUID")
-	}
+func (e *Editor) HidePromoCode(ctx context.Context, id uuid.UUID) error {
 	return e.repo.HidePromoCode(ctx, id)
 }
 
-func validPatchText(value string) bool {
-	return utf8.ValidString(value) && strings.IndexByte(value, 0) < 0
+func validateBenefit(benefit Benefit) error {
+	switch benefit.Kind {
+	case "free_shipping":
+		if benefit.Value != nil || benefit.Currency != nil {
+			return validationError("free shipping must not include a value or currency")
+		}
+		return nil
+	case "percent", "fixed":
+	default:
+		return validationError("benefit kind must be percent, fixed, or free_shipping")
+	}
+
+	if benefit.Value == nil || len(*benefit.Value) > maxBenefitValueLen || !decimalPattern.MatchString(*benefit.Value) {
+		return validationError("benefit value must be a positive decimal of at most 64 characters")
+	}
+	value, ok := new(big.Rat).SetString(*benefit.Value)
+	if !ok || value.Sign() <= 0 {
+		return validationError("benefit value must be a positive decimal")
+	}
+	if benefit.Kind == "percent" {
+		if value.Cmp(big.NewRat(100, 1)) > 0 {
+			return validationError("percent benefit value must not exceed 100")
+		}
+		if benefit.Currency != nil {
+			return validationError("percent benefit must not include a currency")
+		}
+		return nil
+	}
+	if benefit.Currency == nil || !currencyPattern.MatchString(*benefit.Currency) {
+		return validationError("fixed benefit currency must be three uppercase letters")
+	}
+	return nil
 }
 
-func validPatchURL(value string) bool {
-	if !validPatchText(value) || strings.Contains(value, "\\") {
-		return false
+func validateConditions(conditions Conditions) error {
+	switch conditions.CustomerType {
+	case "unknown", "all", "new", "existing":
+	default:
+		return validationError("customer_type must be unknown, all, new, or existing")
 	}
-	u, err := url.Parse(value)
-	return err == nil && u.Hostname() != "" && u.User == nil && (u.Scheme == "http" || u.Scheme == "https")
+	switch conditions.Platform {
+	case "unknown", "both", "web", "app":
+	default:
+		return validationError("platform must be unknown, both, web, or app")
+	}
+
+	if (conditions.MinOrderMinor == nil) != (conditions.MinOrderCurrency == nil) {
+		return validationError("min_order_minor and min_order_currency must be set together")
+	}
+	if conditions.MinOrderMinor != nil {
+		if *conditions.MinOrderMinor < 0 {
+			return validationError("min_order_minor must be nonnegative")
+		}
+		if !currencyPattern.MatchString(*conditions.MinOrderCurrency) {
+			return validationError("min_order_currency must be three uppercase letters")
+		}
+	}
+	for _, products := range [][]string{conditions.IncludeProducts, conditions.ExcludeProducts} {
+		if len(products) > maxProducts {
+			return validationError("each product list must contain at most 100 names")
+		}
+		for _, name := range products {
+			if strings.TrimSpace(name) == "" || !validPatchText(name, maxProductNameLen) {
+				return validationError("product names must be non-empty UTF-8 text without NUL bytes and at most 200 characters")
+			}
+		}
+	}
+	return nil
+}
+
+func validPatchText(value string, maxLen int) bool {
+	return utf8.ValidString(value) && strings.IndexByte(value, 0) < 0 && utf8.RuneCountInString(value) <= maxLen
+}
+
+func normalizePatchURL(value string) (string, bool) {
+	if !validPatchText(value, maxURLLen) || strings.Contains(value, "\\") {
+		return "", false
+	}
+	normalized := strings.TrimSpace(value)
+	u, err := url.Parse(normalized)
+	return normalized, err == nil && u.Hostname() != "" && u.User == nil && (u.Scheme == "http" || u.Scheme == "https")
 }
 
 func validPatchDate(value *time.Time) bool {

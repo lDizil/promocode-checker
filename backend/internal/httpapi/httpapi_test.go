@@ -15,15 +15,16 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/lDizil/promocode-checker/backend/internal/catalog"
 	"github.com/lDizil/promocode-checker/backend/internal/httpapi/oas"
 )
 
-const (
-	merchantID = "00000000-0000-4000-8000-000000000001"
-	promoID    = "00000000-0000-4000-8000-000000000002"
+var (
+	merchantID = uuid.MustParse("00000000-0000-4000-8000-00000000000a")
+	promoID    = uuid.MustParse("00000000-0000-4000-8000-00000000000b")
 )
 
 func TestListMerchantsPagination(t *testing.T) {
@@ -42,7 +43,7 @@ func TestListMerchantsPagination(t *testing.T) {
 		},
 		{
 			name:     "partial page with more results",
-			query:    "?limit=1&limit=2&offset=2",
+			query:    "?limit=1&offset=2",
 			repoPage: catalog.Page{Limit: 2, Offset: 2},
 			rows:     []catalog.Merchant{merchant, {Name: "Next Shop"}},
 			want:     oas.MerchantPage{Items: []oas.Merchant{{ID: merchantID, Name: "Example Shop"}}, Limit: 1, Offset: 2, HasMore: true},
@@ -69,11 +70,15 @@ func TestListMerchantsPagination(t *testing.T) {
 }
 
 func TestListPromoCodesFilters(t *testing.T) {
-	promo := catalog.PromoCode{ID: promoID, MerchantID: merchantID, Code: "SPRING20"}
+	promo := catalog.PromoCode{
+		ID: promoID, MerchantID: merchantID, Code: "SPRING20",
+		Benefit:    catalog.Benefit{Kind: "free_shipping"},
+		Conditions: catalog.Conditions{CustomerType: "unknown", Platform: "unknown"},
+	}
 	service := catalog.New(repositoryStub{
 		listPromoCodes: func(filter catalog.PromoFilter) ([]catalog.PromoCode, error) {
-			want := catalog.PromoFilter{Page: catalog.Page{Limit: 4, Offset: 7}, MerchantID: merchantID, Category: "fashion", Query: "spring sale"}
-			if filter != want {
+			want := catalog.PromoFilter{Page: catalog.Page{Limit: 4, Offset: 7}, MerchantID: &merchantID, Category: "fashion", Query: "spring sale"}
+			if !reflect.DeepEqual(filter, want) {
 				t.Fatalf("repository filter = %+v, want %+v", filter, want)
 			}
 			return []catalog.PromoCode{promo}, nil
@@ -81,9 +86,13 @@ func TestListPromoCodesFilters(t *testing.T) {
 	})
 
 	h := mustHandler(t, service, nil, nil)
-	got := getJSON[oas.PromoCodePage](t, h, "/api/v1/promocodes?limit=3&offset=7&merchant_id="+merchantID+"&category=fashion&search=spring+sale&search=winter", http.StatusOK)
+	got := getJSON[oas.PromoCodePage](t, h, "/api/v1/promocodes?limit=3&offset=7&merchant_id="+merchantID.String()+"&category=fashion&search=spring+sale", http.StatusOK)
 	want := oas.PromoCodePage{
-		Items: []oas.PromoCode{{ID: promoID, MerchantID: merchantID, Code: "SPRING20"}},
+		Items: []oas.PromoCode{{
+			ID: promoID, MerchantID: merchantID, Code: "SPRING20",
+			Benefit:    oas.Benefit{Kind: oas.BenefitKindFreeShipping},
+			Conditions: oas.Conditions{CustomerType: oas.CustomerTypeUnknown, Platform: oas.PlatformUnknown},
+		}},
 		Limit: 3, Offset: 7,
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -91,20 +100,47 @@ func TestListPromoCodesFilters(t *testing.T) {
 	}
 }
 
+func TestListPromoCodesMerchantFilterDistinguishesOmittedFromZeroUUID(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		query string
+		want  *uuid.UUID
+	}{
+		{name: "omitted"},
+		{name: "zero UUID", query: "?merchant_id=" + uuid.Nil.String(), want: &uuid.Nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			h := mustHandler(t, catalog.New(repositoryStub{
+				listPromoCodes: func(filter catalog.PromoFilter) ([]catalog.PromoCode, error) {
+					if !reflect.DeepEqual(filter.MerchantID, tt.want) {
+						t.Errorf("merchant filter = %v, want %v", filter.MerchantID, tt.want)
+					}
+					return nil, nil
+				},
+			}), nil, nil)
+			getJSON[oas.PromoCodePage](t, h, "/api/v1/promocodes"+tt.query, http.StatusOK)
+		})
+	}
+}
+
 func TestCatalogDetails(t *testing.T) {
 	var (
 		merchant = catalog.Merchant{ID: merchantID, Name: "Example Shop"}
-		promo    = catalog.PromoCode{ID: promoID, MerchantID: merchantID, Code: "SPRING20"}
+		promo    = catalog.PromoCode{
+			ID: promoID, MerchantID: merchantID, Code: "SPRING20",
+			Benefit:    catalog.Benefit{Kind: "free_shipping"},
+			Conditions: catalog.Conditions{CustomerType: "unknown", Platform: "unknown"},
+		}
 	)
 
 	service := catalog.New(repositoryStub{
-		getMerchant: func(id string) (catalog.Merchant, error) {
+		getMerchant: func(id uuid.UUID) (catalog.Merchant, error) {
 			if id != merchantID {
 				t.Fatalf("merchant ID = %q, want %q", id, merchantID)
 			}
 			return merchant, nil
 		},
-		getPromoCode: func(id string) (catalog.PromoCode, error) {
+		getPromoCode: func(id uuid.UUID) (catalog.PromoCode, error) {
 			if id != promoID {
 				t.Fatalf("promo code ID = %q, want %q", id, promoID)
 			}
@@ -114,39 +150,44 @@ func TestCatalogDetails(t *testing.T) {
 
 	h := mustHandler(t, service, nil, nil)
 	wantMerchant := oas.Merchant{ID: merchantID, Name: "Example Shop"}
-	if got := getJSON[oas.Merchant](t, h, "/api/v1/merchants/"+merchantID, http.StatusOK); got != wantMerchant {
+	if got := getJSON[oas.Merchant](t, h, "/api/v1/merchants/"+strings.ToUpper(merchantID.String()), http.StatusOK); got != wantMerchant {
 		t.Errorf("merchant response = %+v, want %+v", got, merchant)
 	}
-	wantPromo := oas.PromoCode{ID: promoID, MerchantID: merchantID, Code: "SPRING20"}
-	if got := getJSON[oas.PromoCode](t, h, "/api/v1/promocodes/"+promoID, http.StatusOK); !reflect.DeepEqual(got, wantPromo) {
-		t.Errorf("promo code response = %+v, want %+v", got, promo)
+	wantPromo := oas.PromoCode{
+		ID: promoID, MerchantID: merchantID, Code: "SPRING20",
+		Benefit:    oas.Benefit{Kind: oas.BenefitKindFreeShipping},
+		Conditions: oas.Conditions{CustomerType: oas.CustomerTypeUnknown, Platform: oas.PlatformUnknown},
+	}
+	if got := getJSON[oas.PromoCode](t, h, "/api/v1/promocodes/"+promoID.String(), http.StatusOK); !reflect.DeepEqual(got, wantPromo) {
+		t.Errorf("promo code response = %+v, want %+v", got, wantPromo)
 	}
 }
 
-func TestPromoCodeOmitsInternalReasonAndEmptyProducts(t *testing.T) {
+func TestPromoCodeProjectsLatestCheckAndOmitsEmptyProducts(t *testing.T) {
 	finishedAt := time.Date(2026, 12, 1, 12, 0, 0, 123456000, time.UTC)
-	reason := "timeout"
 	platform := "web"
-	repo := repositoryStub{getPromoCode: func(string) (catalog.PromoCode, error) {
+	repo := repositoryStub{getPromoCode: func(uuid.UUID) (catalog.PromoCode, error) {
 		return catalog.PromoCode{
 			ID:         promoID,
 			MerchantID: merchantID,
 			Code:       "SPRING20",
+			Benefit:    catalog.Benefit{Kind: "free_shipping"},
 			Conditions: catalog.Conditions{
+				CustomerType:    "unknown",
+				Platform:        "unknown",
 				IncludeProducts: []string{},
 				ExcludeProducts: []string{},
 			},
 			Verification: &catalog.Check{
 				Method:     "manual",
 				Status:     "inconclusive",
-				ReasonCode: &reason,
 				FinishedAt: finishedAt,
 				Context:    catalog.CheckContext{Platform: &platform},
 			},
 		}, nil
 	}}
 	h := mustHandler(t, catalog.New(repo), nil, nil)
-	result := getJSON[map[string]json.RawMessage](t, h, "/api/v1/promocodes/"+promoID, http.StatusOK)
+	result := getJSON[map[string]json.RawMessage](t, h, "/api/v1/promocodes/"+promoID.String(), http.StatusOK)
 
 	var check map[string]any
 	if err := json.Unmarshal(result["latest_check"], &check); err != nil {
@@ -178,14 +219,17 @@ func TestInvalidCatalogRequest(t *testing.T) {
 		target  string
 		message string
 	}{
-		{"/api/v1/merchants?limit=0", "limit must be a positive integer"},
-		{"/api/v1/merchants?limit=101", "limit must be between 1 and 100"},
+		{"/api/v1/merchants?limit=0", "limit must be a single integer between 1 and 100"},
+		{"/api/v1/merchants?limit=101", "limit must be a single integer between 1 and 100"},
+		{"/api/v1/merchants?limit=1&limit=2", "limit must be a single integer between 1 and 100"},
 		{"/api/v1/merchants?limit=%XX", "invalid query string"},
-		{"/api/v1/merchants?offset=sensitive-input", "offset must be an integer"},
-		{"/api/v1/merchants?offset=10001", "offset must be between 0 and 10000"},
+		{"/api/v1/merchants?offset=sensitive-input", "offset must be a single integer between 0 and 10000"},
+		{"/api/v1/merchants?offset=10001", "offset must be a single integer between 0 and 10000"},
 		{"/api/v1/merchants/not-a-uuid", "merchant ID must be a UUID"},
 		{"/api/v1/promocodes/not-a-uuid", "promo code ID must be a UUID"},
-		{"/api/v1/promocodes?merchant_id=not-a-uuid", "merchant_id must be a UUID"},
+		{"/api/v1/promocodes?merchant_id=not-a-uuid", "merchant_id must be a single UUID"},
+		{"/api/v1/promocodes?merchant_id=", "merchant_id must be a single UUID"},
+		{"/api/v1/promocodes?search=first&search=second", "invalid request"},
 		{"/api/v1/promocodes?category=%00", "category must be valid UTF-8 with no NUL bytes and at most 64 characters"},
 		{"/api/v1/promocodes?search=%FF", "search must be valid UTF-8 with no NUL bytes and at most 100 characters"},
 	} {
@@ -195,6 +239,15 @@ func TestInvalidCatalogRequest(t *testing.T) {
 				t.Errorf("response = %v, want only error %q", got, tt.message)
 			}
 		})
+	}
+}
+
+func TestMalformedQueryDoesNotHideMissingRoute(t *testing.T) {
+	h := mustHandler(t, nil, nil, nil)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v1/nonexistent?x=%XX", nil))
+	if w.Code != http.StatusNotFound {
+		t.Errorf("status = %d, want %d", w.Code, http.StatusNotFound)
 	}
 }
 
@@ -227,14 +280,14 @@ func TestCatalogErrorsHideDetails(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			var logs bytes.Buffer
 			service := catalog.New(repositoryStub{
-				getMerchant: func(string) (catalog.Merchant, error) { return catalog.Merchant{}, tt.err },
+				getMerchant: func(uuid.UUID) (catalog.Merchant, error) { return catalog.Merchant{}, tt.err },
 			})
 			h := mustHandler(t, service, nil, slog.New(slog.NewTextHandler(&logs, nil)))
-			got := getJSON[map[string]string](t, h, "/api/v1/merchants/"+merchantID+"?q=sensitive-query", tt.status)
+			got := getJSON[map[string]string](t, h, "/api/v1/merchants/"+merchantID.String()+"?q=sensitive-query", tt.status)
 			if len(got) != 1 || got["error"] != tt.message {
 				t.Errorf("response = %v, want only error %q", got, tt.message)
 			}
-			if strings.Contains(logs.String(), "sensitive-") || strings.Contains(logs.String(), merchantID) {
+			if strings.Contains(logs.String(), "sensitive-") || strings.Contains(logs.String(), merchantID.String()) {
 				t.Errorf("log leaks request or storage details: %s", logs.String())
 			}
 			if tt.logPart != "" && (!strings.Contains(logs.String(), `route="GET /api/v1/merchants/{id}"`) || !strings.Contains(logs.String(), tt.logPart)) {
@@ -244,23 +297,28 @@ func TestCatalogErrorsHideDetails(t *testing.T) {
 	}
 }
 
-func TestCatalogUnmatchedPath(t *testing.T) {
+func TestCatalogRoutingFailuresAreNotCached(t *testing.T) {
 	h := mustHandler(t, nil, nil, nil)
-	for _, target := range []string{"/api/v1", "/api/v1/merchants/", "/api/v1/promocodes/", "/api/v1/promo-codes", "/api/v1/promo-codes/" + promoID} {
+	for _, target := range []string{"/api/v1", "/api/v1/", "/api/v1/merchants/", "/api/v1/promocodes/", "/api/v1/promo-codes", "/api/v1/promo-codes/" + promoID.String()} {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, target, nil))
-		if w.Code != http.StatusNotFound {
-			t.Errorf("%s: status = %d, want %d", target, w.Code, http.StatusNotFound)
+		if w.Code != http.StatusNotFound || w.Header().Get("Cache-Control") != "no-store" {
+			t.Errorf("%s: response = %d, headers = %v; want 404 no-store", target, w.Code, w.Header())
 		}
 	}
-}
 
-func TestCatalogRejectsPost(t *testing.T) {
-	h := mustHandler(t, nil, nil, nil)
+	for _, method := range []string{http.MethodPost, http.MethodHead} {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(method, "/api/v1/promocodes", nil))
+		if w.Code != http.StatusMethodNotAllowed || w.Header().Get("Cache-Control") != "no-store" || w.Header().Get("Allow") != "GET" {
+			t.Errorf("%s: response = %d, headers = %v; want 405 no-store with GET allowed", method, w.Code, w.Header())
+		}
+	}
+
 	w := httptest.NewRecorder()
-	h.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/v1/promocodes", nil))
-	if w.Code != http.StatusMethodNotAllowed {
-		t.Errorf("status = %d, want %d", w.Code, http.StatusMethodNotAllowed)
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodOptions, "/api/v1/promocodes/"+promoID.String(), nil))
+	if w.Code != http.StatusNoContent || w.Header().Get("Cache-Control") != "no-store" || w.Header().Get("Access-Control-Allow-Methods") != "DELETE,GET,PATCH" {
+		t.Errorf("OPTIONS: response = %d, headers = %v; want 204 no-store with DELETE, GET and PATCH allowed", w.Code, w.Header())
 	}
 }
 
@@ -366,16 +424,16 @@ func getJSON[T any](t *testing.T, h http.Handler, target string, wantStatus int)
 
 type repositoryStub struct {
 	listMerchants  func(catalog.Page) ([]catalog.Merchant, error)
-	getMerchant    func(string) (catalog.Merchant, error)
+	getMerchant    func(uuid.UUID) (catalog.Merchant, error)
 	listPromoCodes func(catalog.PromoFilter) ([]catalog.PromoCode, error)
-	getPromoCode   func(string) (catalog.PromoCode, error)
+	getPromoCode   func(uuid.UUID) (catalog.PromoCode, error)
 }
 
 func (s repositoryStub) ListMerchants(_ context.Context, page catalog.Page) ([]catalog.Merchant, error) {
 	return s.listMerchants(page)
 }
 
-func (s repositoryStub) GetMerchant(_ context.Context, id string) (catalog.Merchant, error) {
+func (s repositoryStub) GetMerchant(_ context.Context, id uuid.UUID) (catalog.Merchant, error) {
 	return s.getMerchant(id)
 }
 
@@ -383,6 +441,6 @@ func (s repositoryStub) ListPromoCodes(_ context.Context, filter catalog.PromoFi
 	return s.listPromoCodes(filter)
 }
 
-func (s repositoryStub) GetPromoCode(_ context.Context, id string) (catalog.PromoCode, error) {
+func (s repositoryStub) GetPromoCode(_ context.Context, id uuid.UUID) (catalog.PromoCode, error) {
 	return s.getPromoCode(id)
 }

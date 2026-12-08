@@ -109,6 +109,55 @@ shutdown_timeout: 10s
 	}
 }
 
+func TestLoadCoreServiceCatalogWriteToken(t *testing.T) {
+	useConfig(t, `http_addr: ":8080"
+db_max_conns: 8
+startup_timeout: 5s
+shutdown_timeout: 10s
+catalog_write_token: ignored-from-file
+`)
+	t.Setenv("PROMOCODE_DATABASE_URL", "dbname=example")
+	for _, name := range []string{
+		"PROMOCODE_HTTP_ADDR", "PROMOCODE_DB_MAX_CONNS", "PROMOCODE_STARTUP_TIMEOUT", "PROMOCODE_SHUTDOWN_TIMEOUT",
+	} {
+		t.Setenv(name, "")
+	}
+
+	const (
+		envName = "PROMOCODE_CATALOG_WRITE_TOKEN"
+		token   = "Synthetic-only_Admin.Credential~+/012=="
+	)
+	for _, tc := range []struct {
+		name      string
+		value     string
+		wantError string
+	}{
+		{name: "disabled"},
+		{name: "preserved exactly", value: token},
+		{name: "too short", value: "short-token", wantError: "at least 32 bytes"},
+		{name: "leading whitespace", value: " " + token, wantError: "Bearer token alphabet"},
+		{name: "trailing whitespace", value: token + "\t", wantError: "Bearer token alphabet"},
+		{name: "internal whitespace", value: "A " + token, wantError: "Bearer token alphabet"},
+		{name: "invalid character", value: "!" + token, wantError: "Bearer token alphabet"},
+		{name: "internal equals", value: "A=" + token, wantError: "Bearer token alphabet"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv(envName, tc.value)
+			cfg, err := LoadCoreService()
+			if tc.wantError != "" {
+				if err == nil || !strings.Contains(err.Error(), envName) || !strings.Contains(err.Error(), tc.wantError) ||
+					strings.Contains(err.Error(), tc.value) || strings.Contains(err.Error(), token) {
+					t.Fatal("expected a safe token validation error")
+				}
+				return
+			}
+			if err != nil || cfg.CatalogWriteToken != tc.value {
+				t.Fatal("expected the configured token to be preserved exactly")
+			}
+		})
+	}
+}
+
 func TestDatabaseURLAcceptsExplicitTargets(t *testing.T) {
 	for _, name := range []string{"PROMOCODE_DATABASE_URL", "PGHOST", "PGPORT", "PGDATABASE", "PGSERVICE"} {
 		t.Setenv(name, "")

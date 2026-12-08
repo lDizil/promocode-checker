@@ -15,10 +15,10 @@ backend/
 │   ├── database/
 │   │   ├── postgres.go           # pgxpool для API, database/sql для Goose, готовность
 │   │   ├── migrations.go         # Настраивает Goose и путь к SQL
-│   │   └── migrations_test.go    # Применение, откат, защита старой истории
+│   │   └── migrations_test.go    # Применение, откат и готовность схемы
 │   ├── catalog/
 │   │   ├── model.go                # Доменные модели без JSON-тегов
-│   │   ├── service.go              # Валидация ID, списка и фильтров; контракт Repository
+│   │   ├── service.go              # Пагинация, фильтры и контракт Repository
 │   │   └── service_test.go
 │   ├── storage/postgres/
 │   │   ├── catalog.go              # Выполняет запросы и собирает данные каталога
@@ -31,8 +31,7 @@ backend/
 │       ├── oas/                    # Сервер и DTO, сгенерированные ogen
 │       └── httpapi_test.go
 ├── migrations/
-│   ├── 000001_core_schema.sql     # Таблицы каталога и проверок
-│   └── 000002_catalog_foreign_keys.sql
+│   └── 000001_core_schema.sql      # Таблицы, связи и публичные представления
 ├── testdata/demo_catalog.sql       # Вымышленные данные, загружаются вручную
 ├── config.yaml                     # Настройки без секретов
 ├── Dockerfile                      # Собирает две команды в один образ
@@ -104,4 +103,4 @@ Compose пробрасывает порт API только на loopback. `API_P
 - `catalog`: валидация входных данных и пагинация без БД.
 - `httpapi`: вызов ручек, JSON, HTTP-ошибки и readiness.
 - `postgres`: реальные запросы, фильтры, скрытие, сроки и выборка результатов на тестовой PostgreSQL; каждый тест откатывает свою транзакцию.
-- `migrations`: отдельная тестовая схема для проверки Goose и перехода со старого формата.
+- `migrations`: отдельная тестовая схема для проверки применения и отката начальной миграции Goose.

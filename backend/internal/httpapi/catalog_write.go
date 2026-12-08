@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
-	"net/http"
 
 	"github.com/ogen-go/ogen/ogenerrors"
 
@@ -33,23 +32,6 @@ func (a adminBearer) HandleAdminBearer(ctx context.Context, _ oas.OperationName,
 	return ctx, nil
 }
 
-type adminResponseWriter struct {
-	http.ResponseWriter
-}
-
-var _ http.ResponseWriter = adminResponseWriter{}
-
-func (w adminResponseWriter) WriteHeader(status int) {
-	if status == http.StatusUnauthorized {
-		w.Header().Set("WWW-Authenticate", "Bearer")
-	}
-	w.ResponseWriter.WriteHeader(status)
-}
-
-func (w adminResponseWriter) Unwrap() http.ResponseWriter {
-	return w.ResponseWriter
-}
-
 func (h *handler) UpdateMerchant(ctx context.Context, request *oas.MerchantPatch, params oas.UpdateMerchantParams) (oas.UpdateMerchantRes, error) {
 	patch := catalog.MerchantPatch{
 		Name:        optionalValue(request.Name.Get()),
@@ -57,7 +39,7 @@ func (h *handler) UpdateMerchant(ctx context.Context, request *oas.MerchantPatch
 		Description: nullableChange(request.Description),
 	}
 	if err := h.writer.UpdateMerchant(ctx, params.ID, patch); err != nil {
-		return nil, h.catalogError(ctx, "PATCH /api/v1/merchants/{id}", err)
+		return nil, err
 	}
 	return &oas.UpdateMerchantNoContent{}, nil
 }
@@ -70,37 +52,37 @@ func (h *handler) UpdatePromoCode(ctx context.Context, request *oas.PromoCodePat
 	}
 	if benefit, ok := request.Benefit.Get(); ok {
 		patch.Benefit = &catalog.Benefit{
-			Kind:     benefit.Kind,
+			Kind:     string(benefit.Kind),
 			Value:    optionalValue(benefit.Value.Get()),
-			Currency: optionalValue(benefit.Currency.Get()),
+			Currency: optionalString(benefit.Currency.Get()),
 		}
 	}
 	if conditions, ok := request.Conditions.Get(); ok {
 		patch.Conditions = &catalog.Conditions{
-			CustomerType:     conditions.CustomerType,
-			Platform:         conditions.Platform,
+			CustomerType:     string(conditions.CustomerType),
+			Platform:         string(conditions.Platform),
 			MinOrderMinor:    optionalValue(conditions.MinOrderMinor.Get()),
-			MinOrderCurrency: optionalValue(conditions.MinOrderCurrency.Get()),
+			MinOrderCurrency: optionalString(conditions.MinOrderCurrency.Get()),
 			IncludeProducts:  conditions.IncludeProducts,
 			ExcludeProducts:  conditions.ExcludeProducts,
 		}
 	}
 	if err := h.writer.UpdatePromoCode(ctx, params.ID, patch); err != nil {
-		return nil, h.catalogError(ctx, "PATCH /api/v1/promocodes/{id}", err)
+		return nil, err
 	}
 	return &oas.UpdatePromoCodeNoContent{}, nil
 }
 
 func (h *handler) HideMerchant(ctx context.Context, params oas.HideMerchantParams) (oas.HideMerchantRes, error) {
 	if err := h.writer.HideMerchant(ctx, params.ID); err != nil {
-		return nil, h.catalogError(ctx, "DELETE /api/v1/merchants/{id}", err)
+		return nil, err
 	}
 	return &oas.HideMerchantNoContent{}, nil
 }
 
 func (h *handler) HidePromoCode(ctx context.Context, params oas.HidePromoCodeParams) (oas.HidePromoCodeRes, error) {
 	if err := h.writer.HidePromoCode(ctx, params.ID); err != nil {
-		return nil, h.catalogError(ctx, "DELETE /api/v1/promocodes/{id}", err)
+		return nil, err
 	}
 	return &oas.HidePromoCodeNoContent{}, nil
 }
@@ -110,6 +92,10 @@ func optionalValue[T any](value T, set bool) *T {
 		return nil
 	}
 	return &value
+}
+
+func optionalString[T ~string](value T, set bool) *string {
+	return optionalValue(string(value), set)
 }
 
 func nullableChange[T any](value interface {

@@ -2,12 +2,14 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"strings"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/lDizil/promocode-checker/backend/internal/catalog"
 	"github.com/lDizil/promocode-checker/backend/internal/storage/postgres/catalogsql"
@@ -24,7 +26,7 @@ func NewCatalog(db catalogsql.DBTX) *CatalogStore {
 }
 
 func (s *CatalogStore) ListMerchants(ctx context.Context, page catalog.Page) ([]catalog.Merchant, error) {
-	rows, err := s.queries.FindMerchants(ctx, catalogsql.FindMerchantsParams{
+	rows, err := s.queries.ListMerchants(ctx, catalogsql.ListMerchantsParams{
 		PageOffset: int64(page.Offset),
 		PageSize:   int64(page.Limit),
 	})
@@ -39,20 +41,20 @@ func (s *CatalogStore) ListMerchants(ctx context.Context, page catalog.Page) ([]
 	return merchants, nil
 }
 
-func (s *CatalogStore) GetMerchant(ctx context.Context, id string) (catalog.Merchant, error) {
-	rows, err := s.queries.FindMerchants(ctx, catalogsql.FindMerchantsParams{ID: &id, PageSize: 1})
+func (s *CatalogStore) GetMerchant(ctx context.Context, id uuid.UUID) (catalog.Merchant, error) {
+	row, err := s.queries.GetMerchant(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return catalog.Merchant{}, catalog.ErrNotFound
+	}
 	if err != nil {
 		return catalog.Merchant{}, fmt.Errorf("get merchant: %w", err)
 	}
-	if len(rows) == 0 {
-		return catalog.Merchant{}, catalog.ErrNotFound
-	}
-	return mapMerchant(rows[0]), nil
+	return mapMerchant(row), nil
 }
 
 func (s *CatalogStore) ListPromoCodes(ctx context.Context, filter catalog.PromoFilter) ([]catalog.PromoCode, error) {
-	rows, err := s.queries.FindPromoCodes(ctx, catalogsql.FindPromoCodesParams{
-		MerchantID: nonEmptyText(filter.MerchantID),
+	rows, err := s.queries.ListPromoCodes(ctx, catalogsql.ListPromoCodesParams{
+		MerchantID: filter.MerchantID,
 		Category:   filter.Category,
 		Search:     filter.Query,
 		PageOffset: int64(filter.Page.Offset),
@@ -69,18 +71,18 @@ func (s *CatalogStore) ListPromoCodes(ctx context.Context, filter catalog.PromoF
 	return codes, nil
 }
 
-func (s *CatalogStore) GetPromoCode(ctx context.Context, id string) (catalog.PromoCode, error) {
-	rows, err := s.queries.FindPromoCodes(ctx, catalogsql.FindPromoCodesParams{ID: &id, PageSize: 1})
+func (s *CatalogStore) GetPromoCode(ctx context.Context, id uuid.UUID) (catalog.PromoCode, error) {
+	row, err := s.queries.GetPromoCode(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return catalog.PromoCode{}, catalog.ErrNotFound
+	}
 	if err != nil {
 		return catalog.PromoCode{}, fmt.Errorf("get promo code: %w", err)
 	}
-	if len(rows) == 0 {
-		return catalog.PromoCode{}, catalog.ErrNotFound
-	}
-	return mapPromoCode(rows[0]), nil
+	return mapPromoCode(row), nil
 }
 
-func mapMerchant(row catalogsql.FindMerchantsRow) catalog.Merchant {
+func mapMerchant(row catalogsql.PublicMerchant) catalog.Merchant {
 	return catalog.Merchant{
 		ID:          row.ID,
 		Name:        row.Name,
@@ -89,7 +91,7 @@ func mapMerchant(row catalogsql.FindMerchantsRow) catalog.Merchant {
 	}
 }
 
-func mapPromoCode(row catalogsql.FindPromoCodesRow) catalog.PromoCode {
+func mapPromoCode(row catalogsql.PublicPromoCode) catalog.PromoCode {
 	code := catalog.PromoCode{
 		ID:         row.ID,
 		MerchantID: row.MerchantID,
@@ -97,7 +99,7 @@ func mapPromoCode(row catalogsql.FindPromoCodesRow) catalog.PromoCode {
 		Category:   row.Category,
 		Benefit: catalog.Benefit{
 			Kind:     row.BenefitKind,
-			Value:    nonEmptyText(row.BenefitValue),
+			Value:    row.BenefitValue,
 			Currency: row.Currency,
 		},
 		Conditions: catalog.Conditions{
@@ -108,8 +110,8 @@ func mapPromoCode(row catalogsql.FindPromoCodesRow) catalog.PromoCode {
 			IncludeProducts:  row.IncludeProducts,
 			ExcludeProducts:  row.ExcludeProducts,
 		},
-		ValidFrom:  publicTime(row.ValidFrom),
-		ValidUntil: publicTime(row.ValidUntil),
+		ValidFrom:  utcTime(row.ValidFrom),
+		ValidUntil: utcTime(row.ValidUntil),
 	}
 
 	if row.TargetURL != nil {
@@ -119,28 +121,22 @@ func mapPromoCode(row catalogsql.FindPromoCodesRow) catalog.PromoCode {
 		code.ApplyURL = safeHTTPURL(row.SiteURL)
 	}
 	if row.SourceURL != nil {
-		code.SourceURL = nonEmptyText(safeHTTPURL(*row.SourceURL))
+		if source := safeHTTPURL(*row.SourceURL); source != "" {
+			code.SourceURL = &source
+		}
 	}
-	if finished := publicTime(row.CheckFinishedAt); finished != nil && row.CheckMethod != "" && row.CheckStatus != "" {
+	if row.CheckFinishedAt != nil && row.CheckMethod != nil && row.CheckStatus != nil {
 		code.Verification = &catalog.Check{
-			Method:     row.CheckMethod,
-			Status:     row.CheckStatus,
-			FinishedAt: *finished,
+			Method:     *row.CheckMethod,
+			Status:     *row.CheckStatus,
+			FinishedAt: row.CheckFinishedAt.UTC(),
 			Context: catalog.CheckContext{
-				CustomerType: nonEmptyText(row.CheckCustomerType),
-				Platform:     nonEmptyText(row.CheckPlatform),
+				CustomerType: row.CheckCustomerType,
+				Platform:     row.CheckPlatform,
 			},
-			ReasonCode: nonEmptyText(row.CheckReasonCode),
 		}
 	}
 	return code
-}
-
-func nonEmptyText(value string) *string {
-	if value == "" {
-		return nil
-	}
-	return &value
 }
 
 func safeHTTPURL(value string) string {
@@ -155,13 +151,10 @@ func safeHTTPURL(value string) string {
 	return value
 }
 
-func publicTime(ts pgtype.Timestamptz) *time.Time {
-	if !ts.Valid || ts.InfinityModifier != pgtype.Finite {
+func utcTime(ts *time.Time) *time.Time {
+	if ts == nil {
 		return nil
 	}
-	value := ts.Time.UTC()
-	if year := value.Year(); year < 1 || year > 9999 {
-		return nil
-	}
+	value := ts.UTC()
 	return &value
 }

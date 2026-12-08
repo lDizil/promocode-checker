@@ -1,17 +1,21 @@
 package catalog
 
-import "time"
+import (
+	"time"
+
+	"github.com/google/uuid"
+)
 
 type Merchant struct {
-	ID          string
+	ID          uuid.UUID
 	Name        string
 	SiteURL     string
 	Description *string
 }
 
 type PromoCode struct {
-	ID           string
-	MerchantID   string
+	ID           uuid.UUID
+	MerchantID   uuid.UUID
 	Code         string
 	Category     string
 	Benefit      Benefit
@@ -41,7 +45,6 @@ type Conditions struct {
 type Check struct {
 	Method     string
 	Status     string
-	ReasonCode *string
 	FinishedAt time.Time
 	Context    CheckContext
 }
@@ -58,7 +61,7 @@ type Page struct {
 
 type PromoFilter struct {
 	Page       Page
-	MerchantID string
+	MerchantID *uuid.UUID
 	Category   string
 	Query      string
 }

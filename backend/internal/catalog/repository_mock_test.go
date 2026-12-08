@@ -7,6 +7,7 @@ package catalog
 import (
 	"context"
 
+	"github.com/google/uuid"
 	mock "github.com/stretchr/testify/mock"
 )
 
@@ -47,7 +48,7 @@ func (_m *MockRepository) EXPECT() *MockRepository_Expecter {
 }
 
 // GetMerchant provides a mock function for the type MockRepository
-func (_mock *MockRepository) GetMerchant(ctx context.Context, id string) (Merchant, error) {
+func (_mock *MockRepository) GetMerchant(ctx context.Context, id uuid.UUID) (Merchant, error) {
 	ret := _mock.Called(ctx, id)
 
 	if len(ret) == 0 {
@@ -56,15 +57,15 @@ func (_mock *MockRepository) GetMerchant(ctx context.Context, id string) (Mercha
 
 	var r0 Merchant
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, string) (Merchant, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID) (Merchant, error)); ok {
 		return returnFunc(ctx, id)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, string) Merchant); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID) Merchant); ok {
 		r0 = returnFunc(ctx, id)
 	} else {
 		r0 = ret.Get(0).(Merchant)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, string) error); ok {
+	if returnFunc, ok := ret.Get(1).(func(context.Context, uuid.UUID) error); ok {
 		r1 = returnFunc(ctx, id)
 	} else {
 		r1 = ret.Error(1)
@@ -79,20 +80,20 @@ type MockRepository_GetMerchant_Call struct {
 
 // GetMerchant is a helper method to define mock.On call
 //   - ctx context.Context
-//   - id string
+//   - id uuid.UUID
 func (_e *MockRepository_Expecter) GetMerchant(ctx any, id any) *MockRepository_GetMerchant_Call {
 	return &MockRepository_GetMerchant_Call{Call: _e.mock.On("GetMerchant", ctx, id)}
 }
 
-func (_c *MockRepository_GetMerchant_Call) Run(run func(ctx context.Context, id string)) *MockRepository_GetMerchant_Call {
+func (_c *MockRepository_GetMerchant_Call) Run(run func(ctx context.Context, id uuid.UUID)) *MockRepository_GetMerchant_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 string
+		var arg1 uuid.UUID
 		if args[1] != nil {
-			arg1 = args[1].(string)
+			arg1 = args[1].(uuid.UUID)
 		}
 		run(
 			arg0,
@@ -107,13 +108,13 @@ func (_c *MockRepository_GetMerchant_Call) Return(merchant Merchant, err error) 
 	return _c
 }
 
-func (_c *MockRepository_GetMerchant_Call) RunAndReturn(run func(ctx context.Context, id string) (Merchant, error)) *MockRepository_GetMerchant_Call {
+func (_c *MockRepository_GetMerchant_Call) RunAndReturn(run func(ctx context.Context, id uuid.UUID) (Merchant, error)) *MockRepository_GetMerchant_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // GetPromoCode provides a mock function for the type MockRepository
-func (_mock *MockRepository) GetPromoCode(ctx context.Context, id string) (PromoCode, error) {
+func (_mock *MockRepository) GetPromoCode(ctx context.Context, id uuid.UUID) (PromoCode, error) {
 	ret := _mock.Called(ctx, id)
 
 	if len(ret) == 0 {
@@ -122,15 +123,15 @@ func (_mock *MockRepository) GetPromoCode(ctx context.Context, id string) (Promo
 
 	var r0 PromoCode
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, string) (PromoCode, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID) (PromoCode, error)); ok {
 		return returnFunc(ctx, id)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, string) PromoCode); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID) PromoCode); ok {
 		r0 = returnFunc(ctx, id)
 	} else {
 		r0 = ret.Get(0).(PromoCode)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, string) error); ok {
+	if returnFunc, ok := ret.Get(1).(func(context.Context, uuid.UUID) error); ok {
 		r1 = returnFunc(ctx, id)
 	} else {
 		r1 = ret.Error(1)
@@ -145,20 +146,20 @@ type MockRepository_GetPromoCode_Call struct {
 
 // GetPromoCode is a helper method to define mock.On call
 //   - ctx context.Context
-//   - id string
+//   - id uuid.UUID
 func (_e *MockRepository_Expecter) GetPromoCode(ctx any, id any) *MockRepository_GetPromoCode_Call {
 	return &MockRepository_GetPromoCode_Call{Call: _e.mock.On("GetPromoCode", ctx, id)}
 }
 
-func (_c *MockRepository_GetPromoCode_Call) Run(run func(ctx context.Context, id string)) *MockRepository_GetPromoCode_Call {
+func (_c *MockRepository_GetPromoCode_Call) Run(run func(ctx context.Context, id uuid.UUID)) *MockRepository_GetPromoCode_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 string
+		var arg1 uuid.UUID
 		if args[1] != nil {
-			arg1 = args[1].(string)
+			arg1 = args[1].(uuid.UUID)
 		}
 		run(
 			arg0,
@@ -173,7 +174,7 @@ func (_c *MockRepository_GetPromoCode_Call) Return(promoCode PromoCode, err erro
 	return _c
 }
 
-func (_c *MockRepository_GetPromoCode_Call) RunAndReturn(run func(ctx context.Context, id string) (PromoCode, error)) *MockRepository_GetPromoCode_Call {
+func (_c *MockRepository_GetPromoCode_Call) RunAndReturn(run func(ctx context.Context, id uuid.UUID) (PromoCode, error)) *MockRepository_GetPromoCode_Call {
 	_c.Call.Return(run)
 	return _c
 }

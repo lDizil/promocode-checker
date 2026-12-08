@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +14,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/lDizil/promocode-checker/backend/internal/catalog"
 )
@@ -36,10 +39,10 @@ func TestCatalogWritesRequireBearer(t *testing.T) {
 			var logs bytes.Buffer
 			h := newWriteHandler(t, writerStub{}, tt.token, slog.New(slog.NewTextHandler(&logs, nil)))
 			for _, request := range []struct{ method, target, body string }{
-				{http.MethodPatch, "/api/v1/merchants/" + merchantID, `{"name":"Example Shop"}`},
-				{http.MethodDelete, "/api/v1/merchants/" + merchantID, ""},
-				{http.MethodPatch, "/api/v1/promocodes/" + promoID, `{"target_url":null}`},
-				{http.MethodDelete, "/api/v1/promocodes/" + promoID, ""},
+				{http.MethodPatch, "/api/v1/merchants/" + merchantID.String(), `{"name":"Example Shop"}`},
+				{http.MethodDelete, "/api/v1/merchants/" + merchantID.String(), ""},
+				{http.MethodPatch, "/api/v1/promocodes/" + promoID.String(), `{"target_url":null}`},
+				{http.MethodDelete, "/api/v1/promocodes/" + promoID.String(), ""},
 				{http.MethodPatch, "/api/v1/promocodes/not-a-uuid", `{"sensitive-request":`},
 			} {
 				w := performCatalogWrite(t, h, request.method, request.target, tt.credential, request.body)
@@ -81,7 +84,7 @@ func TestCatalogPatchMerchant(t *testing.T) {
 		patches []catalog.MerchantPatch
 	)
 	h := newWriteHandler(t, writerStub{
-		updateMerchant: func(id string, patch catalog.MerchantPatch) error {
+		updateMerchant: func(id uuid.UUID, patch catalog.MerchantPatch) error {
 			if id != merchantID {
 				t.Fatalf("merchant id = %q, want %q", id, merchantID)
 			}
@@ -95,7 +98,7 @@ func TestCatalogPatchMerchant(t *testing.T) {
 		`{"description":null}`,
 		`{"description":"Updated description"}`,
 	} {
-		w := performCatalogWrite(t, h, http.MethodPatch, "/api/v1/merchants/"+merchantID, "bearer "+testAdminToken, body)
+		w := performCatalogWrite(t, h, http.MethodPatch, "/api/v1/merchants/"+merchantID.String(), "bearer "+testAdminToken, body)
 		assertCatalogWriteNoContent(t, w)
 	}
 
@@ -120,7 +123,7 @@ func TestCatalogPatchPromoCode(t *testing.T) {
 		target              = "https://shop.example/discount"
 	)
 	h := newWriteHandler(t, writerStub{
-		updatePromoCode: func(id string, patch catalog.PromoCodePatch) error {
+		updatePromoCode: func(id uuid.UUID, patch catalog.PromoCodePatch) error {
 			if id != promoID {
 				t.Fatalf("promo code id = %q, want %q", id, promoID)
 			}
@@ -143,7 +146,7 @@ func TestCatalogPatchPromoCode(t *testing.T) {
 		}`,
 		`{"target_url":null}`,
 	} {
-		w := performCatalogWrite(t, h, http.MethodPatch, "/api/v1/promocodes/"+promoID, "Bearer "+testAdminToken, body)
+		w := performCatalogWrite(t, h, http.MethodPatch, "/api/v1/promocodes/"+promoID.String(), "Bearer "+testAdminToken, body)
 		assertCatalogWriteNoContent(t, w)
 	}
 
@@ -169,21 +172,21 @@ func TestCatalogPatchPromoCode(t *testing.T) {
 func TestCatalogDeleteHidesResources(t *testing.T) {
 	var calls []string
 	h := newWriteHandler(t, writerStub{
-		hideMerchant: func(id string) error {
-			calls = append(calls, "merchant:"+id)
+		hideMerchant: func(id uuid.UUID) error {
+			calls = append(calls, "merchant:"+id.String())
 			return nil
 		},
-		hidePromoCode: func(id string) error {
-			calls = append(calls, "promo:"+id)
+		hidePromoCode: func(id uuid.UUID) error {
+			calls = append(calls, "promo:"+id.String())
 			return nil
 		},
 	}, testAdminToken, nil)
 
-	for _, target := range []string{"/api/v1/merchants/" + merchantID, "/api/v1/promocodes/" + promoID} {
+	for _, target := range []string{"/api/v1/merchants/" + merchantID.String(), "/api/v1/promocodes/" + promoID.String()} {
 		w := performCatalogWrite(t, h, http.MethodDelete, target, "Bearer "+testAdminToken, "")
 		assertCatalogWriteNoContent(t, w)
 	}
-	if want := []string{"merchant:" + merchantID, "promo:" + promoID}; !reflect.DeepEqual(calls, want) {
+	if want := []string{"merchant:" + merchantID.String(), "promo:" + promoID.String()}; !reflect.DeepEqual(calls, want) {
 		t.Errorf("calls = %q, want %q", calls, want)
 	}
 }
@@ -195,21 +198,100 @@ func TestCatalogPatchRejectsInvalidBodies(t *testing.T) {
 		target string
 		body   string
 	}{
-		{"missing", "/api/v1/merchants/" + merchantID, ""},
-		{"empty object", "/api/v1/merchants/" + merchantID, `{}`},
-		{"null name", "/api/v1/merchants/" + merchantID, `{"name":null}`},
-		{"merchant id", "/api/v1/merchants/" + merchantID, `{"name":"Shop","id":"sensitive-input"}`},
-		{"promo code", "/api/v1/promocodes/" + promoID, `{"code":"sensitive-input"}`},
-		{"response field", "/api/v1/promocodes/" + promoID, `{"apply_url":"https://example.test"}`},
-		{"partial conditions", "/api/v1/promocodes/" + promoID, `{"conditions":{"platform":"web"}}`},
-		{"nested unknown field", "/api/v1/promocodes/" + promoID, `{"benefit":{"kind":"percent","extra":"sensitive-input"}}`},
-		{"invalid date", "/api/v1/promocodes/" + promoID, `{"valid_from":"sensitive-input"}`},
-		{"trailing JSON", "/api/v1/merchants/" + merchantID, `{"name":"Shop"} {"description":"sensitive-input"}`},
-		{"oversized body", "/api/v1/merchants/" + merchantID, `{"name":"Shop"}` + strings.Repeat(" ", 64<<10)},
+		{"missing", "/api/v1/merchants/" + merchantID.String(), ""},
+		{"empty object", "/api/v1/merchants/" + merchantID.String(), `{}`},
+		{"null name", "/api/v1/merchants/" + merchantID.String(), `{"name":null}`},
+		{"merchant id", "/api/v1/merchants/" + merchantID.String(), `{"name":"Shop","id":"sensitive-input"}`},
+		{"promo code", "/api/v1/promocodes/" + promoID.String(), `{"code":"sensitive-input"}`},
+		{"response field", "/api/v1/promocodes/" + promoID.String(), `{"apply_url":"https://example.test"}`},
+		{"nested unknown field", "/api/v1/promocodes/" + promoID.String(), `{"benefit":{"kind":"percent","extra":"sensitive-input"}}`},
+		{"invalid date", "/api/v1/promocodes/" + promoID.String(), `{"valid_from":"sensitive-input"}`},
+		{"trailing JSON", "/api/v1/merchants/" + merchantID.String(), `{"name":"Shop"} {"description":"sensitive-input"}`},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			w := performCatalogWrite(t, h, http.MethodPatch, tt.target, "Bearer "+testAdminToken, tt.body)
 			assertCatalogWriteError(t, w, http.StatusBadRequest, "invalid request body")
+		})
+	}
+}
+
+func TestCatalogPatchTransportErrors(t *testing.T) {
+	var writes int
+	h := newWriteHandler(t, writerStub{updateMerchant: func(uuid.UUID, catalog.MerchantPatch) error {
+		writes++
+		return nil
+	}}, testAdminToken, nil)
+	const body = `{"name":"Shop"}`
+	exact := body + strings.Repeat(" ", (64<<10)-len(body))
+	for _, tt := range []struct {
+		name, body, contentType, authorization string
+		streaming                              bool
+		status                                 int
+		message                                string
+	}{
+		{"at limit", exact, "application/json; charset=utf-8", "Bearer " + testAdminToken, false, http.StatusNoContent, ""},
+		{"over limit", exact + " ", "application/json", "Bearer " + testAdminToken, false, http.StatusRequestEntityTooLarge, "request body exceeds 64 KiB"},
+		{"over limit without length", exact + " ", "application/json", "Bearer " + testAdminToken, true, http.StatusRequestEntityTooLarge, "request body exceeds 64 KiB"},
+		{"unsupported media", body, "text/sensitive-input", "Bearer " + testAdminToken, false, http.StatusUnsupportedMediaType, "request body must use application/json"},
+		{"missing media with body", body, "", "Bearer " + testAdminToken, false, http.StatusUnsupportedMediaType, "request body must use application/json"},
+		{"auth first for missing media", body, "", "", false, http.StatusUnauthorized, "unauthorized"},
+		{"auth first", exact + " ", "text/sensitive-input", "", false, http.StatusUnauthorized, "unauthorized"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPatch, "/api/v1/merchants/"+merchantID.String(), strings.NewReader(tt.body))
+			if tt.streaming {
+				req.ContentLength = -1
+			}
+			if tt.status == http.StatusUnauthorized {
+				req.Body = io.NopCloser(unreadRequestBody{t})
+			}
+			req.Header.Set("Content-Type", tt.contentType)
+			req.Header.Set("Authorization", tt.authorization)
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, req)
+			if tt.status == http.StatusNoContent {
+				assertCatalogWriteNoContent(t, w)
+				return
+			}
+			assertCatalogWriteError(t, w, tt.status, tt.message)
+			wantChallenge := ""
+			if tt.status == http.StatusUnauthorized {
+				wantChallenge = "Bearer"
+			}
+			if got := w.Header().Get("WWW-Authenticate"); got != wantChallenge {
+				t.Errorf("WWW-Authenticate = %q, want %q", got, wantChallenge)
+			}
+			if got := w.Header().Get("Cache-Control"); got != "no-store" {
+				t.Errorf("Cache-Control = %q, want no-store", got)
+			}
+		})
+	}
+	if writes != 1 {
+		t.Errorf("writes = %d, want only one valid request", writes)
+	}
+}
+
+type unreadRequestBody struct{ t *testing.T }
+
+func (b unreadRequestBody) Read([]byte) (int, error) {
+	b.t.Error("request body read before auth")
+	return 0, io.EOF
+}
+
+func TestCatalogPatchSchemaConstraints(t *testing.T) {
+	h := newWriteHandler(t, writerStub{}, testAdminToken, nil)
+	for _, tt := range []struct{ name, path, body, field string }{
+		{"merchant name too long", "/merchants/" + merchantID.String(), `{"name":"` + strings.Repeat("я", 201) + `"}`, "name"},
+		{"benefit kind", "/promocodes/" + promoID.String(), `{"benefit":{"kind":"sensitive-input"}}`, "benefit.kind"},
+		{"decimal syntax", "/promocodes/" + promoID.String(), `{"benefit":{"kind":"percent","value":"1e1"}}`, "benefit.value"},
+		{"currency pattern", "/promocodes/" + promoID.String(), `{"benefit":{"kind":"fixed","value":"10","currency":"rub"}}`, "benefit.currency"},
+		{"missing required condition", "/promocodes/" + promoID.String(), `{"conditions":{"platform":"web"}}`, "conditions.customer_type"},
+		{"conditions enum", "/promocodes/" + promoID.String(), `{"conditions":{"customer_type":"unknown","platform":"sensitive-input"}}`, "conditions.platform"},
+		{"product count", "/promocodes/" + promoID.String(), `{"conditions":{"customer_type":"all","platform":"both","include_products":[` + strings.Repeat(`"phone",`, 100) + `"case"]}}`, "conditions.include_products"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			w := performCatalogWrite(t, h, http.MethodPatch, "/api/v1"+tt.path, "Bearer "+testAdminToken, tt.body)
+			assertCatalogWriteError(t, w, http.StatusBadRequest, "invalid request body: "+tt.field)
 		})
 	}
 }
@@ -226,12 +308,12 @@ func TestCatalogWriteErrorsHideDetails(t *testing.T) {
 	} {
 		t.Run(tt.message, func(t *testing.T) {
 			var logs bytes.Buffer
-			h := newWriteHandler(t, writerStub{hideMerchant: func(string) error {
+			h := newWriteHandler(t, writerStub{hideMerchant: func(uuid.UUID) error {
 				return tt.err
 			}}, testAdminToken, slog.New(slog.NewTextHandler(&logs, nil)))
-			w := performCatalogWrite(t, h, http.MethodDelete, "/api/v1/merchants/"+merchantID, "Bearer "+testAdminToken, "")
+			w := performCatalogWrite(t, h, http.MethodDelete, "/api/v1/merchants/"+merchantID.String(), "Bearer "+testAdminToken, "")
 			assertCatalogWriteError(t, w, tt.status, tt.message)
-			if strings.Contains(logs.String(), "sensitive-") || strings.Contains(logs.String(), testAdminToken) || strings.Contains(logs.String(), merchantID) {
+			if strings.Contains(logs.String(), "sensitive-") || strings.Contains(logs.String(), testAdminToken) || strings.Contains(logs.String(), merchantID.String()) {
 				t.Errorf("log leaks request or storage details: %s", &logs)
 			}
 			if tt.status == http.StatusInternalServerError && !strings.Contains(logs.String(), `route="DELETE /api/v1/merchants/{id}"`) {
@@ -290,24 +372,24 @@ func assertCatalogWriteError(t *testing.T, w *httptest.ResponseRecorder, status 
 
 // An unconfigured write is unexpected and fails the test.
 type writerStub struct {
-	updateMerchant  func(string, catalog.MerchantPatch) error
-	updatePromoCode func(string, catalog.PromoCodePatch) error
-	hideMerchant    func(string) error
-	hidePromoCode   func(string) error
+	updateMerchant  func(uuid.UUID, catalog.MerchantPatch) error
+	updatePromoCode func(uuid.UUID, catalog.PromoCodePatch) error
+	hideMerchant    func(uuid.UUID) error
+	hidePromoCode   func(uuid.UUID) error
 }
 
-func (w writerStub) UpdateMerchant(_ context.Context, id string, patch catalog.MerchantPatch) error {
+func (w writerStub) UpdateMerchant(_ context.Context, id uuid.UUID, patch catalog.MerchantPatch) error {
 	return w.updateMerchant(id, patch)
 }
 
-func (w writerStub) UpdatePromoCode(_ context.Context, id string, patch catalog.PromoCodePatch) error {
+func (w writerStub) UpdatePromoCode(_ context.Context, id uuid.UUID, patch catalog.PromoCodePatch) error {
 	return w.updatePromoCode(id, patch)
 }
 
-func (w writerStub) HideMerchant(_ context.Context, id string) error {
+func (w writerStub) HideMerchant(_ context.Context, id uuid.UUID) error {
 	return w.hideMerchant(id)
 }
 
-func (w writerStub) HidePromoCode(_ context.Context, id string) error {
+func (w writerStub) HidePromoCode(_ context.Context, id uuid.UUID) error {
 	return w.hidePromoCode(id)
 }

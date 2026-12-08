@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -29,12 +30,12 @@ func TestListPromoCodesNormalizesFiltersAndReturnsEmptySlice(t *testing.T) {
 	t.Parallel()
 
 	repo := NewMockRepository(t)
-	const merchantID = "8a19ca35-3c08-4601-8c31-139a2253a9aa"
+	merchantID := uuid.MustParse("8a19ca35-3c08-4601-8c31-139a2253a9aa")
 	repo.EXPECT().ListPromoCodes(t.Context(), PromoFilter{
-		Page: Page{Limit: defaultLimit + 1}, MerchantID: merchantID, Category: "food", Query: "SAVE",
+		Page: Page{Limit: defaultLimit + 1}, MerchantID: &merchantID, Category: "food", Query: "SAVE",
 	}).Return(nil, nil).Once()
 
-	filter := PromoFilter{MerchantID: merchantID, Category: " food ", Query: " SAVE "}
+	filter := PromoFilter{MerchantID: &merchantID, Category: " food ", Query: " SAVE "}
 	result, err := New(repo).ListPromoCodes(t.Context(), filter)
 	require.NoError(t, err)
 
@@ -51,7 +52,6 @@ func TestListPromoCodesRejectsInvalidInputBeforeQuery(t *testing.T) {
 		{name: "negative limit", filter: PromoFilter{Page: Page{Limit: -1}}},
 		{name: "too many items", filter: PromoFilter{Page: Page{Limit: maxLimit + 1}}},
 		{name: "large offset", filter: PromoFilter{Page: Page{Offset: maxOffset + 1}}},
-		{name: "merchant ID", filter: PromoFilter{MerchantID: "not-an-id"}},
 		{name: "long query", filter: PromoFilter{Query: strings.Repeat("я", maxQueryLen+1)}},
 		{name: "long category", filter: PromoFilter{Category: strings.Repeat("a", maxCategoryLen+1)}},
 		{name: "null byte", filter: PromoFilter{Query: "promo\x00code"}},
@@ -66,21 +66,4 @@ func TestListPromoCodesRejectsInvalidInputBeforeQuery(t *testing.T) {
 			repo.AssertNumberOfCalls(t, "ListPromoCodes", 0)
 		})
 	}
-}
-
-func TestGetMerchantDistinguishesInvalidAndMissingID(t *testing.T) {
-	t.Parallel()
-
-	repo := NewMockRepository(t)
-	service := New(repo)
-
-	_, err := service.GetMerchant(t.Context(), "not-an-id")
-	require.ErrorIs(t, err, ErrInvalidInput)
-
-	repo.AssertNumberOfCalls(t, "GetMerchant", 0)
-
-	const missingID = "65d80d78-e867-4ea6-9d6c-031286aec22f"
-	repo.EXPECT().GetMerchant(t.Context(), missingID).Return(Merchant{}, ErrNotFound).Once()
-	_, err = service.GetMerchant(t.Context(), missingID)
-	require.ErrorIs(t, err, ErrNotFound)
 }

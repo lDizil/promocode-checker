@@ -15,8 +15,9 @@ import (
 )
 
 type CoreService struct {
-	HTTP     HTTP
-	Database Database
+	HTTP              HTTP
+	Database          Database
+	CatalogWriteToken string
 }
 
 type HTTP struct {
@@ -68,6 +69,10 @@ func LoadCoreService() (CoreService, error) {
 	if err != nil {
 		return CoreService{}, err
 	}
+	writeToken, err := catalogWriteToken()
+	if err != nil {
+		return CoreService{}, err
+	}
 
 	return CoreService{
 		HTTP: HTTP{
@@ -79,7 +84,25 @@ func LoadCoreService() (CoreService, error) {
 			MaxConns:       int32(maxConns),
 			StartupTimeout: startup,
 		},
+		CatalogWriteToken: writeToken,
 	}, nil
+}
+
+var bearerTokenPattern = regexp.MustCompile(`^[A-Za-z0-9._~+/-]+=*$`)
+
+func catalogWriteToken() (string, error) {
+	const name = "PROMOCODE_CATALOG_WRITE_TOKEN"
+	value := os.Getenv(name)
+	if value == "" {
+		return "", nil
+	}
+	if len(value) < 32 {
+		return "", errors.New(name + " must be at least 32 bytes")
+	}
+	if !bearerTokenPattern.MatchString(value) {
+		return "", errors.New(name + " must use the Bearer token alphabet without whitespace")
+	}
+	return value, nil
 }
 
 func LoadMigrator() (Migrator, error) {

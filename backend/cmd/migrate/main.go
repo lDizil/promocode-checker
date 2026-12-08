@@ -46,7 +46,7 @@ func run(ctx context.Context, args []string, logger *slog.Logger) error {
 	}
 	defer db.Close()
 
-	provider, err := database.NewMigrator(ctx, db, cfg.MigrationsDir, logger)
+	provider, err := database.NewMigrator(db, cfg.MigrationsDir, logger)
 	if err != nil {
 		return err
 	}

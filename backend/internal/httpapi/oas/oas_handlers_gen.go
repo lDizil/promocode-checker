@@ -101,7 +101,7 @@ func (s *Server) handleGetMerchantRequest(args [1]string, argsEscaped bool, w ht
 		response, err = s.h.GetMerchant(ctx, params)
 	}
 	if err != nil {
-		if errRes, ok := errors.Into[*ErrorStatusCode](err); ok {
+		if errRes, ok := errors.Into[*DefaultErrorStatusCodeWithHeaders](err); ok {
 			if err := encodeErrorResponse(errRes, w); err != nil {
 				defer recordError("Internal", err)
 			}
@@ -199,7 +199,7 @@ func (s *Server) handleGetPromoCodeRequest(args [1]string, argsEscaped bool, w h
 		response, err = s.h.GetPromoCode(ctx, params)
 	}
 	if err != nil {
-		if errRes, ok := errors.Into[*ErrorStatusCode](err); ok {
+		if errRes, ok := errors.Into[*DefaultErrorStatusCodeWithHeaders](err); ok {
 			if err := encodeErrorResponse(errRes, w); err != nil {
 				defer recordError("Internal", err)
 			}
@@ -343,7 +343,7 @@ func (s *Server) handleHideMerchantRequest(args [1]string, argsEscaped bool, w h
 		response, err = s.h.HideMerchant(ctx, params)
 	}
 	if err != nil {
-		if errRes, ok := errors.Into[*ErrorStatusCode](err); ok {
+		if errRes, ok := errors.Into[*DefaultErrorStatusCodeWithHeaders](err); ok {
 			if err := encodeErrorResponse(errRes, w); err != nil {
 				defer recordError("Internal", err)
 			}
@@ -487,7 +487,7 @@ func (s *Server) handleHidePromoCodeRequest(args [1]string, argsEscaped bool, w 
 		response, err = s.h.HidePromoCode(ctx, params)
 	}
 	if err != nil {
-		if errRes, ok := errors.Into[*ErrorStatusCode](err); ok {
+		if errRes, ok := errors.Into[*DefaultErrorStatusCodeWithHeaders](err); ok {
 			if err := encodeErrorResponse(errRes, w); err != nil {
 				defer recordError("Internal", err)
 			}
@@ -589,7 +589,7 @@ func (s *Server) handleListMerchantsRequest(args [0]string, argsEscaped bool, w 
 		response, err = s.h.ListMerchants(ctx, params)
 	}
 	if err != nil {
-		if errRes, ok := errors.Into[*ErrorStatusCode](err); ok {
+		if errRes, ok := errors.Into[*DefaultErrorStatusCodeWithHeaders](err); ok {
 			if err := encodeErrorResponse(errRes, w); err != nil {
 				defer recordError("Internal", err)
 			}
@@ -703,7 +703,7 @@ func (s *Server) handleListPromoCodesRequest(args [0]string, argsEscaped bool, w
 		response, err = s.h.ListPromoCodes(ctx, params)
 	}
 	if err != nil {
-		if errRes, ok := errors.Into[*ErrorStatusCode](err); ok {
+		if errRes, ok := errors.Into[*DefaultErrorStatusCodeWithHeaders](err); ok {
 			if err := encodeErrorResponse(errRes, w); err != nil {
 				defer recordError("Internal", err)
 			}
@@ -865,7 +865,7 @@ func (s *Server) handleUpdateMerchantRequest(args [1]string, argsEscaped bool, w
 		response, err = s.h.UpdateMerchant(ctx, request, params)
 	}
 	if err != nil {
-		if errRes, ok := errors.Into[*ErrorStatusCode](err); ok {
+		if errRes, ok := errors.Into[*DefaultErrorStatusCodeWithHeaders](err); ok {
 			if err := encodeErrorResponse(errRes, w); err != nil {
 				defer recordError("Internal", err)
 			}
@@ -1027,7 +1027,7 @@ func (s *Server) handleUpdatePromoCodeRequest(args [1]string, argsEscaped bool, 
 		response, err = s.h.UpdatePromoCode(ctx, request, params)
 	}
 	if err != nil {
-		if errRes, ok := errors.Into[*ErrorStatusCode](err); ok {
+		if errRes, ok := errors.Into[*DefaultErrorStatusCodeWithHeaders](err); ok {
 			if err := encodeErrorResponse(errRes, w); err != nil {
 				defer recordError("Internal", err)
 			}

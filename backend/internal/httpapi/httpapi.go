@@ -7,8 +7,12 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"regexp"
+	"strings"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/lDizil/promocode-checker/backend/internal/catalog"
 	"github.com/lDizil/promocode-checker/backend/internal/httpapi/oas"
@@ -18,9 +22,9 @@ var sqlStatePattern = regexp.MustCompile(`^[0-9A-Z]{5}$`)
 
 type Catalog interface {
 	ListMerchants(ctx context.Context, page catalog.Page) (catalog.PageResult[catalog.Merchant], error)
-	GetMerchant(ctx context.Context, id string) (catalog.Merchant, error)
+	GetMerchant(ctx context.Context, id uuid.UUID) (catalog.Merchant, error)
 	ListPromoCodes(ctx context.Context, filter catalog.PromoFilter) (catalog.PageResult[catalog.PromoCode], error)
-	GetPromoCode(ctx context.Context, id string) (catalog.PromoCode, error)
+	GetPromoCode(ctx context.Context, id uuid.UUID) (catalog.PromoCode, error)
 }
 
 var _ Catalog = (*catalog.Service)(nil)
@@ -47,7 +51,7 @@ func New(service Catalog, writer catalog.WriteRepository, adminToken string, rea
 
 	h := &handler{catalog: service, writer: writer, checkReady: ready, logger: logger}
 	api, err := oas.NewServer(h, newAdminBearer(adminToken),
-		oas.WithMethodNotAllowed(catalogMethodNotAllowed),
+		oas.WithMiddleware(h.catalogOperationErrors),
 		oas.WithErrorHandler(h.handleTransportError),
 	)
 	if err != nil {
@@ -63,8 +67,39 @@ func New(service Catalog, writer catalog.WriteRepository, adminToken string, rea
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		defer cancel()
+		w.Header().Set("Cache-Control", "no-store")
 		mux.ServeHTTP(w, r.WithContext(ctx))
 	}), nil
+}
+
+func catalogRoutes(server *oas.Server) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.EscapedPath(), "/") {
+			http.NotFound(w, r)
+			return
+		}
+
+		if r.Method == http.MethodGet && r.URL.RawQuery != "" {
+			// The generated query decoder uses URL.Query, which discards malformed pairs.
+			if _, err := url.ParseQuery(r.URL.RawQuery); err != nil {
+				route, ok := server.FindPath(r.Method, r.URL)
+				if ok && (route.Name() == oas.ListMerchantsOperation || route.Name() == oas.ListPromoCodesOperation) {
+					_ = writeJSON(w, http.StatusBadRequest, oas.Error{Error: "invalid query string"})
+					return
+				}
+			}
+		}
+		if r.Method == http.MethodPatch && r.Body != nil && r.Body != http.NoBody {
+			if r.Header.Get("Content-Type") == "" {
+				// Give a body without a media type the default octet-stream type so ogen returns 415.
+				r.Header = r.Header.Clone()
+				r.Header.Set("Content-Type", "application/octet-stream")
+			}
+			r.Body = http.MaxBytesReader(w, r.Body, maxCatalogPatchBytes)
+		}
+
+		server.ServeHTTP(w, r)
+	}
 }
 
 func (h *handler) health(w http.ResponseWriter, _ *http.Request) {
@@ -124,7 +159,6 @@ func writeJSON(w http.ResponseWriter, status int, value any) error {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
 	_, _ = w.Write(body)
 	return nil

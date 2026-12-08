@@ -15,10 +15,12 @@ VALUES ('6db865f7-3193-4381-830c-62f6f90e4a77', '6336e68e-dd21-41db-96a1-e0f8e01
         'food', 'free_shipping', 'published')
 ON CONFLICT (id) DO NOTHING;
 
+WITH check_clock AS MATERIALIZED (SELECT clock_timestamp() AS checked_at)
 INSERT INTO promo_checks (id, promo_code_id, method, status, result, started_at, finished_at)
-VALUES ('350f4fdc-b212-48cf-9308-6123952b8a95', '50f3288e-21bc-49ef-876c-84b41028c081', 'manual', 'applied',
-        '{"context":{"customer_type":"new","platform":"web"},"discount_minor":10000,"currency":"RUB"}',
-        now(), now())
+SELECT '350f4fdc-b212-48cf-9308-6123952b8a95'::uuid, '50f3288e-21bc-49ef-876c-84b41028c081'::uuid,
+       'manual', 'applied', '{"context":{"customer_type":"new","platform":"web"},"discount_minor":10000,"currency":"RUB"}'::jsonb,
+       checked_at, checked_at
+FROM check_clock
 ON CONFLICT (id) DO NOTHING;
 
 COMMIT;

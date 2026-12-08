@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
 	"github.com/lDizil/promocode-checker/backend/internal/catalog"
@@ -40,12 +41,12 @@ func TestCatalogUpdatePromoCodeTerms(t *testing.T) {
 	db.exec(t, `
 		UPDATE promo_codes SET benefit_kind = 'percent', benefit_value = 10,
 			include_products = ARRAY['coffee'], terms_updated_at = now() - interval '2 hours'
-		WHERE id = $1::text::uuid`, id)
+		WHERE id = $1`, id)
 	db.exec(t, `
 		INSERT INTO promo_checks (promo_code_id, method, status, result, started_at, finished_at)
-		VALUES ($1::text::uuid, 'manual', 'applied', '{}', now() - interval '1 hour', now() - interval '30 minutes')`, id)
+		VALUES ($1, 'manual', 'applied', '{}', now() - interval '1 hour', now() - interval '30 minutes')`, id)
 
-	target, samePercent, newValue, currency := "https://shop.example/deals", "10.00", "25", "RUB"
+	target, samePercent, newValue, currency := "https://shop.example/deals", "10.00", "9007199254740993.1250", "RUB"
 	var minOrder int64 = 10_000
 	from := time.Date(2020, 5, 1, 0, 0, 0, 0, time.UTC)
 	until := time.Date(9999, 5, 1, 0, 0, 0, 0, time.UTC)
@@ -94,7 +95,7 @@ func TestCatalogUpdatePromoCodeTerms(t *testing.T) {
 	db.exec(t, `
 		INSERT INTO promo_checks (promo_code_id, method, status, result, started_at, finished_at)
 		SELECT id, 'manual', 'rejected', '{}', terms_updated_at, GREATEST(clock_timestamp(), terms_updated_at)
-		FROM promo_codes WHERE id = $1::text::uuid`, id)
+		FROM promo_codes WHERE id = $1`, id)
 	promo, err := db.store.GetPromoCode(db.ctx, id)
 	require.NoError(t, err)
 	require.NotNil(t, promo.Verification)
@@ -106,7 +107,7 @@ func TestCatalogUpdatePromoCodeTerms(t *testing.T) {
 	}, promo)
 
 	var count int
-	require.NoError(t, db.tx.QueryRow(db.ctx, `SELECT count(*) FROM promo_checks WHERE promo_code_id = $1::text::uuid`, id).Scan(&count))
+	require.NoError(t, db.tx.QueryRow(db.ctx, `SELECT count(*) FROM promo_checks WHERE promo_code_id = $1`, id).Scan(&count))
 	require.Equal(t, 2, count)
 }
 
@@ -119,7 +120,7 @@ func TestCatalogClearPromoCodeFields(t *testing.T) {
 	target, source := "https://shop.example/deals", "https://offers.example/code"
 	db.exec(t, `
 		UPDATE promo_codes SET valid_from = $2, valid_until = $3, target_url = $4, source_url = $5
-		WHERE id = $1::text::uuid`, id, from, until, target, source)
+		WHERE id = $1`, id, from, until, target, source)
 
 	require.NoError(t, db.store.UpdatePromoCode(db.ctx, id, catalog.PromoCodePatch{ValidFrom: catalog.Change[*time.Time]{Set: true}}))
 	promo, err := db.store.GetPromoCode(db.ctx, id)
@@ -149,7 +150,7 @@ func TestCatalogHideEntities(t *testing.T) {
 	db.flag(t, "promo_code", &linked, "visible", true)
 	db.exec(t, `
 		INSERT INTO promo_checks (promo_code_id, method, status, result, started_at, finished_at)
-		VALUES ($1::text::uuid, 'manual', 'applied', '{}', now(), now())`, hidden)
+		VALUES ($1, 'manual', 'applied', '{}', now(), now())`, hidden)
 
 	require.NoError(t, db.store.HidePromoCode(db.ctx, hidden))
 	require.NoError(t, db.store.HidePromoCode(db.ctx, hidden))
@@ -174,12 +175,12 @@ func TestCatalogHideEntities(t *testing.T) {
 func TestCatalogWritesMissingEntities(t *testing.T) {
 	db := openCatalogTest(t)
 	name, target := "Unknown", "https://shop.example"
-	require.ErrorIs(t, db.store.UpdateMerchant(db.ctx, missingCatalogID, catalog.MerchantPatch{Name: &name}), catalog.ErrNotFound)
-	require.ErrorIs(t, db.store.UpdatePromoCode(db.ctx, missingCatalogID, catalog.PromoCodePatch{
+	require.ErrorIs(t, db.store.UpdateMerchant(db.ctx, uuid.Nil, catalog.MerchantPatch{Name: &name}), catalog.ErrNotFound)
+	require.ErrorIs(t, db.store.UpdatePromoCode(db.ctx, uuid.Nil, catalog.PromoCodePatch{
 		TargetURL: catalog.Change[*string]{Set: true, Value: &target},
 	}), catalog.ErrNotFound)
-	require.ErrorIs(t, db.store.HideMerchant(db.ctx, missingCatalogID), catalog.ErrNotFound)
-	require.ErrorIs(t, db.store.HidePromoCode(db.ctx, missingCatalogID), catalog.ErrNotFound)
+	require.ErrorIs(t, db.store.HideMerchant(db.ctx, uuid.Nil), catalog.ErrNotFound)
+	require.ErrorIs(t, db.store.HidePromoCode(db.ctx, uuid.Nil), catalog.ErrNotFound)
 
 	var count int
 	require.NoError(t, db.tx.QueryRow(db.ctx, `SELECT count(*) FROM feature_flags`).Scan(&count))
@@ -190,7 +191,7 @@ func TestCatalogInvalidResultingValidityPeriod(t *testing.T) {
 	db := openCatalogTest(t)
 	id := db.promo(t, db.merchant(t, "Alpha"), "WELCOME", "groceries", "published")
 	from := time.Date(2020, 5, 1, 0, 0, 0, 0, time.UTC)
-	db.exec(t, `UPDATE promo_codes SET valid_from = $2 WHERE id = $1::text::uuid`, id, from)
+	db.exec(t, `UPDATE promo_codes SET valid_from = $2 WHERE id = $1`, id, from)
 
 	until := from.Add(-time.Hour)
 	err := db.store.UpdatePromoCode(db.ctx, id, catalog.PromoCodePatch{ValidUntil: catalog.Change[*time.Time]{Set: true, Value: &until}})
@@ -199,9 +200,9 @@ func TestCatalogInvalidResultingValidityPeriod(t *testing.T) {
 	require.Equal(t, "valid_until must not be before valid_from", catalog.ValidationMessage(err))
 }
 
-func (db catalogTestDB) termsUpdatedAt(t *testing.T, id string) time.Time {
+func (db catalogTestDB) termsUpdatedAt(t *testing.T, id uuid.UUID) time.Time {
 	t.Helper()
 	var updated time.Time
-	require.NoError(t, db.tx.QueryRow(db.ctx, `SELECT terms_updated_at FROM promo_codes WHERE id = $1::text::uuid`, id).Scan(&updated))
+	require.NoError(t, db.tx.QueryRow(db.ctx, `SELECT terms_updated_at FROM promo_codes WHERE id = $1`, id).Scan(&updated))
 	return updated
 }

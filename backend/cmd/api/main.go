@@ -35,11 +35,6 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		return err
 	}
 
-	writeToken := os.Getenv("PROMOCODE_CATALOG_WRITE_TOKEN")
-	if writeToken != "" && len(writeToken) < 32 {
-		return errors.New("PROMOCODE_CATALOG_WRITE_TOKEN must be at least 32 bytes")
-	}
-
 	startup, cancel := context.WithTimeout(ctx, cfg.Database.StartupTimeout)
 	pool, err := database.OpenPool(startup, cfg.Database.URL, cfg.Database.MaxConns)
 	cancel()
@@ -51,7 +46,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	store := postgres.NewCatalog(pool)
 	service := catalog.New(store)
 	editor := catalog.NewEditor(store)
-	handler, err := httpapi.New(service, editor, writeToken, func(ctx context.Context) error {
+	handler, err := httpapi.New(service, editor, cfg.CatalogWriteToken, func(ctx context.Context) error {
 		return database.Ready(ctx, pool)
 	}, logger)
 	if err != nil {

@@ -14,6 +14,11 @@ import (
 // SecurityHandler is handler for security parameters.
 type SecurityHandler interface {
 	// HandleAdminBearer handles AdminBearer security.
+	// Временный общий серверный токен для локальных
+	// административных операций. По умолчанию операции
+	// записи отключены. Токен не предназначен для браузера;
+	// идентификация пользователей и роли этим механизмом не
+	// поддерживаются.
 	HandleAdminBearer(ctx context.Context, operationName OperationName, t AdminBearer) (context.Context, error)
 }
 

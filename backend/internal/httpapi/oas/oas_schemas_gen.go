@@ -5,9 +5,12 @@ package oas
 import (
 	"fmt"
 	"time"
+
+	"github.com/go-faster/errors"
+	"github.com/google/uuid"
 )
 
-func (s *ErrorStatusCode) Error() string {
+func (s *DefaultErrorStatusCodeWithHeaders) Error() string {
 	return fmt.Sprintf("code %d: %+v", s.StatusCode, s.Response)
 }
 
@@ -38,14 +41,14 @@ func (s *AdminBearer) SetRoles(val []string) {
 
 // Ref: #/components/schemas/Benefit
 type Benefit struct {
-	Kind string `json:"kind"`
+	Kind BenefitKind `json:"kind"`
 	// Десятичное значение без потери точности.
-	Value    OptString `json:"value"`
-	Currency OptString `json:"currency"`
+	Value    OptString   `json:"value"`
+	Currency OptCurrency `json:"currency"`
 }
 
 // GetKind returns the value of Kind.
-func (s *Benefit) GetKind() string {
+func (s *Benefit) GetKind() BenefitKind {
 	return s.Kind
 }
 
@@ -55,12 +58,12 @@ func (s *Benefit) GetValue() OptString {
 }
 
 // GetCurrency returns the value of Currency.
-func (s *Benefit) GetCurrency() OptString {
+func (s *Benefit) GetCurrency() OptCurrency {
 	return s.Currency
 }
 
 // SetKind sets the value of Kind.
-func (s *Benefit) SetKind(val string) {
+func (s *Benefit) SetKind(val BenefitKind) {
 	s.Kind = val
 }
 
@@ -70,53 +73,143 @@ func (s *Benefit) SetValue(val OptString) {
 }
 
 // SetCurrency sets the value of Currency.
-func (s *Benefit) SetCurrency(val OptString) {
+func (s *Benefit) SetCurrency(val OptCurrency) {
+	s.Currency = val
+}
+
+// Ref: #/components/schemas/BenefitKind
+type BenefitKind string
+
+const (
+	BenefitKindPercent      BenefitKind = "percent"
+	BenefitKindFixed        BenefitKind = "fixed"
+	BenefitKindFreeShipping BenefitKind = "free_shipping"
+)
+
+// AllValues returns all BenefitKind values.
+func (BenefitKind) AllValues() []BenefitKind {
+	return []BenefitKind{
+		BenefitKindPercent,
+		BenefitKindFixed,
+		BenefitKindFreeShipping,
+	}
+}
+
+// MarshalText implements encoding.TextMarshaler.
+func (s BenefitKind) MarshalText() ([]byte, error) {
+	switch s {
+	case BenefitKindPercent:
+		return []byte(s), nil
+	case BenefitKindFixed:
+		return []byte(s), nil
+	case BenefitKindFreeShipping:
+		return []byte(s), nil
+	default:
+		return nil, errors.Errorf("invalid value: %q", s)
+	}
+}
+
+// UnmarshalText implements encoding.TextUnmarshaler.
+func (s *BenefitKind) UnmarshalText(data []byte) error {
+	switch BenefitKind(data) {
+	case BenefitKindPercent:
+		*s = BenefitKindPercent
+		return nil
+	case BenefitKindFixed:
+		*s = BenefitKindFixed
+		return nil
+	case BenefitKindFreeShipping:
+		*s = BenefitKindFreeShipping
+		return nil
+	default:
+		return errors.Errorf("invalid value: %q", data)
+	}
+}
+
+// Для percent укажите value больше нуля и не больше 100, без currency.
+// Для fixed укажите положительное value и currency. Для free_shipping не
+// передавайте value и currency.
+// Ref: #/components/schemas/BenefitPatch
+type BenefitPatch struct {
+	Kind BenefitKind `json:"kind"`
+	// Десятичное значение без знака и экспоненты.
+	Value    OptString   `json:"value"`
+	Currency OptCurrency `json:"currency"`
+}
+
+// GetKind returns the value of Kind.
+func (s *BenefitPatch) GetKind() BenefitKind {
+	return s.Kind
+}
+
+// GetValue returns the value of Value.
+func (s *BenefitPatch) GetValue() OptString {
+	return s.Value
+}
+
+// GetCurrency returns the value of Currency.
+func (s *BenefitPatch) GetCurrency() OptCurrency {
+	return s.Currency
+}
+
+// SetKind sets the value of Kind.
+func (s *BenefitPatch) SetKind(val BenefitKind) {
+	s.Kind = val
+}
+
+// SetValue sets the value of Value.
+func (s *BenefitPatch) SetValue(val OptString) {
+	s.Value = val
+}
+
+// SetCurrency sets the value of Currency.
+func (s *BenefitPatch) SetCurrency(val OptCurrency) {
 	s.Currency = val
 }
 
 // Ref: #/components/schemas/CheckContext
 type CheckContext struct {
-	CustomerType OptString `json:"customer_type"`
-	Platform     OptString `json:"platform"`
+	CustomerType OptCustomerType `json:"customer_type"`
+	Platform     OptPlatform     `json:"platform"`
 }
 
 // GetCustomerType returns the value of CustomerType.
-func (s *CheckContext) GetCustomerType() OptString {
+func (s *CheckContext) GetCustomerType() OptCustomerType {
 	return s.CustomerType
 }
 
 // GetPlatform returns the value of Platform.
-func (s *CheckContext) GetPlatform() OptString {
+func (s *CheckContext) GetPlatform() OptPlatform {
 	return s.Platform
 }
 
 // SetCustomerType sets the value of CustomerType.
-func (s *CheckContext) SetCustomerType(val OptString) {
+func (s *CheckContext) SetCustomerType(val OptCustomerType) {
 	s.CustomerType = val
 }
 
 // SetPlatform sets the value of Platform.
-func (s *CheckContext) SetPlatform(val OptString) {
+func (s *CheckContext) SetPlatform(val OptPlatform) {
 	s.Platform = val
 }
 
 // Ref: #/components/schemas/Conditions
 type Conditions struct {
-	CustomerType     string    `json:"customer_type"`
-	Platform         string    `json:"platform"`
-	MinOrderMinor    OptInt64  `json:"min_order_minor"`
-	MinOrderCurrency OptString `json:"min_order_currency"`
-	IncludeProducts  []string  `json:"include_products"`
-	ExcludeProducts  []string  `json:"exclude_products"`
+	CustomerType     CustomerType `json:"customer_type"`
+	Platform         Platform     `json:"platform"`
+	MinOrderMinor    OptInt64     `json:"min_order_minor"`
+	MinOrderCurrency OptCurrency  `json:"min_order_currency"`
+	IncludeProducts  []string     `json:"include_products"`
+	ExcludeProducts  []string     `json:"exclude_products"`
 }
 
 // GetCustomerType returns the value of CustomerType.
-func (s *Conditions) GetCustomerType() string {
+func (s *Conditions) GetCustomerType() CustomerType {
 	return s.CustomerType
 }
 
 // GetPlatform returns the value of Platform.
-func (s *Conditions) GetPlatform() string {
+func (s *Conditions) GetPlatform() Platform {
 	return s.Platform
 }
 
@@ -126,7 +219,7 @@ func (s *Conditions) GetMinOrderMinor() OptInt64 {
 }
 
 // GetMinOrderCurrency returns the value of MinOrderCurrency.
-func (s *Conditions) GetMinOrderCurrency() OptString {
+func (s *Conditions) GetMinOrderCurrency() OptCurrency {
 	return s.MinOrderCurrency
 }
 
@@ -141,12 +234,12 @@ func (s *Conditions) GetExcludeProducts() []string {
 }
 
 // SetCustomerType sets the value of CustomerType.
-func (s *Conditions) SetCustomerType(val string) {
+func (s *Conditions) SetCustomerType(val CustomerType) {
 	s.CustomerType = val
 }
 
 // SetPlatform sets the value of Platform.
-func (s *Conditions) SetPlatform(val string) {
+func (s *Conditions) SetPlatform(val Platform) {
 	s.Platform = val
 }
 
@@ -156,7 +249,7 @@ func (s *Conditions) SetMinOrderMinor(val OptInt64) {
 }
 
 // SetMinOrderCurrency sets the value of MinOrderCurrency.
-func (s *Conditions) SetMinOrderCurrency(val OptString) {
+func (s *Conditions) SetMinOrderCurrency(val OptCurrency) {
 	s.MinOrderCurrency = val
 }
 
@@ -168,6 +261,173 @@ func (s *Conditions) SetIncludeProducts(val []string) {
 // SetExcludeProducts sets the value of ExcludeProducts.
 func (s *Conditions) SetExcludeProducts(val []string) {
 	s.ExcludeProducts = val
+}
+
+// Поля min_order_minor и min_order_currency либо передаются вместе, либо
+// оба опускаются.
+// Ref: #/components/schemas/ConditionsPatch
+type ConditionsPatch struct {
+	CustomerType     CustomerType     `json:"customer_type"`
+	Platform         Platform         `json:"platform"`
+	MinOrderMinor    OptInt64         `json:"min_order_minor"`
+	MinOrderCurrency OptCurrency      `json:"min_order_currency"`
+	IncludeProducts  PatchProductList `json:"include_products"`
+	ExcludeProducts  PatchProductList `json:"exclude_products"`
+}
+
+// GetCustomerType returns the value of CustomerType.
+func (s *ConditionsPatch) GetCustomerType() CustomerType {
+	return s.CustomerType
+}
+
+// GetPlatform returns the value of Platform.
+func (s *ConditionsPatch) GetPlatform() Platform {
+	return s.Platform
+}
+
+// GetMinOrderMinor returns the value of MinOrderMinor.
+func (s *ConditionsPatch) GetMinOrderMinor() OptInt64 {
+	return s.MinOrderMinor
+}
+
+// GetMinOrderCurrency returns the value of MinOrderCurrency.
+func (s *ConditionsPatch) GetMinOrderCurrency() OptCurrency {
+	return s.MinOrderCurrency
+}
+
+// GetIncludeProducts returns the value of IncludeProducts.
+func (s *ConditionsPatch) GetIncludeProducts() PatchProductList {
+	return s.IncludeProducts
+}
+
+// GetExcludeProducts returns the value of ExcludeProducts.
+func (s *ConditionsPatch) GetExcludeProducts() PatchProductList {
+	return s.ExcludeProducts
+}
+
+// SetCustomerType sets the value of CustomerType.
+func (s *ConditionsPatch) SetCustomerType(val CustomerType) {
+	s.CustomerType = val
+}
+
+// SetPlatform sets the value of Platform.
+func (s *ConditionsPatch) SetPlatform(val Platform) {
+	s.Platform = val
+}
+
+// SetMinOrderMinor sets the value of MinOrderMinor.
+func (s *ConditionsPatch) SetMinOrderMinor(val OptInt64) {
+	s.MinOrderMinor = val
+}
+
+// SetMinOrderCurrency sets the value of MinOrderCurrency.
+func (s *ConditionsPatch) SetMinOrderCurrency(val OptCurrency) {
+	s.MinOrderCurrency = val
+}
+
+// SetIncludeProducts sets the value of IncludeProducts.
+func (s *ConditionsPatch) SetIncludeProducts(val PatchProductList) {
+	s.IncludeProducts = val
+}
+
+// SetExcludeProducts sets the value of ExcludeProducts.
+func (s *ConditionsPatch) SetExcludeProducts(val PatchProductList) {
+	s.ExcludeProducts = val
+}
+
+type Currency string
+
+// Ref: #/components/schemas/CustomerType
+type CustomerType string
+
+const (
+	CustomerTypeUnknown  CustomerType = "unknown"
+	CustomerTypeAll      CustomerType = "all"
+	CustomerTypeNew      CustomerType = "new"
+	CustomerTypeExisting CustomerType = "existing"
+)
+
+// AllValues returns all CustomerType values.
+func (CustomerType) AllValues() []CustomerType {
+	return []CustomerType{
+		CustomerTypeUnknown,
+		CustomerTypeAll,
+		CustomerTypeNew,
+		CustomerTypeExisting,
+	}
+}
+
+// MarshalText implements encoding.TextMarshaler.
+func (s CustomerType) MarshalText() ([]byte, error) {
+	switch s {
+	case CustomerTypeUnknown:
+		return []byte(s), nil
+	case CustomerTypeAll:
+		return []byte(s), nil
+	case CustomerTypeNew:
+		return []byte(s), nil
+	case CustomerTypeExisting:
+		return []byte(s), nil
+	default:
+		return nil, errors.Errorf("invalid value: %q", s)
+	}
+}
+
+// UnmarshalText implements encoding.TextUnmarshaler.
+func (s *CustomerType) UnmarshalText(data []byte) error {
+	switch CustomerType(data) {
+	case CustomerTypeUnknown:
+		*s = CustomerTypeUnknown
+		return nil
+	case CustomerTypeAll:
+		*s = CustomerTypeAll
+		return nil
+	case CustomerTypeNew:
+		*s = CustomerTypeNew
+		return nil
+	case CustomerTypeExisting:
+		*s = CustomerTypeExisting
+		return nil
+	default:
+		return errors.Errorf("invalid value: %q", data)
+	}
+}
+
+// DefaultErrorStatusCodeWithHeaders wraps Error with status code and response headers.
+type DefaultErrorStatusCodeWithHeaders struct {
+	StatusCode      int
+	WWWAuthenticate OptString
+	Response        Error
+}
+
+// GetStatusCode returns the value of StatusCode.
+func (s *DefaultErrorStatusCodeWithHeaders) GetStatusCode() int {
+	return s.StatusCode
+}
+
+// GetWWWAuthenticate returns the value of WWWAuthenticate.
+func (s *DefaultErrorStatusCodeWithHeaders) GetWWWAuthenticate() OptString {
+	return s.WWWAuthenticate
+}
+
+// GetResponse returns the value of Response.
+func (s *DefaultErrorStatusCodeWithHeaders) GetResponse() Error {
+	return s.Response
+}
+
+// SetStatusCode sets the value of StatusCode.
+func (s *DefaultErrorStatusCodeWithHeaders) SetStatusCode(val int) {
+	s.StatusCode = val
+}
+
+// SetWWWAuthenticate sets the value of WWWAuthenticate.
+func (s *DefaultErrorStatusCodeWithHeaders) SetWWWAuthenticate(val OptString) {
+	s.WWWAuthenticate = val
+}
+
+// SetResponse sets the value of Response.
+func (s *DefaultErrorStatusCodeWithHeaders) SetResponse(val Error) {
+	s.Response = val
 }
 
 // Ref: #/components/schemas/Error
@@ -185,61 +445,35 @@ func (s *Error) SetError(val string) {
 	s.Error = val
 }
 
-// ErrorStatusCode wraps Error with StatusCode.
-type ErrorStatusCode struct {
-	StatusCode int
-	Response   Error
-}
-
-// GetStatusCode returns the value of StatusCode.
-func (s *ErrorStatusCode) GetStatusCode() int {
-	return s.StatusCode
-}
-
-// GetResponse returns the value of Response.
-func (s *ErrorStatusCode) GetResponse() Error {
-	return s.Response
-}
-
-// SetStatusCode sets the value of StatusCode.
-func (s *ErrorStatusCode) SetStatusCode(val int) {
-	s.StatusCode = val
-}
-
-// SetResponse sets the value of Response.
-func (s *ErrorStatusCode) SetResponse(val Error) {
-	s.Response = val
-}
-
-type GetMerchantBadRequest ErrorStatusCode
+type GetMerchantBadRequest Error
 
 func (*GetMerchantBadRequest) getMerchantRes() {}
 
-type GetMerchantInternalServerError ErrorStatusCode
+type GetMerchantInternalServerError Error
 
 func (*GetMerchantInternalServerError) getMerchantRes() {}
 
-type GetMerchantNotFound ErrorStatusCode
+type GetMerchantNotFound Error
 
 func (*GetMerchantNotFound) getMerchantRes() {}
 
-type GetPromoCodeBadRequest ErrorStatusCode
+type GetPromoCodeBadRequest Error
 
 func (*GetPromoCodeBadRequest) getPromoCodeRes() {}
 
-type GetPromoCodeInternalServerError ErrorStatusCode
+type GetPromoCodeInternalServerError Error
 
 func (*GetPromoCodeInternalServerError) getPromoCodeRes() {}
 
-type GetPromoCodeNotFound ErrorStatusCode
+type GetPromoCodeNotFound Error
 
 func (*GetPromoCodeNotFound) getPromoCodeRes() {}
 
-type HideMerchantBadRequest ErrorStatusCode
+type HideMerchantBadRequest Error
 
 func (*HideMerchantBadRequest) hideMerchantRes() {}
 
-type HideMerchantInternalServerError ErrorStatusCode
+type HideMerchantInternalServerError Error
 
 func (*HideMerchantInternalServerError) hideMerchantRes() {}
 
@@ -248,15 +482,15 @@ type HideMerchantNoContent struct{}
 
 func (*HideMerchantNoContent) hideMerchantRes() {}
 
-type HideMerchantNotFound ErrorStatusCode
+type HideMerchantNotFound Error
 
 func (*HideMerchantNotFound) hideMerchantRes() {}
 
-type HidePromoCodeBadRequest ErrorStatusCode
+type HidePromoCodeBadRequest Error
 
 func (*HidePromoCodeBadRequest) hidePromoCodeRes() {}
 
-type HidePromoCodeInternalServerError ErrorStatusCode
+type HidePromoCodeInternalServerError Error
 
 func (*HidePromoCodeInternalServerError) hidePromoCodeRes() {}
 
@@ -265,25 +499,27 @@ type HidePromoCodeNoContent struct{}
 
 func (*HidePromoCodeNoContent) hidePromoCodeRes() {}
 
-type HidePromoCodeNotFound ErrorStatusCode
+type HidePromoCodeNotFound Error
 
 func (*HidePromoCodeNotFound) hidePromoCodeRes() {}
 
+// Последняя завершённая ручная проверка, относящаяся к
+// текущим условиям промокода.
 // Ref: #/components/schemas/LatestCheck
 type LatestCheck struct {
-	Method     string       `json:"method"`
-	Status     string       `json:"status"`
-	FinishedAt time.Time    `json:"finished_at"`
-	Context    CheckContext `json:"context"`
+	Method     LatestCheckMethod `json:"method"`
+	Status     LatestCheckStatus `json:"status"`
+	FinishedAt time.Time         `json:"finished_at"`
+	Context    CheckContext      `json:"context"`
 }
 
 // GetMethod returns the value of Method.
-func (s *LatestCheck) GetMethod() string {
+func (s *LatestCheck) GetMethod() LatestCheckMethod {
 	return s.Method
 }
 
 // GetStatus returns the value of Status.
-func (s *LatestCheck) GetStatus() string {
+func (s *LatestCheck) GetStatus() LatestCheckStatus {
 	return s.Status
 }
 
@@ -298,12 +534,12 @@ func (s *LatestCheck) GetContext() CheckContext {
 }
 
 // SetMethod sets the value of Method.
-func (s *LatestCheck) SetMethod(val string) {
+func (s *LatestCheck) SetMethod(val LatestCheckMethod) {
 	s.Method = val
 }
 
 // SetStatus sets the value of Status.
-func (s *LatestCheck) SetStatus(val string) {
+func (s *LatestCheck) SetStatus(val LatestCheckStatus) {
 	s.Status = val
 }
 
@@ -317,33 +553,116 @@ func (s *LatestCheck) SetContext(val CheckContext) {
 	s.Context = val
 }
 
-type ListMerchantsBadRequest ErrorStatusCode
+type LatestCheckMethod string
+
+const (
+	LatestCheckMethodManual LatestCheckMethod = "manual"
+)
+
+// AllValues returns all LatestCheckMethod values.
+func (LatestCheckMethod) AllValues() []LatestCheckMethod {
+	return []LatestCheckMethod{
+		LatestCheckMethodManual,
+	}
+}
+
+// MarshalText implements encoding.TextMarshaler.
+func (s LatestCheckMethod) MarshalText() ([]byte, error) {
+	switch s {
+	case LatestCheckMethodManual:
+		return []byte(s), nil
+	default:
+		return nil, errors.Errorf("invalid value: %q", s)
+	}
+}
+
+// UnmarshalText implements encoding.TextUnmarshaler.
+func (s *LatestCheckMethod) UnmarshalText(data []byte) error {
+	switch LatestCheckMethod(data) {
+	case LatestCheckMethodManual:
+		*s = LatestCheckMethodManual
+		return nil
+	default:
+		return errors.Errorf("invalid value: %q", data)
+	}
+}
+
+type LatestCheckStatus string
+
+const (
+	LatestCheckStatusApplied      LatestCheckStatus = "applied"
+	LatestCheckStatusRejected     LatestCheckStatus = "rejected"
+	LatestCheckStatusInconclusive LatestCheckStatus = "inconclusive"
+)
+
+// AllValues returns all LatestCheckStatus values.
+func (LatestCheckStatus) AllValues() []LatestCheckStatus {
+	return []LatestCheckStatus{
+		LatestCheckStatusApplied,
+		LatestCheckStatusRejected,
+		LatestCheckStatusInconclusive,
+	}
+}
+
+// MarshalText implements encoding.TextMarshaler.
+func (s LatestCheckStatus) MarshalText() ([]byte, error) {
+	switch s {
+	case LatestCheckStatusApplied:
+		return []byte(s), nil
+	case LatestCheckStatusRejected:
+		return []byte(s), nil
+	case LatestCheckStatusInconclusive:
+		return []byte(s), nil
+	default:
+		return nil, errors.Errorf("invalid value: %q", s)
+	}
+}
+
+// UnmarshalText implements encoding.TextUnmarshaler.
+func (s *LatestCheckStatus) UnmarshalText(data []byte) error {
+	switch LatestCheckStatus(data) {
+	case LatestCheckStatusApplied:
+		*s = LatestCheckStatusApplied
+		return nil
+	case LatestCheckStatusRejected:
+		*s = LatestCheckStatusRejected
+		return nil
+	case LatestCheckStatusInconclusive:
+		*s = LatestCheckStatusInconclusive
+		return nil
+	default:
+		return errors.Errorf("invalid value: %q", data)
+	}
+}
+
+type ListMerchantsBadRequest Error
 
 func (*ListMerchantsBadRequest) listMerchantsRes() {}
 
-type ListMerchantsInternalServerError ErrorStatusCode
+type ListMerchantsInternalServerError Error
 
 func (*ListMerchantsInternalServerError) listMerchantsRes() {}
 
-type ListPromoCodesBadRequest ErrorStatusCode
+type ListPromoCodesBadRequest Error
 
 func (*ListPromoCodesBadRequest) listPromoCodesRes() {}
 
-type ListPromoCodesInternalServerError ErrorStatusCode
+type ListPromoCodesInternalServerError Error
 
 func (*ListPromoCodesInternalServerError) listPromoCodesRes() {}
 
 // Ref: #/components/schemas/Merchant
 type Merchant struct {
-	// UUID.
-	ID          string    `json:"id"`
-	Name        string    `json:"name"`
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+	// Пустая строка, если у магазина нет безопасного
+	// HTTP(S)-адреса.
 	SiteURL     string    `json:"site_url"`
 	Description OptString `json:"description"`
 }
 
 // GetID returns the value of ID.
-func (s *Merchant) GetID() string {
+func (s *Merchant) GetID() uuid.UUID {
 	return s.ID
 }
 
@@ -363,7 +682,7 @@ func (s *Merchant) GetDescription() OptString {
 }
 
 // SetID sets the value of ID.
-func (s *Merchant) SetID(val string) {
+func (s *Merchant) SetID(val uuid.UUID) {
 	s.ID = val
 }
 
@@ -436,7 +755,10 @@ func (*MerchantPage) listMerchantsRes() {}
 
 // Ref: #/components/schemas/MerchantPatch
 type MerchantPatch struct {
-	Name    OptString `json:"name"`
+	// Название не может состоять только из пробельных
+	// символов.
+	Name OptString `json:"name"`
+	// Абсолютный HTTP(S)-адрес без логина и пароля.
 	SiteURL OptString `json:"site_url"`
 	// Укажите null, чтобы очистить описание.
 	Description OptNilString `json:"description"`
@@ -472,38 +794,38 @@ func (s *MerchantPatch) SetDescription(val OptNilString) {
 	s.Description = val
 }
 
-// NewOptBenefit returns new OptBenefit with value set to v.
-func NewOptBenefit(v Benefit) OptBenefit {
-	return OptBenefit{
+// NewOptBenefitPatch returns new OptBenefitPatch with value set to v.
+func NewOptBenefitPatch(v BenefitPatch) OptBenefitPatch {
+	return OptBenefitPatch{
 		Value: v,
 		Set:   true,
 	}
 }
 
-// OptBenefit is optional Benefit.
-type OptBenefit struct {
-	Value Benefit
+// OptBenefitPatch is optional BenefitPatch.
+type OptBenefitPatch struct {
+	Value BenefitPatch
 	Set   bool
 }
 
-// IsSet returns true if OptBenefit was set.
-func (o OptBenefit) IsSet() bool { return o.Set }
+// IsSet returns true if OptBenefitPatch was set.
+func (o OptBenefitPatch) IsSet() bool { return o.Set }
 
 // Reset unsets value.
-func (o *OptBenefit) Reset() {
-	var v Benefit
+func (o *OptBenefitPatch) Reset() {
+	var v BenefitPatch
 	o.Value = v
 	o.Set = false
 }
 
 // SetTo sets value to v.
-func (o *OptBenefit) SetTo(v Benefit) {
+func (o *OptBenefitPatch) SetTo(v BenefitPatch) {
 	o.Set = true
 	o.Value = v
 }
 
 // Get returns value and boolean that denotes whether value was set.
-func (o OptBenefit) Get() (v Benefit, ok bool) {
+func (o OptBenefitPatch) Get() (v BenefitPatch, ok bool) {
 	if !o.Set {
 		return v, false
 	}
@@ -511,45 +833,45 @@ func (o OptBenefit) Get() (v Benefit, ok bool) {
 }
 
 // Or returns value if set, or given parameter if does not.
-func (o OptBenefit) Or(d Benefit) Benefit {
+func (o OptBenefitPatch) Or(d BenefitPatch) BenefitPatch {
 	if v, ok := o.Get(); ok {
 		return v
 	}
 	return d
 }
 
-// NewOptConditions returns new OptConditions with value set to v.
-func NewOptConditions(v Conditions) OptConditions {
-	return OptConditions{
+// NewOptConditionsPatch returns new OptConditionsPatch with value set to v.
+func NewOptConditionsPatch(v ConditionsPatch) OptConditionsPatch {
+	return OptConditionsPatch{
 		Value: v,
 		Set:   true,
 	}
 }
 
-// OptConditions is optional Conditions.
-type OptConditions struct {
-	Value Conditions
+// OptConditionsPatch is optional ConditionsPatch.
+type OptConditionsPatch struct {
+	Value ConditionsPatch
 	Set   bool
 }
 
-// IsSet returns true if OptConditions was set.
-func (o OptConditions) IsSet() bool { return o.Set }
+// IsSet returns true if OptConditionsPatch was set.
+func (o OptConditionsPatch) IsSet() bool { return o.Set }
 
 // Reset unsets value.
-func (o *OptConditions) Reset() {
-	var v Conditions
+func (o *OptConditionsPatch) Reset() {
+	var v ConditionsPatch
 	o.Value = v
 	o.Set = false
 }
 
 // SetTo sets value to v.
-func (o *OptConditions) SetTo(v Conditions) {
+func (o *OptConditionsPatch) SetTo(v ConditionsPatch) {
 	o.Set = true
 	o.Value = v
 }
 
 // Get returns value and boolean that denotes whether value was set.
-func (o OptConditions) Get() (v Conditions, ok bool) {
+func (o OptConditionsPatch) Get() (v ConditionsPatch, ok bool) {
 	if !o.Set {
 		return v, false
 	}
@@ -557,7 +879,99 @@ func (o OptConditions) Get() (v Conditions, ok bool) {
 }
 
 // Or returns value if set, or given parameter if does not.
-func (o OptConditions) Or(d Conditions) Conditions {
+func (o OptConditionsPatch) Or(d ConditionsPatch) ConditionsPatch {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
+
+// NewOptCurrency returns new OptCurrency with value set to v.
+func NewOptCurrency(v Currency) OptCurrency {
+	return OptCurrency{
+		Value: v,
+		Set:   true,
+	}
+}
+
+// OptCurrency is optional Currency.
+type OptCurrency struct {
+	Value Currency
+	Set   bool
+}
+
+// IsSet returns true if OptCurrency was set.
+func (o OptCurrency) IsSet() bool { return o.Set }
+
+// Reset unsets value.
+func (o *OptCurrency) Reset() {
+	var v Currency
+	o.Value = v
+	o.Set = false
+}
+
+// SetTo sets value to v.
+func (o *OptCurrency) SetTo(v Currency) {
+	o.Set = true
+	o.Value = v
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o OptCurrency) Get() (v Currency, ok bool) {
+	if !o.Set {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o OptCurrency) Or(d Currency) Currency {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
+
+// NewOptCustomerType returns new OptCustomerType with value set to v.
+func NewOptCustomerType(v CustomerType) OptCustomerType {
+	return OptCustomerType{
+		Value: v,
+		Set:   true,
+	}
+}
+
+// OptCustomerType is optional CustomerType.
+type OptCustomerType struct {
+	Value CustomerType
+	Set   bool
+}
+
+// IsSet returns true if OptCustomerType was set.
+func (o OptCustomerType) IsSet() bool { return o.Set }
+
+// Reset unsets value.
+func (o *OptCustomerType) Reset() {
+	var v CustomerType
+	o.Value = v
+	o.Set = false
+}
+
+// SetTo sets value to v.
+func (o *OptCustomerType) SetTo(v CustomerType) {
+	o.Set = true
+	o.Value = v
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o OptCustomerType) Get() (v CustomerType, ok bool) {
+	if !o.Set {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o OptCustomerType) Or(d CustomerType) CustomerType {
 	if v, ok := o.Get(); ok {
 		return v
 	}
@@ -884,6 +1298,52 @@ func (o OptNilString) Or(d string) string {
 	return d
 }
 
+// NewOptPlatform returns new OptPlatform with value set to v.
+func NewOptPlatform(v Platform) OptPlatform {
+	return OptPlatform{
+		Value: v,
+		Set:   true,
+	}
+}
+
+// OptPlatform is optional Platform.
+type OptPlatform struct {
+	Value Platform
+	Set   bool
+}
+
+// IsSet returns true if OptPlatform was set.
+func (o OptPlatform) IsSet() bool { return o.Set }
+
+// Reset unsets value.
+func (o *OptPlatform) Reset() {
+	var v Platform
+	o.Value = v
+	o.Set = false
+}
+
+// SetTo sets value to v.
+func (o *OptPlatform) SetTo(v Platform) {
+	o.Set = true
+	o.Value = v
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o OptPlatform) Get() (v Platform, ok bool) {
+	if !o.Set {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o OptPlatform) Or(d Platform) Platform {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
+
 // NewOptString returns new OptString with value set to v.
 func NewOptString(v string) OptString {
 	return OptString{
@@ -930,30 +1390,135 @@ func (o OptString) Or(d string) string {
 	return d
 }
 
+// NewOptUUID returns new OptUUID with value set to v.
+func NewOptUUID(v uuid.UUID) OptUUID {
+	return OptUUID{
+		Value: v,
+		Set:   true,
+	}
+}
+
+// OptUUID is optional uuid.UUID.
+type OptUUID struct {
+	Value uuid.UUID
+	Set   bool
+}
+
+// IsSet returns true if OptUUID was set.
+func (o OptUUID) IsSet() bool { return o.Set }
+
+// Reset unsets value.
+func (o *OptUUID) Reset() {
+	var v uuid.UUID
+	o.Value = v
+	o.Set = false
+}
+
+// SetTo sets value to v.
+func (o *OptUUID) SetTo(v uuid.UUID) {
+	o.Set = true
+	o.Value = v
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o OptUUID) Get() (v uuid.UUID, ok bool) {
+	if !o.Set {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o OptUUID) Or(d uuid.UUID) uuid.UUID {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
+
+type PatchProductList []string
+
+// Ref: #/components/schemas/Platform
+type Platform string
+
+const (
+	PlatformUnknown Platform = "unknown"
+	PlatformBoth    Platform = "both"
+	PlatformWeb     Platform = "web"
+	PlatformApp     Platform = "app"
+)
+
+// AllValues returns all Platform values.
+func (Platform) AllValues() []Platform {
+	return []Platform{
+		PlatformUnknown,
+		PlatformBoth,
+		PlatformWeb,
+		PlatformApp,
+	}
+}
+
+// MarshalText implements encoding.TextMarshaler.
+func (s Platform) MarshalText() ([]byte, error) {
+	switch s {
+	case PlatformUnknown:
+		return []byte(s), nil
+	case PlatformBoth:
+		return []byte(s), nil
+	case PlatformWeb:
+		return []byte(s), nil
+	case PlatformApp:
+		return []byte(s), nil
+	default:
+		return nil, errors.Errorf("invalid value: %q", s)
+	}
+}
+
+// UnmarshalText implements encoding.TextUnmarshaler.
+func (s *Platform) UnmarshalText(data []byte) error {
+	switch Platform(data) {
+	case PlatformUnknown:
+		*s = PlatformUnknown
+		return nil
+	case PlatformBoth:
+		*s = PlatformBoth
+		return nil
+	case PlatformWeb:
+		*s = PlatformWeb
+		return nil
+	case PlatformApp:
+		*s = PlatformApp
+		return nil
+	default:
+		return errors.Errorf("invalid value: %q", data)
+	}
+}
+
 // Ref: #/components/schemas/PromoCode
 type PromoCode struct {
-	// UUID.
-	ID string `json:"id"`
-	// UUID.
-	MerchantID  string         `json:"merchant_id"`
-	Code        string         `json:"code"`
-	Category    string         `json:"category"`
-	Benefit     Benefit        `json:"benefit"`
-	Conditions  Conditions     `json:"conditions"`
-	ValidFrom   OptDateTime    `json:"valid_from"`
-	ValidUntil  OptDateTime    `json:"valid_until"`
-	ApplyURL    string         `json:"apply_url"`
+	ID         uuid.UUID   `json:"id"`
+	MerchantID uuid.UUID   `json:"merchant_id"`
+	Code       string      `json:"code"`
+	Category   string      `json:"category"`
+	Benefit    Benefit     `json:"benefit"`
+	Conditions Conditions  `json:"conditions"`
+	ValidFrom  OptDateTime `json:"valid_from"`
+	ValidUntil OptDateTime `json:"valid_until"`
+	// Пустая строка, если ни у промокода, ни у магазина нет
+	// безопасного HTTP(S)-адреса.
+	ApplyURL string `json:"apply_url"`
+	// Безопасный HTTP(S)-адрес источника, если он есть.
 	SourceURL   OptString      `json:"source_url"`
 	LatestCheck OptLatestCheck `json:"latest_check"`
 }
 
 // GetID returns the value of ID.
-func (s *PromoCode) GetID() string {
+func (s *PromoCode) GetID() uuid.UUID {
 	return s.ID
 }
 
 // GetMerchantID returns the value of MerchantID.
-func (s *PromoCode) GetMerchantID() string {
+func (s *PromoCode) GetMerchantID() uuid.UUID {
 	return s.MerchantID
 }
 
@@ -1003,12 +1568,12 @@ func (s *PromoCode) GetLatestCheck() OptLatestCheck {
 }
 
 // SetID sets the value of ID.
-func (s *PromoCode) SetID(val string) {
+func (s *PromoCode) SetID(val uuid.UUID) {
 	s.ID = val
 }
 
 // SetMerchantID sets the value of MerchantID.
-func (s *PromoCode) SetMerchantID(val string) {
+func (s *PromoCode) SetMerchantID(val uuid.UUID) {
 	s.MerchantID = val
 }
 
@@ -1112,24 +1677,25 @@ func (*PromoCodePage) listPromoCodesRes() {}
 // Ref: #/components/schemas/PromoCodePatch
 type PromoCodePatch struct {
 	// Полная замена выгоды.
-	Benefit OptBenefit `json:"benefit"`
+	Benefit OptBenefitPatch `json:"benefit"`
 	// Полная замена условий.
-	Conditions OptConditions `json:"conditions"`
+	Conditions OptConditionsPatch `json:"conditions"`
 	// Укажите null, чтобы убрать дату начала.
 	ValidFrom OptNilDateTime `json:"valid_from"`
 	// Укажите null, чтобы убрать дату окончания.
 	ValidUntil OptNilDateTime `json:"valid_until"`
-	// Укажите null, чтобы убрать целевой URL.
+	// Абсолютный HTTP(S)-адрес без логина и пароля. Укажите null,
+	// чтобы убрать целевой URL.
 	TargetURL OptNilString `json:"target_url"`
 }
 
 // GetBenefit returns the value of Benefit.
-func (s *PromoCodePatch) GetBenefit() OptBenefit {
+func (s *PromoCodePatch) GetBenefit() OptBenefitPatch {
 	return s.Benefit
 }
 
 // GetConditions returns the value of Conditions.
-func (s *PromoCodePatch) GetConditions() OptConditions {
+func (s *PromoCodePatch) GetConditions() OptConditionsPatch {
 	return s.Conditions
 }
 
@@ -1149,12 +1715,12 @@ func (s *PromoCodePatch) GetTargetURL() OptNilString {
 }
 
 // SetBenefit sets the value of Benefit.
-func (s *PromoCodePatch) SetBenefit(val OptBenefit) {
+func (s *PromoCodePatch) SetBenefit(val OptBenefitPatch) {
 	s.Benefit = val
 }
 
 // SetConditions sets the value of Conditions.
-func (s *PromoCodePatch) SetConditions(val OptConditions) {
+func (s *PromoCodePatch) SetConditions(val OptConditionsPatch) {
 	s.Conditions = val
 }
 
@@ -1204,11 +1770,11 @@ func (*UnauthorizedHeaders) hidePromoCodeRes()   {}
 func (*UnauthorizedHeaders) updateMerchantRes()  {}
 func (*UnauthorizedHeaders) updatePromoCodeRes() {}
 
-type UpdateMerchantBadRequest ErrorStatusCode
+type UpdateMerchantBadRequest Error
 
 func (*UpdateMerchantBadRequest) updateMerchantRes() {}
 
-type UpdateMerchantInternalServerError ErrorStatusCode
+type UpdateMerchantInternalServerError Error
 
 func (*UpdateMerchantInternalServerError) updateMerchantRes() {}
 
@@ -1217,15 +1783,23 @@ type UpdateMerchantNoContent struct{}
 
 func (*UpdateMerchantNoContent) updateMerchantRes() {}
 
-type UpdateMerchantNotFound ErrorStatusCode
+type UpdateMerchantNotFound Error
 
 func (*UpdateMerchantNotFound) updateMerchantRes() {}
 
-type UpdatePromoCodeBadRequest ErrorStatusCode
+type UpdateMerchantRequestEntityTooLarge Error
+
+func (*UpdateMerchantRequestEntityTooLarge) updateMerchantRes() {}
+
+type UpdateMerchantUnsupportedMediaType Error
+
+func (*UpdateMerchantUnsupportedMediaType) updateMerchantRes() {}
+
+type UpdatePromoCodeBadRequest Error
 
 func (*UpdatePromoCodeBadRequest) updatePromoCodeRes() {}
 
-type UpdatePromoCodeInternalServerError ErrorStatusCode
+type UpdatePromoCodeInternalServerError Error
 
 func (*UpdatePromoCodeInternalServerError) updatePromoCodeRes() {}
 
@@ -1234,6 +1808,14 @@ type UpdatePromoCodeNoContent struct{}
 
 func (*UpdatePromoCodeNoContent) updatePromoCodeRes() {}
 
-type UpdatePromoCodeNotFound ErrorStatusCode
+type UpdatePromoCodeNotFound Error
 
 func (*UpdatePromoCodeNotFound) updatePromoCodeRes() {}
+
+type UpdatePromoCodeRequestEntityTooLarge Error
+
+func (*UpdatePromoCodeRequestEntityTooLarge) updatePromoCodeRes() {}
+
+type UpdatePromoCodeUnsupportedMediaType Error
+
+func (*UpdatePromoCodeUnsupportedMediaType) updatePromoCodeRes() {}

@@ -7,6 +7,7 @@ import (
 	"net/url"
 
 	"github.com/go-faster/errors"
+	"github.com/google/uuid"
 	"github.com/ogen-go/ogen/conv"
 	"github.com/ogen-go/ogen/middleware"
 	"github.com/ogen-go/ogen/ogenerrors"
@@ -17,7 +18,7 @@ import (
 // GetMerchantParams is parameters of getMerchant operation.
 type GetMerchantParams struct {
 	// UUID ресурса.
-	ID string
+	ID uuid.UUID
 }
 
 func unpackGetMerchantParams(packed middleware.Parameters) (params GetMerchantParams) {
@@ -26,7 +27,7 @@ func unpackGetMerchantParams(packed middleware.Parameters) (params GetMerchantPa
 			Name: "id",
 			In:   "path",
 		}
-		params.ID = packed[key].(string)
+		params.ID = packed[key].(uuid.UUID)
 	}
 	return params
 }
@@ -56,7 +57,7 @@ func decodeGetMerchantParams(args [1]string, argsEscaped bool, r *http.Request) 
 					return err
 				}
 
-				c, err := conv.ToString(val)
+				c, err := conv.ToUUID(val)
 				if err != nil {
 					return err
 				}
@@ -83,7 +84,7 @@ func decodeGetMerchantParams(args [1]string, argsEscaped bool, r *http.Request) 
 // GetPromoCodeParams is parameters of getPromoCode operation.
 type GetPromoCodeParams struct {
 	// UUID ресурса.
-	ID string
+	ID uuid.UUID
 }
 
 func unpackGetPromoCodeParams(packed middleware.Parameters) (params GetPromoCodeParams) {
@@ -92,7 +93,7 @@ func unpackGetPromoCodeParams(packed middleware.Parameters) (params GetPromoCode
 			Name: "id",
 			In:   "path",
 		}
-		params.ID = packed[key].(string)
+		params.ID = packed[key].(uuid.UUID)
 	}
 	return params
 }
@@ -122,7 +123,7 @@ func decodeGetPromoCodeParams(args [1]string, argsEscaped bool, r *http.Request)
 					return err
 				}
 
-				c, err := conv.ToString(val)
+				c, err := conv.ToUUID(val)
 				if err != nil {
 					return err
 				}
@@ -149,7 +150,7 @@ func decodeGetPromoCodeParams(args [1]string, argsEscaped bool, r *http.Request)
 // HideMerchantParams is parameters of hideMerchant operation.
 type HideMerchantParams struct {
 	// UUID ресурса.
-	ID string
+	ID uuid.UUID
 }
 
 func unpackHideMerchantParams(packed middleware.Parameters) (params HideMerchantParams) {
@@ -158,7 +159,7 @@ func unpackHideMerchantParams(packed middleware.Parameters) (params HideMerchant
 			Name: "id",
 			In:   "path",
 		}
-		params.ID = packed[key].(string)
+		params.ID = packed[key].(uuid.UUID)
 	}
 	return params
 }
@@ -188,7 +189,7 @@ func decodeHideMerchantParams(args [1]string, argsEscaped bool, r *http.Request)
 					return err
 				}
 
-				c, err := conv.ToString(val)
+				c, err := conv.ToUUID(val)
 				if err != nil {
 					return err
 				}
@@ -215,7 +216,7 @@ func decodeHideMerchantParams(args [1]string, argsEscaped bool, r *http.Request)
 // HidePromoCodeParams is parameters of hidePromoCode operation.
 type HidePromoCodeParams struct {
 	// UUID ресурса.
-	ID string
+	ID uuid.UUID
 }
 
 func unpackHidePromoCodeParams(packed middleware.Parameters) (params HidePromoCodeParams) {
@@ -224,7 +225,7 @@ func unpackHidePromoCodeParams(packed middleware.Parameters) (params HidePromoCo
 			Name: "id",
 			In:   "path",
 		}
-		params.ID = packed[key].(string)
+		params.ID = packed[key].(uuid.UUID)
 	}
 	return params
 }
@@ -254,7 +255,7 @@ func decodeHidePromoCodeParams(args [1]string, argsEscaped bool, r *http.Request
 					return err
 				}
 
-				c, err := conv.ToString(val)
+				c, err := conv.ToUUID(val)
 				if err != nil {
 					return err
 				}
@@ -280,9 +281,9 @@ func decodeHidePromoCodeParams(args [1]string, argsEscaped bool, r *http.Request
 
 // ListMerchantsParams is parameters of listMerchants operation.
 type ListMerchantsParams struct {
-	// Размер страницы, от 1 до 100. По умолчанию 20.
+	// Размер страницы.
 	Limit OptInt `json:",omitempty,omitzero"`
-	// Смещение, от 0 до 10000. По умолчанию 0.
+	// Смещение страницы.
 	Offset OptInt `json:",omitempty,omitzero"`
 }
 
@@ -310,6 +311,11 @@ func unpackListMerchantsParams(packed middleware.Parameters) (params ListMerchan
 
 func decodeListMerchantsParams(args [0]string, argsEscaped bool, r *http.Request) (params ListMerchantsParams, _ error) {
 	q := uri.NewQueryDecoder(r.URL.Query())
+	// Set default value for query: limit.
+	{
+		val := int(20)
+		params.Limit.SetTo(val)
+	}
 	// Decode query: limit.
 	if err := func() error {
 		cfg := uri.QueryParameterDecodingConfig{
@@ -342,6 +348,31 @@ func decodeListMerchantsParams(args [0]string, argsEscaped bool, r *http.Request
 			}); err != nil {
 				return err
 			}
+			if err := func() error {
+				if value, ok := params.Limit.Get(); ok {
+					if err := func() error {
+						if err := (validate.Int{
+							MinSet:        true,
+							Min:           1,
+							MaxSet:        true,
+							Max:           100,
+							MinExclusive:  false,
+							MaxExclusive:  false,
+							MultipleOfSet: false,
+							MultipleOf:    0,
+							Pattern:       nil,
+						}).Validate(int64(value)); err != nil {
+							return errors.Wrap(err, "int")
+						}
+						return nil
+					}(); err != nil {
+						return err
+					}
+				}
+				return nil
+			}(); err != nil {
+				return err
+			}
 		}
 		return nil
 	}(); err != nil {
@@ -350,6 +381,11 @@ func decodeListMerchantsParams(args [0]string, argsEscaped bool, r *http.Request
 			In:   "query",
 			Err:  err,
 		}
+	}
+	// Set default value for query: offset.
+	{
+		val := int(0)
+		params.Offset.SetTo(val)
 	}
 	// Decode query: offset.
 	if err := func() error {
@@ -383,6 +419,31 @@ func decodeListMerchantsParams(args [0]string, argsEscaped bool, r *http.Request
 			}); err != nil {
 				return err
 			}
+			if err := func() error {
+				if value, ok := params.Offset.Get(); ok {
+					if err := func() error {
+						if err := (validate.Int{
+							MinSet:        true,
+							Min:           0,
+							MaxSet:        true,
+							Max:           10000,
+							MinExclusive:  false,
+							MaxExclusive:  false,
+							MultipleOfSet: false,
+							MultipleOf:    0,
+							Pattern:       nil,
+						}).Validate(int64(value)); err != nil {
+							return errors.Wrap(err, "int")
+						}
+						return nil
+					}(); err != nil {
+						return err
+					}
+				}
+				return nil
+			}(); err != nil {
+				return err
+			}
 		}
 		return nil
 	}(); err != nil {
@@ -397,14 +458,19 @@ func decodeListMerchantsParams(args [0]string, argsEscaped bool, r *http.Request
 
 // ListPromoCodesParams is parameters of listPromoCodes operation.
 type ListPromoCodesParams struct {
-	// Размер страницы, от 1 до 100. По умолчанию 20.
+	// Размер страницы.
 	Limit OptInt `json:",omitempty,omitzero"`
-	// Смещение, от 0 до 10000. По умолчанию 0.
+	// Смещение страницы.
 	Offset OptInt `json:",omitempty,omitzero"`
-	// UUID магазина.
-	MerchantID OptString `json:",omitempty,omitzero"`
-	Category   OptString `json:",omitempty,omitzero"`
-	// Поиск по коду или названию магазина.
+	// UUID магазина. Если параметр не передан, фильтр не
+	// применяется.
+	MerchantID OptUUID `json:",omitempty,omitzero"`
+	// Категория, до 64 символов после обрезки пробелов по
+	// краям.
+	Category OptString `json:",omitempty,omitzero"`
+	// Буквальный поиск по коду или названию без учёта
+	// регистра, до 100 символов после обрезки пробелов по
+	// краям.
 	Search OptString `json:",omitempty,omitzero"`
 }
 
@@ -433,7 +499,7 @@ func unpackListPromoCodesParams(packed middleware.Parameters) (params ListPromoC
 			In:   "query",
 		}
 		if v, ok := packed[key]; ok {
-			params.MerchantID = v.(OptString)
+			params.MerchantID = v.(OptUUID)
 		}
 	}
 	{
@@ -459,6 +525,11 @@ func unpackListPromoCodesParams(packed middleware.Parameters) (params ListPromoC
 
 func decodeListPromoCodesParams(args [0]string, argsEscaped bool, r *http.Request) (params ListPromoCodesParams, _ error) {
 	q := uri.NewQueryDecoder(r.URL.Query())
+	// Set default value for query: limit.
+	{
+		val := int(20)
+		params.Limit.SetTo(val)
+	}
 	// Decode query: limit.
 	if err := func() error {
 		cfg := uri.QueryParameterDecodingConfig{
@@ -491,6 +562,31 @@ func decodeListPromoCodesParams(args [0]string, argsEscaped bool, r *http.Reques
 			}); err != nil {
 				return err
 			}
+			if err := func() error {
+				if value, ok := params.Limit.Get(); ok {
+					if err := func() error {
+						if err := (validate.Int{
+							MinSet:        true,
+							Min:           1,
+							MaxSet:        true,
+							Max:           100,
+							MinExclusive:  false,
+							MaxExclusive:  false,
+							MultipleOfSet: false,
+							MultipleOf:    0,
+							Pattern:       nil,
+						}).Validate(int64(value)); err != nil {
+							return errors.Wrap(err, "int")
+						}
+						return nil
+					}(); err != nil {
+						return err
+					}
+				}
+				return nil
+			}(); err != nil {
+				return err
+			}
 		}
 		return nil
 	}(); err != nil {
@@ -499,6 +595,11 @@ func decodeListPromoCodesParams(args [0]string, argsEscaped bool, r *http.Reques
 			In:   "query",
 			Err:  err,
 		}
+	}
+	// Set default value for query: offset.
+	{
+		val := int(0)
+		params.Offset.SetTo(val)
 	}
 	// Decode query: offset.
 	if err := func() error {
@@ -532,6 +633,31 @@ func decodeListPromoCodesParams(args [0]string, argsEscaped bool, r *http.Reques
 			}); err != nil {
 				return err
 			}
+			if err := func() error {
+				if value, ok := params.Offset.Get(); ok {
+					if err := func() error {
+						if err := (validate.Int{
+							MinSet:        true,
+							Min:           0,
+							MaxSet:        true,
+							Max:           10000,
+							MinExclusive:  false,
+							MaxExclusive:  false,
+							MultipleOfSet: false,
+							MultipleOf:    0,
+							Pattern:       nil,
+						}).Validate(int64(value)); err != nil {
+							return errors.Wrap(err, "int")
+						}
+						return nil
+					}(); err != nil {
+						return err
+					}
+				}
+				return nil
+			}(); err != nil {
+				return err
+			}
 		}
 		return nil
 	}(); err != nil {
@@ -551,14 +677,14 @@ func decodeListPromoCodesParams(args [0]string, argsEscaped bool, r *http.Reques
 
 		if err := q.HasParam(cfg); err == nil {
 			if err := q.DecodeParam(cfg, func(d uri.Decoder) error {
-				var paramsDotMerchantIDVal string
+				var paramsDotMerchantIDVal uuid.UUID
 				if err := func() error {
 					val, err := d.DecodeValue()
 					if err != nil {
 						return err
 					}
 
-					c, err := conv.ToString(val)
+					c, err := conv.ToUUID(val)
 					if err != nil {
 						return err
 					}
@@ -670,7 +796,7 @@ func decodeListPromoCodesParams(args [0]string, argsEscaped bool, r *http.Reques
 // UpdateMerchantParams is parameters of updateMerchant operation.
 type UpdateMerchantParams struct {
 	// UUID ресурса.
-	ID string
+	ID uuid.UUID
 }
 
 func unpackUpdateMerchantParams(packed middleware.Parameters) (params UpdateMerchantParams) {
@@ -679,7 +805,7 @@ func unpackUpdateMerchantParams(packed middleware.Parameters) (params UpdateMerc
 			Name: "id",
 			In:   "path",
 		}
-		params.ID = packed[key].(string)
+		params.ID = packed[key].(uuid.UUID)
 	}
 	return params
 }
@@ -709,7 +835,7 @@ func decodeUpdateMerchantParams(args [1]string, argsEscaped bool, r *http.Reques
 					return err
 				}
 
-				c, err := conv.ToString(val)
+				c, err := conv.ToUUID(val)
 				if err != nil {
 					return err
 				}
@@ -736,7 +862,7 @@ func decodeUpdateMerchantParams(args [1]string, argsEscaped bool, r *http.Reques
 // UpdatePromoCodeParams is parameters of updatePromoCode operation.
 type UpdatePromoCodeParams struct {
 	// UUID ресурса.
-	ID string
+	ID uuid.UUID
 }
 
 func unpackUpdatePromoCodeParams(packed middleware.Parameters) (params UpdatePromoCodeParams) {
@@ -745,7 +871,7 @@ func unpackUpdatePromoCodeParams(packed middleware.Parameters) (params UpdatePro
 			Name: "id",
 			In:   "path",
 		}
-		params.ID = packed[key].(string)
+		params.ID = packed[key].(uuid.UUID)
 	}
 	return params
 }
@@ -775,7 +901,7 @@ func decodeUpdatePromoCodeParams(args [1]string, argsEscaped bool, r *http.Reque
 					return err
 				}
 
-				c, err := conv.ToString(val)
+				c, err := conv.ToUUID(val)
 				if err != nil {
 					return err
 				}

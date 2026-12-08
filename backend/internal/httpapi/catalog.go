@@ -4,91 +4,24 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"net/url"
+	"slices"
 	"strings"
-	"time"
 
+	"github.com/ogen-go/ogen/middleware"
 	"github.com/ogen-go/ogen/ogenerrors"
+	"github.com/ogen-go/ogen/validate"
 
 	"github.com/lDizil/promocode-checker/backend/internal/catalog"
 	"github.com/lDizil/promocode-checker/backend/internal/httpapi/oas"
 )
 
-var errInvalidLimit = errors.New("limit must be a positive integer")
-
 var _ oas.Handler = (*handler)(nil)
 
-func catalogRoutes(server *oas.Server) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasSuffix(r.URL.EscapedPath(), "/") {
-			http.NotFound(w, r)
-			return
-		}
-		w.Header().Set("Cache-Control", "no-store")
-		switch r.Method {
-		case http.MethodHead:
-			head := *r
-			head.Method = http.MethodGet
-			r = &head
-		case http.MethodPatch:
-			r.Body = http.MaxBytesReader(w, r.Body, maxCatalogPatchBytes)
-			w = adminResponseWriter{w}
-		case http.MethodDelete:
-			w = adminResponseWriter{w}
-		}
-
-		if r.Method == http.MethodGet && r.URL.RawQuery != "" {
-			switch r.URL.Path {
-			case "/api/v1/merchants", "/api/v1/promocodes":
-				request, err := normalizeListQuery(r)
-				if err != nil {
-					_ = writeJSON(w, http.StatusBadRequest, oas.Error{Error: "invalid query string"})
-					return
-				}
-				r = request
-			}
-		}
-
-		server.ServeHTTP(w, r)
-	}
-}
-
-func normalizeListQuery(r *http.Request) (*http.Request, error) {
-	query, err := url.ParseQuery(r.URL.RawQuery)
-	if err != nil {
-		return nil, err
-	}
-
-	var repeated bool
-	for key, values := range query {
-		if len(values) > 1 {
-			query[key] = values[:1]
-			repeated = true
-		}
-	}
-	if !repeated {
-		return r, nil
-	}
-
-	request, requestURL := *r, *r.URL
-	requestURL.RawQuery = query.Encode()
-	request.URL = &requestURL
-	return &request, nil
-}
-
-func catalogMethodNotAllowed(w http.ResponseWriter, _ *http.Request, allowed string) {
-	w.Header().Set("Allow", allowed+", HEAD")
-	http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
-}
-
 func (h *handler) ListMerchants(ctx context.Context, params oas.ListMerchantsParams) (oas.ListMerchantsRes, error) {
-	page, err := catalogPage(params.Limit, params.Offset)
-	if err != nil {
-		return nil, h.catalogError(ctx, "GET /api/v1/merchants", err)
-	}
+	page := catalog.Page{Limit: params.Limit.Value, Offset: params.Offset.Value}
 	result, err := h.catalog.ListMerchants(ctx, page)
 	if err != nil {
-		return nil, h.catalogError(ctx, "GET /api/v1/merchants", err)
+		return nil, err
 	}
 
 	items := make([]oas.Merchant, len(result.Items))
@@ -101,7 +34,7 @@ func (h *handler) ListMerchants(ctx context.Context, params oas.ListMerchantsPar
 func (h *handler) GetMerchant(ctx context.Context, params oas.GetMerchantParams) (oas.GetMerchantRes, error) {
 	result, err := h.catalog.GetMerchant(ctx, params.ID)
 	if err != nil {
-		return nil, h.catalogError(ctx, "GET /api/v1/merchants/{id}", err)
+		return nil, err
 	}
 
 	dto := merchantDTO(result)
@@ -109,18 +42,14 @@ func (h *handler) GetMerchant(ctx context.Context, params oas.GetMerchantParams)
 }
 
 func (h *handler) ListPromoCodes(ctx context.Context, params oas.ListPromoCodesParams) (oas.ListPromoCodesRes, error) {
-	page, err := catalogPage(params.Limit, params.Offset)
-	if err != nil {
-		return nil, h.catalogError(ctx, "GET /api/v1/promocodes", err)
-	}
 	result, err := h.catalog.ListPromoCodes(ctx, catalog.PromoFilter{
-		Page:       page,
-		MerchantID: params.MerchantID.Value,
+		Page:       catalog.Page{Limit: params.Limit.Value, Offset: params.Offset.Value},
+		MerchantID: optionalValue(params.MerchantID.Get()),
 		Category:   params.Category.Value,
 		Query:      params.Search.Value,
 	})
 	if err != nil {
-		return nil, h.catalogError(ctx, "GET /api/v1/promocodes", err)
+		return nil, err
 	}
 
 	items := make([]oas.PromoCode, len(result.Items))
@@ -133,46 +62,113 @@ func (h *handler) ListPromoCodes(ctx context.Context, params oas.ListPromoCodesP
 func (h *handler) GetPromoCode(ctx context.Context, params oas.GetPromoCodeParams) (oas.GetPromoCodeRes, error) {
 	result, err := h.catalog.GetPromoCode(ctx, params.ID)
 	if err != nil {
-		return nil, h.catalogError(ctx, "GET /api/v1/promocodes/{id}", err)
+		return nil, err
 	}
 
 	dto := promoCodeDTO(result)
 	return &dto, nil
 }
 
-func catalogPage(limit, offset oas.OptInt) (catalog.Page, error) {
-	if limit.Set && limit.Value == 0 {
-		return catalog.Page{}, errInvalidLimit
-	}
-	return catalog.Page{Limit: limit.Value, Offset: offset.Value}, nil
-}
-
-func (h *handler) NewError(ctx context.Context, err error) *oas.ErrorStatusCode {
+func (h *handler) NewError(ctx context.Context, err error) *oas.DefaultErrorStatusCodeWithHeaders {
 	var security *ogenerrors.SecurityError
 	if errors.As(err, &security) {
-		return errorDTO(http.StatusUnauthorized, "unauthorized")
+		res := errorDTO(http.StatusUnauthorized, "unauthorized")
+		res.WWWAuthenticate = oas.NewOptString("Bearer")
+		return res
 	}
 
 	var request *ogenerrors.DecodeRequestError
 	if errors.As(err, &request) {
-		return errorDTO(http.StatusBadRequest, "invalid request body")
+		var tooLarge *http.MaxBytesError
+		switch {
+		case errors.As(request, &tooLarge):
+			return errorDTO(http.StatusRequestEntityTooLarge, "request body exceeds 64 KiB")
+		case ogenerrors.ErrorCode(request) == http.StatusUnsupportedMediaType:
+			return errorDTO(http.StatusUnsupportedMediaType, "request body must use application/json")
+		default:
+			return errorDTO(http.StatusBadRequest, invalidBodyMessage(request))
+		}
 	}
 
 	var decode *ogenerrors.DecodeParamsError
 	if errors.As(err, &decode) {
-		message := "invalid request"
-		var param *ogenerrors.DecodeParamError
-		if errors.As(decode, &param) {
-			switch param.Name {
-			case "limit":
-				message = errInvalidLimit.Error()
-			case "offset":
-				message = "offset must be an integer"
+		return errorDTO(http.StatusBadRequest, invalidParamMessage(decode))
+	}
+	route := "catalog"
+	var operation ogenerrors.Error
+	if errors.As(err, &operation) && operation.OperationName() != "" {
+		route = operation.OperationName()
+	}
+	h.logFailure(ctx, route, "catalog transport failed", err)
+	return errorDTO(http.StatusInternalServerError, "internal server error")
+}
+
+func invalidBodyMessage(err error) string {
+	const message = "invalid request body"
+	var invalid *validate.Error
+	if !errors.As(err, &invalid) {
+		return message
+	}
+
+	var fields []string
+	for _, field := range invalid.Fields {
+		switch field.Name {
+		case "name", "site_url", "description", "valid_from", "valid_until", "target_url":
+			fields = append(fields, field.Name)
+		case "benefit":
+			fields = appendInvalidFields(fields, field, "kind", "value", "currency")
+		case "conditions":
+			fields = appendInvalidFields(fields, field, "customer_type", "platform", "min_order_minor", "min_order_currency", "include_products", "exclude_products")
+		// Required nested fields may be reported by the decoder without their parent.
+		case "kind":
+			fields = append(fields, "benefit.kind")
+		case "customer_type", "platform":
+			fields = append(fields, "conditions."+field.Name)
+		}
+	}
+	if len(fields) == 0 {
+		return message
+	}
+	return message + ": " + strings.Join(fields, ", ")
+}
+
+func appendInvalidFields(fields []string, parent validate.FieldError, allowed ...string) []string {
+	count := len(fields)
+	var invalid *validate.Error
+	if errors.As(parent.Error, &invalid) {
+		for _, child := range invalid.Fields {
+			if slices.Contains(allowed, child.Name) {
+				fields = append(fields, parent.Name+"."+child.Name)
 			}
 		}
-		return errorDTO(http.StatusBadRequest, message)
 	}
-	return h.catalogError(ctx, "", err)
+	if len(fields) == count {
+		fields = append(fields, parent.Name)
+	}
+	return fields
+}
+
+func invalidParamMessage(decode *ogenerrors.DecodeParamsError) string {
+	var param *ogenerrors.DecodeParamError
+	if !errors.As(decode, &param) {
+		return "invalid request"
+	}
+	switch param.Name {
+	case "limit":
+		return "limit must be a single integer between 1 and 100"
+	case "offset":
+		return "offset must be a single integer between 0 and 10000"
+	case "merchant_id":
+		return "merchant_id must be a single UUID"
+	case "id":
+		switch decode.OperationName() {
+		case oas.GetMerchantOperation, oas.UpdateMerchantOperation, oas.HideMerchantOperation:
+			return "merchant ID must be a UUID"
+		case oas.GetPromoCodeOperation, oas.UpdatePromoCodeOperation, oas.HidePromoCodeOperation:
+			return "promo code ID must be a UUID"
+		}
+	}
+	return "invalid request"
 }
 
 func (h *handler) handleTransportError(ctx context.Context, w http.ResponseWriter, r *http.Request, err error) {
@@ -180,26 +176,29 @@ func (h *handler) handleTransportError(ctx context.Context, w http.ResponseWrite
 	_ = writeJSON(w, http.StatusInternalServerError, oas.Error{Error: "internal server error"})
 }
 
-func (h *handler) catalogError(ctx context.Context, route string, err error) *oas.ErrorStatusCode {
+func (h *handler) catalogOperationErrors(req middleware.Request, next middleware.Next) (middleware.Response, error) {
+	response, err := next(req)
+	if err == nil {
+		return response, nil
+	}
+
 	switch {
-	case errors.Is(err, errInvalidLimit):
-		return errorDTO(http.StatusBadRequest, errInvalidLimit.Error())
 	case errors.Is(err, catalog.ErrInvalidInput):
 		message := catalog.ValidationMessage(err)
 		if message == "" {
 			message = "invalid input"
 		}
-		return errorDTO(http.StatusBadRequest, message)
+		return response, errorDTO(http.StatusBadRequest, message)
 	case errors.Is(err, catalog.ErrNotFound):
-		return errorDTO(http.StatusNotFound, "not found")
+		return response, errorDTO(http.StatusNotFound, "not found")
 	default:
-		h.logFailure(ctx, route, "catalog request failed", err)
-		return errorDTO(http.StatusInternalServerError, "internal server error")
+		h.logFailure(req.Context, req.Raw.Method+" "+req.Raw.Pattern, "catalog request failed", err)
+		return response, errorDTO(http.StatusInternalServerError, "internal server error")
 	}
 }
 
-func errorDTO(status int, message string) *oas.ErrorStatusCode {
-	return &oas.ErrorStatusCode{StatusCode: status, Response: oas.Error{Error: message}}
+func errorDTO(status int, message string) *oas.DefaultErrorStatusCodeWithHeaders {
+	return &oas.DefaultErrorStatusCodeWithHeaders{StatusCode: status, Response: oas.Error{Error: message}}
 }
 
 func merchantDTO(result catalog.Merchant) oas.Merchant {
@@ -207,7 +206,7 @@ func merchantDTO(result catalog.Merchant) oas.Merchant {
 		ID:          result.ID,
 		Name:        result.Name,
 		SiteURL:     result.SiteURL,
-		Description: optString(result.Description),
+		Description: optDTO(result.Description, oas.NewOptString),
 	}
 }
 
@@ -218,19 +217,19 @@ func promoCodeDTO(result catalog.PromoCode) oas.PromoCode {
 		Code:       result.Code,
 		Category:   result.Category,
 		Benefit: oas.Benefit{
-			Kind:     result.Benefit.Kind,
-			Value:    optString(result.Benefit.Value),
-			Currency: optString(result.Benefit.Currency),
+			Kind:     oas.BenefitKind(result.Benefit.Kind),
+			Value:    optDTO(result.Benefit.Value, oas.NewOptString),
+			Currency: optStringAs(result.Benefit.Currency, oas.NewOptCurrency),
 		},
 		Conditions: oas.Conditions{
-			CustomerType:     result.Conditions.CustomerType,
-			Platform:         result.Conditions.Platform,
-			MinOrderCurrency: optString(result.Conditions.MinOrderCurrency),
+			CustomerType:     oas.CustomerType(result.Conditions.CustomerType),
+			Platform:         oas.Platform(result.Conditions.Platform),
+			MinOrderCurrency: optStringAs(result.Conditions.MinOrderCurrency, oas.NewOptCurrency),
 		},
-		ValidFrom:  optTime(result.ValidFrom),
-		ValidUntil: optTime(result.ValidUntil),
+		ValidFrom:  optDTO(result.ValidFrom, oas.NewOptDateTime),
+		ValidUntil: optDTO(result.ValidUntil, oas.NewOptDateTime),
 		ApplyURL:   result.ApplyURL,
-		SourceURL:  optString(result.SourceURL),
+		SourceURL:  optDTO(result.SourceURL, oas.NewOptString),
 	}
 	if len(result.Conditions.IncludeProducts) != 0 {
 		dto.Conditions.IncludeProducts = result.Conditions.IncludeProducts
@@ -243,28 +242,26 @@ func promoCodeDTO(result catalog.PromoCode) oas.PromoCode {
 	}
 	if check := result.Verification; check != nil {
 		dto.LatestCheck = oas.NewOptLatestCheck(oas.LatestCheck{
-			Method:     check.Method,
-			Status:     check.Status,
+			Method:     oas.LatestCheckMethod(check.Method),
+			Status:     oas.LatestCheckStatus(check.Status),
 			FinishedAt: check.FinishedAt,
 			Context: oas.CheckContext{
-				CustomerType: optString(check.Context.CustomerType),
-				Platform:     optString(check.Context.Platform),
+				CustomerType: optStringAs(check.Context.CustomerType, oas.NewOptCustomerType),
+				Platform:     optStringAs(check.Context.Platform, oas.NewOptPlatform),
 			},
 		})
 	}
 	return dto
 }
 
-func optString(value *string) oas.OptString {
+func optDTO[T any, Opt any](value *T, set func(T) Opt) Opt {
 	if value == nil {
-		return oas.OptString{}
+		var absent Opt
+		return absent
 	}
-	return oas.NewOptString(*value)
+	return set(*value)
 }
 
-func optTime(value *time.Time) oas.OptDateTime {
-	if value == nil {
-		return oas.OptDateTime{}
-	}
-	return oas.NewOptDateTime(*value)
+func optStringAs[T ~string, Opt any](value *string, set func(T) Opt) Opt {
+	return optDTO(value, func(value string) Opt { return set(T(value)) })
 }

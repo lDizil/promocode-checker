@@ -44,10 +44,10 @@ type Handler interface {
 	//
 	// PATCH /api/v1/promocodes/{id}
 	UpdatePromoCode(ctx context.Context, req *PromoCodePatch, params UpdatePromoCodeParams) (UpdatePromoCodeRes, error)
-	// NewError creates *ErrorStatusCode from error returned by handler.
+	// NewError creates *DefaultErrorStatusCodeWithHeaders from error returned by handler.
 	//
 	// Used for common default response.
-	NewError(ctx context.Context, err error) *ErrorStatusCode
+	NewError(ctx context.Context, err error) *DefaultErrorStatusCodeWithHeaders
 }
 
 // Server implements http server based on OpenAPI v3 specification and

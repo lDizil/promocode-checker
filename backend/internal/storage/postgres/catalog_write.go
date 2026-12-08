@@ -4,10 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/lDizil/promocode-checker/backend/internal/catalog"
 	"github.com/lDizil/promocode-checker/backend/internal/storage/postgres/catalogsql"
@@ -15,7 +14,7 @@ import (
 
 var _ catalog.WriteRepository = (*CatalogStore)(nil)
 
-func (s *CatalogStore) UpdateMerchant(ctx context.Context, id string, patch catalog.MerchantPatch) error {
+func (s *CatalogStore) UpdateMerchant(ctx context.Context, id uuid.UUID, patch catalog.MerchantPatch) error {
 	rows, err := s.queries.UpdateMerchant(ctx, catalogsql.UpdateMerchantParams{
 		ID:             id,
 		Name:           patch.Name,
@@ -26,21 +25,25 @@ func (s *CatalogStore) UpdateMerchant(ctx context.Context, id string, patch cata
 	return catalogWriteResult("update merchant", rows, err)
 }
 
-func (s *CatalogStore) UpdatePromoCode(ctx context.Context, id string, patch catalog.PromoCodePatch) error {
+func (s *CatalogStore) UpdatePromoCode(ctx context.Context, id uuid.UUID, patch catalog.PromoCodePatch) error {
 	params := catalogsql.UpdatePromoCodeParams{
 		ID:            id,
 		SetValidFrom:  patch.ValidFrom.Set,
-		ValidFrom:     writeTimestamp(patch.ValidFrom.Value),
+		ValidFrom:     patch.ValidFrom.Value,
 		SetValidUntil: patch.ValidUntil.Set,
-		ValidUntil:    writeTimestamp(patch.ValidUntil.Value),
+		ValidUntil:    patch.ValidUntil.Value,
 		SetTargetURL:  patch.TargetURL.Set,
 		TargetURL:     patch.TargetURL.Value,
 	}
 	if benefit := patch.Benefit; benefit != nil {
 		params.SetBenefit = true
 		params.BenefitKind = benefit.Kind
-		params.BenefitValue = benefit.Value
 		params.Currency = benefit.Currency
+		if benefit.Value != nil {
+			if err := params.BenefitValue.Scan(*benefit.Value); err != nil {
+				return fmt.Errorf("%w: invalid numeric benefit value", catalog.ErrInvalidInput)
+			}
+		}
 	}
 	if conditions := patch.Conditions; conditions != nil {
 		params.SetConditions = true
@@ -56,21 +59,14 @@ func (s *CatalogStore) UpdatePromoCode(ctx context.Context, id string, patch cat
 	return catalogWriteResult("update promo code", rows, err)
 }
 
-func (s *CatalogStore) HideMerchant(ctx context.Context, id string) error {
+func (s *CatalogStore) HideMerchant(ctx context.Context, id uuid.UUID) error {
 	rows, err := s.queries.HideMerchant(ctx, id)
 	return catalogWriteResult("hide merchant", rows, err)
 }
 
-func (s *CatalogStore) HidePromoCode(ctx context.Context, id string) error {
+func (s *CatalogStore) HidePromoCode(ctx context.Context, id uuid.UUID) error {
 	rows, err := s.queries.HidePromoCode(ctx, id)
 	return catalogWriteResult("hide promo code", rows, err)
-}
-
-func writeTimestamp(value *time.Time) pgtype.Timestamptz {
-	if value == nil {
-		return pgtype.Timestamptz{}
-	}
-	return pgtype.Timestamptz{Time: *value, Valid: true}
 }
 
 func catalogWriteResult(operation string, rows int64, err error) error {
