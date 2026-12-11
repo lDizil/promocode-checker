@@ -6,25 +6,67 @@ import (
 	"github.com/google/uuid"
 )
 
+const VerificationUnavailableMessage = "Проверка временно недоступна"
+
+type VisibilityStatus string
+
+const (
+	VisibilityVisible  VisibilityStatus = "visible"
+	VisibilityHidden   VisibilityStatus = "hidden"
+	VisibilityArchived VisibilityStatus = "archived"
+)
+
 type Merchant struct {
-	ID          uuid.UUID
-	Name        string
-	SiteURL     string
-	Description *string
+	ID                  uuid.UUID
+	Name                string
+	SiteURL             string
+	Description         *string
+	VerificationEnabled bool
 }
 
 type PromoCode struct {
-	ID           uuid.UUID
-	MerchantID   uuid.UUID
-	Code         string
-	Category     string
-	Benefit      Benefit
-	Conditions   Conditions
-	ValidFrom    *time.Time
-	ValidUntil   *time.Time
-	ApplyURL     string
-	SourceURL    *string
-	Verification *Check
+	ID                  uuid.UUID
+	MerchantID          uuid.UUID
+	Code                string
+	Category            string
+	Benefit             Benefit
+	Conditions          Conditions
+	ValidFrom           *time.Time
+	ValidUntil          *time.Time
+	ApplyURL            string
+	SourceURL           *string
+	Verification        *Check
+	VerificationEnabled bool
+}
+
+type PromoCheckJob struct {
+	ID          uuid.UUID
+	PromoCodeID uuid.UUID
+	Method      string
+	Status      string
+	CreatedAt   time.Time
+}
+
+type AdminMerchant struct {
+	ID                           uuid.UUID
+	Name                         string
+	SiteURL                      string
+	Description                  *string
+	VisibilityStatus             VisibilityStatus
+	Visible                      bool
+	EffectiveVisible             bool
+	VerificationEnabled          bool
+	EffectiveVerificationEnabled bool
+	ArchivedAt                   *time.Time
+	PromoCodeCount               int64
+	PromoCheckCount              int64
+}
+
+type AdminMerchantFilter struct {
+	Page                Page
+	Status              VisibilityStatus
+	VerificationEnabled *bool
+	Query               string
 }
 
 type Benefit struct {

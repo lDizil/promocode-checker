@@ -2,34 +2,38 @@ package httpapi
 
 import (
 	"context"
-	"crypto/sha256"
-	"crypto/subtle"
 
-	"github.com/ogen-go/ogen/ogenerrors"
-
+	"github.com/lDizil/promocode-checker/backend/internal/auth"
 	"github.com/lDizil/promocode-checker/backend/internal/catalog"
 	"github.com/lDizil/promocode-checker/backend/internal/httpapi/oas"
 )
 
 const maxCatalogPatchBytes = 64 << 10
 
-type adminBearer struct {
-	enabled bool
-	digest  [sha256.Size]byte
+type securityHandler struct {
+	auth *auth.Authenticator
 }
 
-var _ oas.SecurityHandler = adminBearer{}
+var _ oas.SecurityHandler = securityHandler{}
 
-func newAdminBearer(token string) adminBearer {
-	return adminBearer{enabled: token != "", digest: sha256.Sum256([]byte(token))}
+func newSecurityHandler(authenticator *auth.Authenticator) securityHandler {
+	return securityHandler{auth: authenticator}
 }
 
-func (a adminBearer) HandleAdminBearer(ctx context.Context, _ oas.OperationName, bearer oas.AdminBearer) (context.Context, error) {
-	digest := sha256.Sum256([]byte(bearer.Token))
-	if !a.enabled || subtle.ConstantTimeCompare(a.digest[:], digest[:]) != 1 {
-		return nil, ogenerrors.ErrSecurityRequirementIsNotSatisfied
+func (s securityHandler) HandleAdminBearer(ctx context.Context, _ oas.OperationName, bearer oas.AdminBearer) (context.Context, error) {
+	return s.authenticate(ctx, bearer.Token, auth.RoleAdmin)
+}
+
+func (s securityHandler) HandleStaffBearer(ctx context.Context, _ oas.OperationName, bearer oas.StaffBearer) (context.Context, error) {
+	return s.authenticate(ctx, bearer.Token, auth.RoleEditor, auth.RoleAdmin)
+}
+
+func (s securityHandler) authenticate(ctx context.Context, token string, allowedRoles ...auth.Role) (context.Context, error) {
+	principal, err := s.auth.Authenticate(ctx, token, allowedRoles...)
+	if err != nil {
+		return nil, err
 	}
-	return ctx, nil
+	return auth.WithPrincipal(ctx, principal), nil
 }
 
 func (h *handler) UpdateMerchant(ctx context.Context, request *oas.MerchantPatch, params oas.UpdateMerchantParams) (oas.UpdateMerchantRes, error) {

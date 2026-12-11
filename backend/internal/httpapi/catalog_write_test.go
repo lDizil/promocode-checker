@@ -17,6 +17,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/lDizil/promocode-checker/backend/internal/auth"
 	"github.com/lDizil/promocode-checker/backend/internal/catalog"
 )
 
@@ -58,6 +59,50 @@ func TestCatalogWritesRequireBearer(t *testing.T) {
 	}
 }
 
+func TestCatalogWritesRoleMatrix(t *testing.T) {
+	var logs bytes.Buffer
+	h, tokens := newJWTTestHandler(t, writerStub{
+		updateMerchant:  func(uuid.UUID, catalog.MerchantPatch) error { return nil },
+		updatePromoCode: func(uuid.UUID, catalog.PromoCodePatch) error { return nil },
+		hideMerchant:    func(uuid.UUID) error { return nil },
+		hidePromoCode:   func(uuid.UUID) error { return nil },
+	}, adminMerchantsStub{}, slog.New(slog.NewTextHandler(&logs, nil)))
+
+	for _, request := range []struct {
+		name   string
+		method string
+		target string
+		body   string
+	}{
+		{"editor patch merchant", http.MethodPatch, "/api/v1/merchants/" + merchantID.String(), `{"name":"Updated"}`},
+		{"editor patch promo", http.MethodPatch, "/api/v1/promocodes/" + promoID.String(), `{"target_url":null}`},
+	} {
+		t.Run(request.name, func(t *testing.T) {
+			w := performCatalogWrite(t, h, request.method, request.target, "Bearer "+tokens.editor, request.body)
+			assertCatalogWriteNoContent(t, w)
+		})
+	}
+
+	for _, request := range []struct {
+		name   string
+		target string
+	}{
+		{"editor delete merchant forbidden", "/api/v1/merchants/" + merchantID.String()},
+		{"editor delete promo forbidden", "/api/v1/promocodes/" + promoID.String()},
+	} {
+		t.Run(request.name, func(t *testing.T) {
+			w := performCatalogWrite(t, h, http.MethodDelete, request.target, "Bearer "+tokens.editor, "")
+			assertCatalogWriteError(t, w, http.StatusForbidden, "forbidden")
+			if got := w.Header().Get("WWW-Authenticate"); got != "" {
+				t.Errorf("WWW-Authenticate = %q, want empty", got)
+			}
+		})
+	}
+	if logs.Len() != 0 {
+		t.Errorf("forbidden failures should not log request data: %s", &logs)
+	}
+}
+
 func TestCatalogReadsStayPublicWithAdminToken(t *testing.T) {
 	service := catalog.New(repositoryStub{
 		listPromoCodes: func(filter catalog.PromoFilter) ([]catalog.PromoCode, error) {
@@ -67,7 +112,17 @@ func TestCatalogReadsStayPublicWithAdminToken(t *testing.T) {
 			return nil, nil
 		},
 	})
-	h, err := New(service, writerStub{}, testAdminToken, func(context.Context) error { return nil }, nil)
+	authenticator, err := auth.NewAuthenticator(auth.Config{StaticAdminToken: testAdminToken})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := New(Dependencies{
+		Catalog:        service,
+		Writer:         writerStub{},
+		AdminMerchants: adminMerchantsStub{},
+		Auth:           authenticator,
+		CheckReady:     func(context.Context) error { return nil },
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -304,6 +359,7 @@ func TestCatalogWriteErrorsHideDetails(t *testing.T) {
 	}{
 		{fmt.Errorf("sensitive-input: %w", catalog.ErrInvalidInput), http.StatusBadRequest, "invalid input"},
 		{fmt.Errorf("sensitive-input: %w", catalog.ErrNotFound), http.StatusNotFound, "not found"},
+		{fmt.Errorf("sensitive-input: %w", catalog.ErrMerchantArchived), http.StatusConflict, "merchant is archived"},
 		{errors.New("sensitive-storage-failure"), http.StatusInternalServerError, "internal server error"},
 	} {
 		t.Run(tt.message, func(t *testing.T) {
@@ -325,7 +381,16 @@ func TestCatalogWriteErrorsHideDetails(t *testing.T) {
 
 func newWriteHandler(t *testing.T, writer catalog.WriteRepository, token string, logger *slog.Logger) http.Handler {
 	t.Helper()
-	h, err := New(nil, writer, token, nil, logger)
+	authenticator, err := auth.NewAuthenticator(auth.Config{StaticAdminToken: token})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := New(Dependencies{
+		Writer:         writer,
+		AdminMerchants: adminMerchantsStub{},
+		Auth:           authenticator,
+		Logger:         logger,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -335,7 +400,7 @@ func newWriteHandler(t *testing.T, writer catalog.WriteRepository, token string,
 func performCatalogWrite(t *testing.T, h http.Handler, method, target, authorization, body string) *httptest.ResponseRecorder {
 	t.Helper()
 	req := httptest.NewRequestWithContext(t.Context(), method, target, strings.NewReader(body))
-	if method == http.MethodPatch {
+	if method == http.MethodPatch || method == http.MethodPut {
 		req.Header.Set("Content-Type", "application/json")
 	}
 	if authorization != "" {

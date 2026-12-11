@@ -7,3 +7,4 @@ packages:
   github.com/lDizil/promocode-checker/backend/internal/catalog:
     interfaces:
       Repository:
+      AdminMerchantRepository:

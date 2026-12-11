@@ -11,35 +11,43 @@ import (
 )
 
 type PublicMerchant struct {
-	ID          uuid.UUID
-	Name        string
-	SiteURL     string
-	Description *string
+	ID                  uuid.UUID
+	Name                string
+	SiteURL             string
+	Description         *string
+	VerificationEnabled bool
 }
 
 type PublicPromoCode struct {
-	ID                uuid.UUID
-	MerchantID        uuid.UUID
-	Code              string
-	Category          string
-	BenefitKind       string
-	BenefitValue      *string
-	Currency          *string
-	ValidFrom         *time.Time
-	ValidUntil        *time.Time
-	CustomerType      string
-	Platform          string
-	MinOrderMinor     *int64
-	MinOrderCurrency  *string
-	IncludeProducts   []string
-	ExcludeProducts   []string
-	TargetURL         *string
-	SiteURL           string
-	SourceURL         *string
-	MerchantName      string
-	CheckMethod       *string
-	CheckStatus       *string
-	CheckFinishedAt   *time.Time
-	CheckCustomerType *string
-	CheckPlatform     *string
+	ID                  uuid.UUID
+	MerchantID          uuid.UUID
+	Code                string
+	Category            string
+	BenefitKind         string
+	BenefitValue        *string
+	Currency            *string
+	ValidFrom           *time.Time
+	ValidUntil          *time.Time
+	CustomerType        string
+	Platform            string
+	MinOrderMinor       *int64
+	MinOrderCurrency    *string
+	IncludeProducts     []string
+	ExcludeProducts     []string
+	TargetURL           *string
+	SiteURL             string
+	SourceURL           *string
+	MerchantName        string
+	CheckMethod         *string
+	CheckStatus         *string
+	CheckFinishedAt     *time.Time
+	CheckCustomerType   *string
+	CheckPlatform       *string
+	VerificationEnabled bool
+}
+
+type User struct {
+	ID          uuid.UUID
+	AuthSubject string
+	Role        string
 }

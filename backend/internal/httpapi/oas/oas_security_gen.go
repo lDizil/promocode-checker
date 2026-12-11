@@ -14,12 +14,15 @@ import (
 // SecurityHandler is handler for security parameters.
 type SecurityHandler interface {
 	// HandleAdminBearer handles AdminBearer security.
-	// Временный общий серверный токен для локальных
-	// административных операций. По умолчанию операции
-	// записи отключены. Токен не предназначен для браузера;
-	// идентификация пользователей и роли этим механизмом не
-	// поддерживаются.
+	// Доступ только для администраторов: подписанный HS256 JWT
+	// пользователя с ролью admin в таблице users либо локальный
+	// break-glass токен PROMOCODE_CATALOG_WRITE_TOKEN.
 	HandleAdminBearer(ctx context.Context, operationName OperationName, t AdminBearer) (context.Context, error)
+	// HandleStaffBearer handles StaffBearer security.
+	// Доступ для команды каталога: подписанный HS256 JWT
+	// пользователя с ролью editor или admin в таблице users либо
+	// локальный break-glass токен PROMOCODE_CATALOG_WRITE_TOKEN.
+	HandleStaffBearer(ctx context.Context, operationName OperationName, t StaffBearer) (context.Context, error)
 }
 
 func findAuthorization(h http.Header, prefix string) (string, bool) {
@@ -39,10 +42,13 @@ func findAuthorization(h http.Header, prefix string) (string, bool) {
 
 // operationRolesAdminBearer is a private map storing roles per operation.
 var operationRolesAdminBearer = map[string][]string{
-	HideMerchantOperation:    []string{},
-	HidePromoCodeOperation:   []string{},
-	UpdateMerchantOperation:  []string{},
-	UpdatePromoCodeOperation: []string{},
+	ArchiveAdminMerchantOperation:         []string{},
+	GetAdminMerchantOperation:             []string{},
+	HideMerchantOperation:                 []string{},
+	HidePromoCodeOperation:                []string{},
+	ListAdminMerchantsOperation:           []string{},
+	SetAdminMerchantVerificationOperation: []string{},
+	SetAdminMerchantVisibilityOperation:   []string{},
 }
 
 // GetRolesForAdminBearer returns the required roles for the given operation.
@@ -66,6 +72,33 @@ func GetRolesForAdminBearer(operation string) []string {
 	return result
 }
 
+// operationRolesStaffBearer is a private map storing roles per operation.
+var operationRolesStaffBearer = map[string][]string{
+	UpdateMerchantOperation:  []string{},
+	UpdatePromoCodeOperation: []string{},
+}
+
+// GetRolesForStaffBearer returns the required roles for the given operation.
+//
+// This is useful for authorization scenarios where you need to know which roles
+// are required for an operation.
+//
+// Example:
+//
+//	requiredRoles := GetRolesForStaffBearer(AddPetOperation)
+//
+// Returns nil if the operation has no role requirements or if the operation is unknown.
+func GetRolesForStaffBearer(operation string) []string {
+	roles, ok := operationRolesStaffBearer[operation]
+	if !ok {
+		return nil
+	}
+	// Return a copy to prevent external modification
+	result := make([]string, len(roles))
+	copy(result, roles)
+	return result
+}
+
 func (s *Server) securityAdminBearer(ctx context.Context, operationName OperationName, req *http.Request) (context.Context, bool, error) {
 	var t AdminBearer
 	token, ok := findAuthorization(req.Header, "Bearer")
@@ -75,6 +108,23 @@ func (s *Server) securityAdminBearer(ctx context.Context, operationName Operatio
 	t.Token = token
 	t.Roles = operationRolesAdminBearer[operationName]
 	rctx, err := s.sec.HandleAdminBearer(ctx, operationName, t)
+	if errors.Is(err, ogenerrors.ErrSkipServerSecurity) {
+		return nil, false, nil
+	} else if err != nil {
+		return nil, false, err
+	}
+	return rctx, true, err
+}
+
+func (s *Server) securityStaffBearer(ctx context.Context, operationName OperationName, req *http.Request) (context.Context, bool, error) {
+	var t StaffBearer
+	token, ok := findAuthorization(req.Header, "Bearer")
+	if !ok {
+		return ctx, false, nil
+	}
+	t.Token = token
+	t.Roles = operationRolesStaffBearer[operationName]
+	rctx, err := s.sec.HandleStaffBearer(ctx, operationName, t)
 	if errors.Is(err, ogenerrors.ErrSkipServerSecurity) {
 		return nil, false, nil
 	} else if err != nil {

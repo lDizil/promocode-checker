@@ -36,8 +36,29 @@ func Ready(ctx context.Context, pool *pgxpool.Pool) error {
 			AND COALESCE(has_table_privilege(to_regclass('promo_codes'), 'SELECT'), false)
 			AND COALESCE(has_table_privilege(to_regclass('promo_checks'), 'SELECT'), false)
 			AND COALESCE(has_table_privilege(to_regclass('feature_flags'), 'SELECT'), false)
+			AND COALESCE(has_table_privilege(to_regclass('users'), 'SELECT'), false)
 			AND COALESCE(has_table_privilege(to_regclass('public_merchants'), 'SELECT'), false)
 			AND COALESCE(has_table_privilege(to_regclass('public_promo_codes'), 'SELECT'), false)
+			AND NOT EXISTS (
+				SELECT 1
+				FROM (VALUES
+					('merchants', 'archived_at'),
+					('public_merchants', 'verification_enabled'),
+					('public_promo_codes', 'verification_enabled'),
+					('users', 'id'),
+					('users', 'auth_subject'),
+					('users', 'role')
+				) AS required(relation_name, column_name)
+				WHERE NOT EXISTS (
+					SELECT 1
+					FROM pg_attribute AS a
+					WHERE a.attrelid = to_regclass(required.relation_name)
+						AND a.attname = required.column_name
+						AND a.attnum > 0
+						AND NOT a.attisdropped
+						AND COALESCE(has_column_privilege(a.attrelid, a.attnum, 'SELECT'), false)
+				)
+			)
 	`).Scan(&ready); err != nil {
 		return fmt.Errorf("check PostgreSQL readiness: %w", err)
 	}

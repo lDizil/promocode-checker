@@ -14,6 +14,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/lDizil/promocode-checker/backend/internal/auth"
 	"github.com/lDizil/promocode-checker/backend/internal/catalog"
 	"github.com/lDizil/promocode-checker/backend/internal/httpapi/oas"
 )
@@ -29,28 +30,60 @@ type Catalog interface {
 
 var _ Catalog = (*catalog.Service)(nil)
 
+type AdminMerchants interface {
+	ListMerchants(ctx context.Context, filter catalog.AdminMerchantFilter) (catalog.PageResult[catalog.AdminMerchant], error)
+	GetMerchant(ctx context.Context, id uuid.UUID) (catalog.AdminMerchant, error)
+	SetMerchantVisibility(ctx context.Context, id uuid.UUID, visible bool) (catalog.AdminMerchant, error)
+	SetMerchantVerification(ctx context.Context, id uuid.UUID, enabled bool) (catalog.AdminMerchant, error)
+	ArchiveMerchant(ctx context.Context, id uuid.UUID) (catalog.AdminMerchant, error)
+}
+
+var _ AdminMerchants = (*catalog.AdminService)(nil)
+
+type Dependencies struct {
+	Catalog        Catalog
+	Writer         catalog.WriteRepository
+	AdminMerchants AdminMerchants
+	Auth           *auth.Authenticator
+	CheckReady     func(context.Context) error
+	Logger         *slog.Logger
+}
+
 type handler struct {
-	catalog    Catalog
-	writer     catalog.WriteRepository
-	checkReady func(context.Context) error
-	logger     *slog.Logger
+	catalog        Catalog
+	writer         catalog.WriteRepository
+	adminMerchants AdminMerchants
+	checkReady     func(context.Context) error
+	logger         *slog.Logger
 }
 
 type statusResponse struct {
 	Status string `json:"status"`
 }
 
-func New(service Catalog, writer catalog.WriteRepository, adminToken string, ready func(context.Context) error, logger *slog.Logger) (http.Handler, error) {
-	if adminToken != "" && writer == nil {
-		return nil, errors.New("catalog writer is required when admin auth is configured")
+func New(deps Dependencies) (http.Handler, error) {
+	if deps.Auth != nil && deps.Auth.Enabled() {
+		if deps.Writer == nil {
+			return nil, errors.New("catalog writer is required when auth is enabled")
+		}
+		if deps.AdminMerchants == nil {
+			return nil, errors.New("admin merchants service is required when auth is enabled")
+		}
 	}
 
+	logger := deps.Logger
 	if logger == nil {
 		logger = slog.Default()
 	}
 
-	h := &handler{catalog: service, writer: writer, checkReady: ready, logger: logger}
-	api, err := oas.NewServer(h, newAdminBearer(adminToken),
+	h := &handler{
+		catalog:        deps.Catalog,
+		writer:         deps.Writer,
+		adminMerchants: deps.AdminMerchants,
+		checkReady:     deps.CheckReady,
+		logger:         logger,
+	}
+	api, err := oas.NewServer(h, newSecurityHandler(deps.Auth),
 		oas.WithMiddleware(h.catalogOperationErrors),
 		oas.WithErrorHandler(h.handleTransportError),
 	)
@@ -81,6 +114,7 @@ func catalogRoutes(server *oas.Server) http.HandlerFunc {
 
 		if r.Method == http.MethodGet && r.URL.RawQuery != "" {
 			// The generated query decoder uses URL.Query, which discards malformed pairs.
+			// Admin list query validation runs after security in catalogOperationErrors.
 			if _, err := url.ParseQuery(r.URL.RawQuery); err != nil {
 				route, ok := server.FindPath(r.Method, r.URL)
 				if ok && (route.Name() == oas.ListMerchantsOperation || route.Name() == oas.ListPromoCodesOperation) {
@@ -89,7 +123,7 @@ func catalogRoutes(server *oas.Server) http.HandlerFunc {
 				}
 			}
 		}
-		if r.Method == http.MethodPatch && r.Body != nil && r.Body != http.NoBody {
+		if (r.Method == http.MethodPatch || r.Method == http.MethodPut) && r.Body != nil && r.Body != http.NoBody {
 			if r.Header.Get("Content-Type") == "" {
 				// Give a body without a media type the default octet-stream type so ogen returns 415.
 				r.Header = r.Header.Clone()

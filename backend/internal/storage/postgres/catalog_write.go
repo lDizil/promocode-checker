@@ -15,14 +15,19 @@ import (
 var _ catalog.WriteRepository = (*CatalogStore)(nil)
 
 func (s *CatalogStore) UpdateMerchant(ctx context.Context, id uuid.UUID, patch catalog.MerchantPatch) error {
-	rows, err := s.queries.UpdateMerchant(ctx, catalogsql.UpdateMerchantParams{
-		ID:             id,
-		Name:           patch.Name,
-		SiteURL:        patch.SiteURL,
-		SetDescription: patch.Description.Set,
-		Description:    patch.Description.Value,
+	return s.withTx(ctx, func(q *catalogsql.Queries) error {
+		if err := lockActiveMerchant(ctx, q, id, "update merchant"); err != nil {
+			return err
+		}
+		rows, err := q.UpdateMerchant(ctx, catalogsql.UpdateMerchantParams{
+			ID:             id,
+			Name:           patch.Name,
+			SiteURL:        patch.SiteURL,
+			SetDescription: patch.Description.Set,
+			Description:    patch.Description.Value,
+		})
+		return catalogWriteResult("update merchant", rows, err)
 	})
-	return catalogWriteResult("update merchant", rows, err)
 }
 
 func (s *CatalogStore) UpdatePromoCode(ctx context.Context, id uuid.UUID, patch catalog.PromoCodePatch) error {
@@ -60,8 +65,13 @@ func (s *CatalogStore) UpdatePromoCode(ctx context.Context, id uuid.UUID, patch 
 }
 
 func (s *CatalogStore) HideMerchant(ctx context.Context, id uuid.UUID) error {
-	rows, err := s.queries.HideMerchant(ctx, id)
-	return catalogWriteResult("hide merchant", rows, err)
+	return s.withTx(ctx, func(q *catalogsql.Queries) error {
+		if err := lockActiveMerchant(ctx, q, id, "hide merchant"); err != nil {
+			return err
+		}
+		rows, err := q.HideMerchant(ctx, id)
+		return catalogWriteResult("hide merchant", rows, err)
+	})
 }
 
 func (s *CatalogStore) HidePromoCode(ctx context.Context, id uuid.UUID) error {
@@ -71,19 +81,35 @@ func (s *CatalogStore) HidePromoCode(ctx context.Context, id uuid.UUID) error {
 
 func catalogWriteResult(operation string, rows int64, err error) error {
 	if err != nil {
-		if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok {
-			switch pgErr.Code {
-			case "23514", "22P02", "22003", "22021":
-				if pgErr.ConstraintName == "promo_codes_valid_period" {
-					return fmt.Errorf("%w: %w", catalog.ErrInvalidValidityPeriod, err)
-				}
-				return fmt.Errorf("%w: %w", catalog.ErrInvalidInput, err)
-			}
+		if mapped := mapPostgresError(err); mapped != nil {
+			return mapped
 		}
 		return fmt.Errorf("%s: %w", operation, err)
 	}
 	if rows == 0 {
 		return catalog.ErrNotFound
+	}
+	return nil
+}
+
+func mapPostgresError(err error) error {
+	pgErr, ok := errors.AsType[*pgconn.PgError](err)
+	if !ok {
+		return nil
+	}
+	switch pgErr.Code {
+	case "23514":
+		switch pgErr.ConstraintName {
+		case "promo_codes_valid_period":
+			return fmt.Errorf("%w: %w", catalog.ErrInvalidValidityPeriod, err)
+		case "promo_checks_merchant_archived":
+			return catalog.ErrMerchantArchived
+		case "promo_checks_verification_disabled":
+			return catalog.ErrVerificationDisabled
+		}
+		return fmt.Errorf("%w: %w", catalog.ErrInvalidInput, err)
+	case "22P02", "22003", "22021":
+		return fmt.Errorf("%w: %w", catalog.ErrInvalidInput, err)
 	}
 	return nil
 }

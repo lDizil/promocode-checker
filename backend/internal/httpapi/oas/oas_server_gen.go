@@ -8,6 +8,17 @@ import (
 
 // Handler handles operations described by OpenAPI v3 specification.
 type Handler interface {
+	// ArchiveAdminMerchant implements archiveAdminMerchant operation.
+	//
+	// Перевести магазин в архив с сохранением истории
+	// проверок. Повторный вызов идемпотентен.
+	//
+	// POST /api/v1/admin/merchants/{id}/archive
+	ArchiveAdminMerchant(ctx context.Context, params ArchiveAdminMerchantParams) (ArchiveAdminMerchantRes, error)
+	// GetAdminMerchant implements getAdminMerchant operation.
+	//
+	// GET /api/v1/admin/merchants/{id}
+	GetAdminMerchant(ctx context.Context, params GetAdminMerchantParams) (GetAdminMerchantRes, error)
 	// GetMerchant implements getMerchant operation.
 	//
 	// GET /api/v1/merchants/{id}
@@ -24,6 +35,10 @@ type Handler interface {
 	//
 	// DELETE /api/v1/promocodes/{id}
 	HidePromoCode(ctx context.Context, params HidePromoCodeParams) (HidePromoCodeRes, error)
+	// ListAdminMerchants implements listAdminMerchants operation.
+	//
+	// GET /api/v1/admin/merchants
+	ListAdminMerchants(ctx context.Context, params ListAdminMerchantsParams) (ListAdminMerchantsRes, error)
 	// ListMerchants implements listMerchants operation.
 	//
 	// GET /api/v1/merchants
@@ -32,6 +47,22 @@ type Handler interface {
 	//
 	// GET /api/v1/promocodes
 	ListPromoCodes(ctx context.Context, params ListPromoCodesParams) (ListPromoCodesRes, error)
+	// SetAdminMerchantVerification implements setAdminMerchantVerification operation.
+	//
+	// Временно отключить или возобновить проверку
+	// промокодов магазина (auto_check), не скрывая магазин и не
+	// меняя настройку кнопки check_button. Размер JSON-тела не более
+	// 64 КиБ.
+	//
+	// PUT /api/v1/admin/merchants/{id}/verification
+	SetAdminMerchantVerification(ctx context.Context, req *MerchantVerificationUpdate, params SetAdminMerchantVerificationParams) (SetAdminMerchantVerificationRes, error)
+	// SetAdminMerchantVisibility implements setAdminMerchantVisibility operation.
+	//
+	// Скрыть магазин и его промокоды из каталога и поиска
+	// или вернуть их. Размер JSON-тела не более 64 КиБ.
+	//
+	// PUT /api/v1/admin/merchants/{id}/visibility
+	SetAdminMerchantVisibility(ctx context.Context, req *MerchantVisibilityUpdate, params SetAdminMerchantVisibilityParams) (SetAdminMerchantVisibilityRes, error)
 	// UpdateMerchant implements updateMerchant operation.
 	//
 	// Размер JSON-тела не более 64 КиБ.
