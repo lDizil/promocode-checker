@@ -39,6 +39,8 @@ func Ready(ctx context.Context, pool *pgxpool.Pool) error {
 			AND COALESCE(has_table_privilege(to_regclass('users'), 'SELECT'), false)
 			AND COALESCE(has_table_privilege(to_regclass('offer_history'), 'SELECT'), false)
 			AND COALESCE(has_table_privilege(to_regclass('guest_sessions'), 'SELECT'), false)
+			AND COALESCE(has_table_privilege(to_regclass('ingest_sources'), 'SELECT'), false)
+			AND COALESCE(has_table_privilege(to_regclass('ingest_source_changes'), 'SELECT'), false)
 			AND COALESCE(has_table_privilege(to_regclass('public_merchants'), 'SELECT'), false)
 			AND COALESCE(has_table_privilege(to_regclass('public_promo_codes'), 'SELECT'), false)
 			AND COALESCE(has_table_privilege(to_regclass('public_offers'), 'SELECT'), false)
@@ -56,6 +58,10 @@ func Ready(ctx context.Context, pool *pgxpool.Pool) error {
 					('promo_codes', 'eligibility'),
 					('promo_codes', 'how_to_get'),
 					('promo_codes', 'submitted_by_guest_session_id'),
+					('promo_codes', 'source_adapter'),
+					('promo_codes', 'source_key'),
+					('promo_codes', 'external_id'),
+					('promo_codes', 'raw_excerpt'),
 					('promo_checks', 'guest_session_id'),
 					('offer_history', 'id'),
 					('offer_history', 'offer_id'),
@@ -68,6 +74,11 @@ func Ready(ctx context.Context, pool *pgxpool.Pool) error {
 					('guest_sessions', 'last_seen_at'),
 					('guest_sessions', 'token_rotated_at'),
 					('guest_sessions', 'expires_at'),
+					('ingest_sources', 'id'),
+					('ingest_sources', 'adapter_kind'),
+					('ingest_sources', 'source_key'),
+					('ingest_source_changes', 'id'),
+					('ingest_source_changes', 'ingest_source_id'),
 					('public_merchants', 'verification_enabled'),
 					('public_promo_codes', 'verification_enabled'),
 					('public_offers', 'id'),

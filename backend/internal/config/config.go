@@ -129,12 +129,12 @@ func loadDatabaseConfig(env *viper.Viper) (Database, error) {
 	if err != nil {
 		return Database{}, err
 	}
-	url, err := databaseURL()
+	dbURL, err := databaseURL()
 	if err != nil {
 		return Database{}, err
 	}
 	return Database{
-		URL:            url,
+		URL:            dbURL,
 		MaxConns:       int32(maxConns),
 		StartupTimeout: startup,
 	}, nil
@@ -339,6 +339,7 @@ func read() (*viper.Viper, error) {
 	env.SetConfigFile(path)
 	env.SetConfigType("yaml")
 	env.SetEnvPrefix("PROMOCODE")
+	env.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
 	env.AutomaticEnv()
 	if err := env.ReadInConfig(); err != nil {
 		if parseErr, ok := errors.AsType[viper.ConfigParseError](err); ok {
