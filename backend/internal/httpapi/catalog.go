@@ -21,11 +21,36 @@ var _ oas.Handler = (*handler)(nil)
 
 func (h *handler) ListMerchants(ctx context.Context, params oas.ListMerchantsParams) (oas.ListMerchantsRes, error) {
 	page := catalog.Page{Limit: params.Limit.Value, Offset: params.Offset.Value}
+	if h.offers != nil {
+		result, err := h.offers.ListMerchantProfiles(ctx, catalog.MerchantFilter{
+			Page:     page,
+			Category: params.Category.Value,
+			Featured: optionalValue(params.Featured.Get()),
+			Query:    params.Search.Value,
+		})
+		if err != nil {
+			return nil, err
+		}
+		items := make([]oas.Merchant, len(result.Items))
+		for i := range result.Items {
+			items[i] = merchantFromProfileDTO(result.Items[i])
+		}
+		return &oas.MerchantPage{
+			Items:   items,
+			Limit:   result.Limit,
+			Offset:  result.Offset,
+			HasMore: result.HasMore,
+			Total:   oas.NewOptInt64(result.Total),
+		}, nil
+	}
+	if params.Category.Set || params.Featured.Set || params.Search.Set {
+		return nil, errors.New(errOffersNotConfigured)
+	}
+
 	result, err := h.catalog.ListMerchants(ctx, page)
 	if err != nil {
 		return nil, err
 	}
-
 	items := make([]oas.Merchant, len(result.Items))
 	for i, merchant := range result.Items {
 		items[i] = merchantDTO(merchant)
@@ -34,6 +59,15 @@ func (h *handler) ListMerchants(ctx context.Context, params oas.ListMerchantsPar
 }
 
 func (h *handler) GetMerchant(ctx context.Context, params oas.GetMerchantParams) (oas.GetMerchantRes, error) {
+	if h.offers != nil {
+		profile, err := h.offers.GetMerchantProfile(ctx, params.ID)
+		if err != nil {
+			return nil, err
+		}
+		dto := merchantFromProfileDTO(profile)
+		return &dto, nil
+	}
+
 	result, err := h.catalog.GetMerchant(ctx, params.ID)
 	if err != nil {
 		return nil, err
@@ -45,10 +79,13 @@ func (h *handler) GetMerchant(ctx context.Context, params oas.GetMerchantParams)
 
 func (h *handler) ListPromoCodes(ctx context.Context, params oas.ListPromoCodesParams) (oas.ListPromoCodesRes, error) {
 	result, err := h.catalog.ListPromoCodes(ctx, catalog.PromoFilter{
-		Page:       catalog.Page{Limit: params.Limit.Value, Offset: params.Offset.Value},
-		MerchantID: optionalValue(params.MerchantID.Get()),
-		Category:   params.Category.Value,
-		Query:      params.Search.Value,
+		Page:         catalog.Page{Limit: params.Limit.Value, Offset: params.Offset.Value},
+		MerchantID:   optionalValue(params.MerchantID.Get()),
+		Category:     params.Category.Value,
+		CustomerType: string(params.CustomerType.Value),
+		MinOrderMax:  optionalValue(params.MinOrderMax.Get()),
+		Query:        params.Search.Value,
+		Sort:         string(params.Sort.Value),
 	})
 	if err != nil {
 		return nil, err
@@ -155,35 +192,53 @@ func appendInvalidFields(fields []string, parent validate.FieldError, allowed ..
 	return fields
 }
 
+var paramMessages = map[string]string{
+	"limit":                "limit must be a single integer between 1 and 100",
+	"offset":               "offset must be a single integer between 0 and 10000",
+	"merchant_id":          "merchant_id must be a single UUID",
+	"status":               "status must be visible, hidden, or archived",
+	"verification_enabled": "verification_enabled must be a single boolean",
+	"min_order_max":        "min_order_max must be a single integer",
+	"type":                 "type contains an unsupported offer type",
+	"kind":                 "kind must be code, sale, cashback, or free",
+	"customer_type":        "customer_type must be unknown, all, new, or existing",
+	"audience":             "audience contains an unsupported value",
+	"lifecycle":            "lifecycle contains an unsupported value",
+	"sort":                 "sort must be reliable, value, fresh, or expiring",
+}
+
 func invalidParamMessage(decode *ogenerrors.DecodeParamsError) string {
 	var param *ogenerrors.DecodeParamError
 	if !errors.As(decode, &param) {
 		return "invalid request"
 	}
+	if msg, ok := paramMessages[param.Name]; ok {
+		return msg
+	}
 	switch param.Name {
-	case "limit":
-		return "limit must be a single integer between 1 and 100"
-	case "offset":
-		return "offset must be a single integer between 0 and 10000"
-	case "merchant_id":
-		return "merchant_id must be a single UUID"
-	case "status":
-		return "status must be visible, hidden, or archived"
-	case "verification_enabled":
-		return "verification_enabled must be a single boolean"
+	case "available_in_rf", "no_card", "no_foreign_card", "no_kyc", "no_phone", "forever", "reliable_only", "include_ended", "featured":
+		return param.Name + " must be a single boolean"
 	case "id":
-		switch decode.OperationName() {
-		case oas.GetMerchantOperation,
-			oas.UpdateMerchantOperation,
-			oas.HideMerchantOperation,
-			oas.GetAdminMerchantOperation,
-			oas.SetAdminMerchantVisibilityOperation,
-			oas.SetAdminMerchantVerificationOperation,
-			oas.ArchiveAdminMerchantOperation:
-			return "merchant ID must be a UUID"
-		case oas.GetPromoCodeOperation, oas.UpdatePromoCodeOperation, oas.HidePromoCodeOperation:
-			return "promo code ID must be a UUID"
-		}
+		return invalidIDParamMessage(decode.OperationName())
+	}
+	return "invalid request"
+}
+
+func invalidIDParamMessage(op string) string {
+	switch op {
+	case oas.GetMerchantOperation,
+		oas.UpdateMerchantOperation,
+		oas.HideMerchantOperation,
+		oas.ListMerchantOffersOperation,
+		oas.GetAdminMerchantOperation,
+		oas.SetAdminMerchantVisibilityOperation,
+		oas.SetAdminMerchantVerificationOperation,
+		oas.ArchiveAdminMerchantOperation:
+		return "merchant ID must be a UUID"
+	case oas.GetPromoCodeOperation, oas.UpdatePromoCodeOperation, oas.HidePromoCodeOperation:
+		return "promo code ID must be a UUID"
+	case oas.GetOfferOperation:
+		return "offer ID must be a UUID"
 	}
 	return "invalid request"
 }

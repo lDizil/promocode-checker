@@ -8,3 +8,4 @@ packages:
     interfaces:
       Repository:
       AdminMerchantRepository:
+      OfferRepository:

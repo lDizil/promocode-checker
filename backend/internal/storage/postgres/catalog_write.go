@@ -2,10 +2,13 @@ package postgres
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/lDizil/promocode-checker/backend/internal/catalog"
@@ -60,8 +63,112 @@ func (s *CatalogStore) UpdatePromoCode(ctx context.Context, id uuid.UUID, patch 
 		params.ExcludeProducts = conditions.ExcludeProducts
 	}
 
-	rows, err := s.queries.UpdatePromoCode(ctx, params)
-	return catalogWriteResult("update promo code", rows, err)
+	return s.withTx(ctx, func(q *catalogsql.Queries) error {
+		prev, err := q.LockPromoCodeForUpdate(ctx, id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return catalog.ErrNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("lock promo code: %w", err)
+		}
+
+		updated, err := q.UpdatePromoCode(ctx, params)
+		if err != nil {
+			if mapped := mapPostgresError(err); mapped != nil {
+				return mapped
+			}
+			return fmt.Errorf("update promo code: %w", err)
+		}
+		if updated.TermsUpdatedAt.After(prev.TermsUpdatedAt) {
+			if histErr := recordPromoTermsHistory(ctx, q, prev, patch, updated.TermsUpdatedAt); histErr != nil {
+				return histErr
+			}
+		}
+		return nil
+	})
+}
+
+func recordPromoTermsHistory(
+	ctx context.Context,
+	q *catalogsql.Queries,
+	prev catalogsql.LockPromoCodeForUpdateRow,
+	patch catalog.PromoCodePatch,
+	occurredAt time.Time,
+) error {
+	oldMap := map[string]any{}
+	newMap := map[string]any{}
+	if patch.Benefit != nil {
+		oldMap["benefit"] = map[string]any{"kind": prev.BenefitKind, "value": optionalNonEmpty(prev.BenefitValue), "currency": prev.Currency}
+		newMap["benefit"] = map[string]any{"kind": patch.Benefit.Kind, "value": patch.Benefit.Value, "currency": patch.Benefit.Currency}
+	}
+	if patch.Conditions != nil {
+		oldMap["conditions"] = map[string]any{
+			"customer_type": prev.CustomerType, "platform": prev.Platform,
+			"min_order_minor": prev.MinOrderMinor, "min_order_currency": prev.MinOrderCurrency,
+			"include_products": prev.IncludeProducts, "exclude_products": prev.ExcludeProducts,
+		}
+		newMap["conditions"] = map[string]any{
+			"customer_type": patch.Conditions.CustomerType, "platform": patch.Conditions.Platform,
+			"min_order_minor": patch.Conditions.MinOrderMinor, "min_order_currency": patch.Conditions.MinOrderCurrency,
+			"include_products": patch.Conditions.IncludeProducts, "exclude_products": patch.Conditions.ExcludeProducts,
+		}
+	}
+	if patch.ValidFrom.Set && !timesEqual(prev.ValidFrom, patch.ValidFrom.Value) {
+		oldMap["valid_from"] = prev.ValidFrom
+		newMap["valid_from"] = patch.ValidFrom.Value
+	}
+	if patch.ValidUntil.Set && !timesEqual(prev.ValidUntil, patch.ValidUntil.Value) {
+		oldMap["valid_until"] = prev.ValidUntil
+		newMap["valid_until"] = patch.ValidUntil.Value
+	}
+
+	oldJSON, newJSON, err := marshalHistoryDiff(oldMap, newMap)
+	if err != nil {
+		return err
+	}
+	desc := "Условия промокода обновлены"
+	if err := q.InsertOfferHistory(ctx, catalogsql.InsertOfferHistoryParams{
+		OfferID:     prev.ID,
+		EventType:   "terms_changed",
+		OccurredAt:  &occurredAt,
+		Title:       "Обновлены условия",
+		Description: &desc,
+		OldValues:   oldJSON,
+		NewValues:   newJSON,
+	}); err != nil {
+		return fmt.Errorf("insert promo history: %w", err)
+	}
+	return nil
+}
+
+func marshalHistoryDiff(oldMap, newMap map[string]any) (oldJSON, newJSON []byte, err error) {
+	if len(oldMap) > 0 {
+		oldJSON, err = json.Marshal(oldMap)
+		if err != nil {
+			return nil, nil, fmt.Errorf("marshal old history values: %w", err)
+		}
+	}
+	if len(newMap) > 0 {
+		newJSON, err = json.Marshal(newMap)
+		if err != nil {
+			return nil, nil, fmt.Errorf("marshal new history values: %w", err)
+		}
+	}
+	return oldJSON, newJSON, nil
+}
+
+func optionalNonEmpty(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}
+
+func timesEqual(a, b *time.Time) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.Equal(*b)
 }
 
 func (s *CatalogStore) HideMerchant(ctx context.Context, id uuid.UUID) error {

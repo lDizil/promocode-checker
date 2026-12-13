@@ -13,6 +13,11 @@ import (
 )
 
 const (
+	benefitKindPercent    = "percent"
+	conditionValueUnknown = "unknown"
+)
+
+const (
 	maxMerchantNameLen = 200
 	maxDescriptionLen  = 4000
 	maxURLLen          = 2048
@@ -159,7 +164,7 @@ func validateBenefit(benefit Benefit) error {
 			return validationError("free shipping must not include a value or currency")
 		}
 		return nil
-	case "percent", "fixed":
+	case benefitKindPercent, "fixed":
 	default:
 		return validationError("benefit kind must be percent, fixed, or free_shipping")
 	}
@@ -171,7 +176,7 @@ func validateBenefit(benefit Benefit) error {
 	if !ok || value.Sign() <= 0 {
 		return validationError("benefit value must be a positive decimal")
 	}
-	if benefit.Kind == "percent" {
+	if benefit.Kind == benefitKindPercent {
 		if value.Cmp(big.NewRat(100, 1)) > 0 {
 			return validationError("percent benefit value must not exceed 100")
 		}
@@ -188,12 +193,12 @@ func validateBenefit(benefit Benefit) error {
 
 func validateConditions(conditions Conditions) error {
 	switch conditions.CustomerType {
-	case "unknown", "all", "new", "existing":
+	case conditionValueUnknown, "all", "new", "existing":
 	default:
 		return validationError("customer_type must be unknown, all, new, or existing")
 	}
 	switch conditions.Platform {
-	case "unknown", "both", "web", "app":
+	case conditionValueUnknown, "both", "web", "app":
 	default:
 		return validationError("platform must be unknown, both, web, or app")
 	}

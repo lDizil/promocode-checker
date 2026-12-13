@@ -84,6 +84,15 @@ func (s *Service) ListPromoCodes(ctx context.Context, filter PromoFilter) (PageR
 	if !validTextFilter(filter.Query, maxQueryLen) {
 		return PageResult[PromoCode]{}, validationError(fmt.Sprintf("search must be valid UTF-8 with no NUL bytes and at most %d characters", maxQueryLen))
 	}
+	if validErr := validateOptionalCustomerType(filter.CustomerType); validErr != nil {
+		return PageResult[PromoCode]{}, validErr
+	}
+	if filter.MinOrderMax != nil && *filter.MinOrderMax < 0 {
+		return PageResult[PromoCode]{}, validationError("min_order_max must be nonnegative")
+	}
+	if validErr := validateOptionalSort(filter.Sort); validErr != nil {
+		return PageResult[PromoCode]{}, validErr
+	}
 
 	filter.Page = Page{Limit: page.Limit + 1, Offset: page.Offset}
 	rows, err := s.repo.ListPromoCodes(ctx, filter)

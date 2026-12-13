@@ -56,6 +56,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	store := postgres.NewCatalog(pool)
 	service := catalog.New(store)
 	editor := catalog.NewEditor(store)
+	offers := catalog.NewOfferService(store)
 	adminMerchants := catalog.NewAdminService(store)
 	authenticator, err := auth.NewAuthenticator(auth.Config{
 		StaticAdminToken: cfg.CatalogWriteToken,
@@ -68,6 +69,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 
 	handler, err := httpapi.New(httpapi.Dependencies{
 		Catalog:        service,
+		Offers:         offers,
 		Writer:         editor,
 		AdminMerchants: adminMerchants,
 		Auth:           authenticator,

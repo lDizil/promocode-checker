@@ -160,7 +160,7 @@ func TestCatalogDetails(t *testing.T) {
 
 	h := mustHandler(t, service, nil, nil)
 	wantMerchant := oas.Merchant{ID: merchantID, Name: "Example Shop", VerificationEnabled: true}
-	if got := getJSON[oas.Merchant](t, h, "/api/v1/merchants/"+strings.ToUpper(merchantID.String()), http.StatusOK); got != wantMerchant {
+	if got := getJSON[oas.Merchant](t, h, "/api/v1/merchants/"+strings.ToUpper(merchantID.String()), http.StatusOK); !reflect.DeepEqual(got, wantMerchant) {
 		t.Errorf("merchant response = %+v, want %+v", got, wantMerchant)
 	}
 	wantPromo := oas.PromoCode{
@@ -524,17 +524,29 @@ func TestReadyRejectsSchemaV1AndAcceptsV2WithPostgres(t *testing.T) {
 	// Empty schema -> 503.
 	assertReadyHTTP(http.StatusServiceUnavailable, "unavailable")
 
-	// Schema v1 (missing archived_at and verification_enabled) -> 503 without Postgres SQL error.
+	// Schema v1 (missing archived_at, verification_enabled, offer_type, offer_history) -> 503 without Postgres SQL error.
 	if _, err = provider.UpTo(t.Context(), 1); err != nil {
 		t.Fatal(err)
 	}
 	assertReadyHTTP(http.StatusServiceUnavailable, "unavailable")
 
-	// Schema v2 -> 200.
+	// Schema v2 (missing offer_history and public_offers) -> 503 without Postgres SQL error.
+	if _, err = provider.UpTo(t.Context(), 2); err != nil {
+		t.Fatal(err)
+	}
+	assertReadyHTTP(http.StatusServiceUnavailable, "unavailable")
+
+	// Schema v3 -> 200.
 	if _, err = provider.Up(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	assertReadyHTTP(http.StatusOK, "ready")
+
+	// Roll back to schema v2 -> 503 without Postgres SQL error.
+	if _, err = provider.DownTo(t.Context(), 2); err != nil {
+		t.Fatal(err)
+	}
+	assertReadyHTTP(http.StatusServiceUnavailable, "unavailable")
 
 	// Roll back to schema v1 -> 503 without Postgres SQL error.
 	if _, err = provider.DownTo(t.Context(), 1); err != nil {
@@ -542,7 +554,7 @@ func TestReadyRejectsSchemaV1AndAcceptsV2WithPostgres(t *testing.T) {
 	}
 	assertReadyHTTP(http.StatusServiceUnavailable, "unavailable")
 
-	// Migrate back to schema v2 -> 200.
+	// Migrate back to schema v3 -> 200.
 	if _, err = provider.Up(t.Context()); err != nil {
 		t.Fatal(err)
 	}

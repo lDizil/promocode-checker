@@ -37,14 +37,33 @@ func Ready(ctx context.Context, pool *pgxpool.Pool) error {
 			AND COALESCE(has_table_privilege(to_regclass('promo_checks'), 'SELECT'), false)
 			AND COALESCE(has_table_privilege(to_regclass('feature_flags'), 'SELECT'), false)
 			AND COALESCE(has_table_privilege(to_regclass('users'), 'SELECT'), false)
+			AND COALESCE(has_table_privilege(to_regclass('offer_history'), 'SELECT'), false)
 			AND COALESCE(has_table_privilege(to_regclass('public_merchants'), 'SELECT'), false)
 			AND COALESCE(has_table_privilege(to_regclass('public_promo_codes'), 'SELECT'), false)
+			AND COALESCE(has_table_privilege(to_regclass('public_offers'), 'SELECT'), false)
+			AND COALESCE(has_table_privilege(to_regclass('public_merchant_profiles'), 'SELECT'), false)
 			AND NOT EXISTS (
 				SELECT 1
 				FROM (VALUES
 					('merchants', 'archived_at'),
+					('merchants', 'featured'),
+					('promo_codes', 'offer_type'),
+					('promo_codes', 'lifecycle'),
+					('promo_codes', 'available_in_rf'),
+					('promo_codes', 'requirements'),
+					('promo_codes', 'ad_erid'),
+					('promo_codes', 'eligibility'),
+					('promo_codes', 'how_to_get'),
+					('offer_history', 'id'),
+					('offer_history', 'offer_id'),
+					('offer_history', 'event_type'),
 					('public_merchants', 'verification_enabled'),
 					('public_promo_codes', 'verification_enabled'),
+					('public_offers', 'id'),
+					('public_offers', 'offer_type'),
+					('public_offers', 'effective_lifecycle'),
+					('public_merchant_profiles', 'category_slug'),
+					('public_merchant_profiles', 'offer_count'),
 					('users', 'id'),
 					('users', 'auth_subject'),
 					('users', 'role')

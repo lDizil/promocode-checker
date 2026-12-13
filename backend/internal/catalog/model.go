@@ -102,10 +102,13 @@ type Page struct {
 }
 
 type PromoFilter struct {
-	Page       Page
-	MerchantID *uuid.UUID
-	Category   string
-	Query      string
+	Page         Page
+	MerchantID   *uuid.UUID
+	Category     string
+	Query        string
+	CustomerType string
+	MinOrderMax  *int64
+	Sort         string
 }
 
 type PageResult[T any] struct {
