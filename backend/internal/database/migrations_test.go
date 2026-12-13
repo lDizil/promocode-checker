@@ -34,12 +34,13 @@ func TestGooseAppliesAndRollsBackCoreSchema(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertAppliedVersions(t, got, 1, 2, 3, 4)
-	assertDomainRelations(t, db, 11)
-	assertCatalogForeignKeys(t, db, 5)
+	assertAppliedVersions(t, got, 1, 2, 3, 4, 5)
+	assertDomainRelations(t, db, 13)
+	assertCatalogForeignKeys(t, db, 7)
 	assertAdminMerchantsSchema(t, db, true)
 	assertOffersAndSearchSchema(t, db, true)
 	assertGuestSessionsSchema(t, db, true)
+	assertOpenSourcesIngestSchema(t, db, true)
 	assertReadiness(t, pool, true)
 
 	got, err = provider.Up(t.Context())
@@ -63,7 +64,7 @@ func TestGooseAppliesAndRollsBackCoreSchema(t *testing.T) {
 		})
 	}
 
-	for _, table := range []string{"users", "offer_history", "guest_sessions"} {
+	for _, table := range []string{"users", "offer_history", "guest_sessions", "ingest_sources", "ingest_source_changes"} {
 		t.Run(table+" missing", func(t *testing.T) {
 			name := pgx.Identifier{table}.Sanitize()
 			if _, execErr := db.ExecContext(t.Context(), "ALTER TABLE "+name+" RENAME TO missing_table"); execErr != nil {
@@ -101,6 +102,17 @@ func TestGooseAppliesAndRollsBackCoreSchema(t *testing.T) {
 		})
 	}
 
+	if _, err = provider.DownTo(t.Context(), 4); err != nil {
+		t.Fatal(err)
+	}
+	assertDomainRelations(t, db, 11)
+	assertCatalogForeignKeys(t, db, 5)
+	assertAdminMerchantsSchema(t, db, true)
+	assertOffersAndSearchSchema(t, db, true)
+	assertGuestSessionsSchema(t, db, true)
+	assertOpenSourcesIngestSchema(t, db, false)
+	assertReadiness(t, pool, false)
+
 	if _, err = provider.DownTo(t.Context(), 3); err != nil {
 		t.Fatal(err)
 	}
@@ -109,6 +121,7 @@ func TestGooseAppliesAndRollsBackCoreSchema(t *testing.T) {
 	assertAdminMerchantsSchema(t, db, true)
 	assertOffersAndSearchSchema(t, db, true)
 	assertGuestSessionsSchema(t, db, false)
+	assertOpenSourcesIngestSchema(t, db, false)
 	assertReadiness(t, pool, false)
 
 	if _, err = provider.DownTo(t.Context(), 2); err != nil {
@@ -119,6 +132,7 @@ func TestGooseAppliesAndRollsBackCoreSchema(t *testing.T) {
 	assertAdminMerchantsSchema(t, db, true)
 	assertOffersAndSearchSchema(t, db, false)
 	assertGuestSessionsSchema(t, db, false)
+	assertOpenSourcesIngestSchema(t, db, false)
 	assertReadiness(t, pool, false)
 
 	if _, err = provider.DownTo(t.Context(), 1); err != nil {
@@ -129,6 +143,7 @@ func TestGooseAppliesAndRollsBackCoreSchema(t *testing.T) {
 	assertAdminMerchantsSchema(t, db, false)
 	assertOffersAndSearchSchema(t, db, false)
 	assertGuestSessionsSchema(t, db, false)
+	assertOpenSourcesIngestSchema(t, db, false)
 	assertReadiness(t, pool, false)
 
 	if _, err = provider.DownTo(t.Context(), 0); err != nil {
@@ -137,18 +152,20 @@ func TestGooseAppliesAndRollsBackCoreSchema(t *testing.T) {
 	assertDomainRelations(t, db, 0)
 	assertCatalogForeignKeys(t, db, 0)
 	assertGuestSessionsSchema(t, db, false)
+	assertOpenSourcesIngestSchema(t, db, false)
 	assertReadiness(t, pool, false)
 
 	got, err = provider.Up(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertAppliedVersions(t, got, 1, 2, 3, 4)
-	assertDomainRelations(t, db, 11)
-	assertCatalogForeignKeys(t, db, 5)
+	assertAppliedVersions(t, got, 1, 2, 3, 4, 5)
+	assertDomainRelations(t, db, 13)
+	assertCatalogForeignKeys(t, db, 7)
 	assertAdminMerchantsSchema(t, db, true)
 	assertOffersAndSearchSchema(t, db, true)
 	assertGuestSessionsSchema(t, db, true)
+	assertOpenSourcesIngestSchema(t, db, true)
 	assertReadiness(t, pool, true)
 }
 
@@ -311,6 +328,7 @@ func assertDomainRelations(t *testing.T, db *sql.DB, want int) {
 		FROM information_schema.tables
 		WHERE table_schema = current_schema() AND table_name IN
 			('merchants', 'promo_codes', 'promo_checks', 'feature_flags', 'users', 'offer_history', 'guest_sessions',
+			 'ingest_sources', 'ingest_source_changes',
 			 'public_merchants', 'public_promo_codes', 'public_offers', 'public_merchant_profiles')
 	`).Scan(&got); err != nil {
 		t.Fatal(err)
@@ -327,7 +345,7 @@ func assertCatalogForeignKeys(t *testing.T, db *sql.DB, want int) {
 		SELECT count(*)
 		FROM information_schema.table_constraints
 		WHERE constraint_schema = current_schema() AND constraint_type = 'FOREIGN KEY'
-		  AND table_name IN ('promo_codes', 'promo_checks', 'offer_history')
+		  AND table_name IN ('promo_codes', 'promo_checks', 'offer_history', 'ingest_sources', 'ingest_source_changes')
 	`).Scan(&got); err != nil {
 		t.Fatal(err)
 	}
@@ -440,6 +458,50 @@ func assertGuestSessionsSchema(t *testing.T, db *sql.DB, wantPresent bool) {
 		t.Fatalf(
 			"migration 000004 schema mismatch (wantPresent=%v): table=%v prev_idx=%v expires_idx=%v promo_col=%v check_col=%v",
 			wantPresent, hasTable, hasPrevIdx, hasExpiresIdx, hasPromoGuest, hasCheckGuest,
+		)
+	}
+}
+
+func assertOpenSourcesIngestSchema(t *testing.T, db *sql.DB, wantPresent bool) {
+	t.Helper()
+
+	var (
+		promoIngestCols int
+		hasSourceIdx    bool
+		hasSourcesTbl   bool
+		hasChangesTbl   bool
+	)
+	if err := db.QueryRowContext(t.Context(), `
+		SELECT (
+			SELECT count(*) FROM information_schema.columns
+			WHERE table_schema = current_schema() AND table_name = 'promo_codes'
+			  AND column_name IN ('source_adapter', 'source_key', 'external_id', 'raw_excerpt')
+		),
+		EXISTS (
+			SELECT 1 FROM pg_indexes
+			WHERE schemaname = current_schema() AND tablename = 'promo_codes'
+			  AND indexname = 'promo_codes_source_identity_idx'
+		),
+		EXISTS (
+			SELECT 1 FROM information_schema.tables
+			WHERE table_schema = current_schema() AND table_name = 'ingest_sources'
+		),
+		EXISTS (
+			SELECT 1 FROM information_schema.tables
+			WHERE table_schema = current_schema() AND table_name = 'ingest_source_changes'
+		)
+	`).Scan(&promoIngestCols, &hasSourceIdx, &hasSourcesTbl, &hasChangesTbl); err != nil {
+		t.Fatal(err)
+	}
+
+	wantCols := 0
+	if wantPresent {
+		wantCols = 4
+	}
+	if promoIngestCols != wantCols || hasSourceIdx != wantPresent || hasSourcesTbl != wantPresent || hasChangesTbl != wantPresent {
+		t.Fatalf(
+			"migration 000005 schema mismatch (wantPresent=%v): promo_cols=%d idx=%v ingest_sources=%v ingest_source_changes=%v",
+			wantPresent, promoIngestCols, hasSourceIdx, hasSourcesTbl, hasChangesTbl,
 		)
 	}
 }

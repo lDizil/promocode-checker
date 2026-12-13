@@ -1,11 +1,13 @@
 # Core DB
 
-[BR-782](https://goddev.myjetbrains.com/youtrack/issue/BR-782) · [BR-814](https://goddev.myjetbrains.com/youtrack/issue/BR-814) · [BR-819](https://goddev.myjetbrains.com/youtrack/issue/BR-819) · [BR-815](https://goddev.myjetbrains.com/youtrack/issue/BR-815) · [Начальная миграция](../../backend/migrations/000001_core_schema.sql) · [Миграция админки магазинов](../../backend/migrations/000002_admin_merchants.sql) · [Миграция офферов и поиска](../../backend/migrations/000003_offers_and_search.sql) · [Миграция гостевых сессий](../../backend/migrations/000004_guest_sessions.sql) · [Локальный запуск](../../backend/README.md)
+[BR-782](https://goddev.myjetbrains.com/youtrack/issue/BR-782) · [BR-814](https://goddev.myjetbrains.com/youtrack/issue/BR-814) · [BR-819](https://goddev.myjetbrains.com/youtrack/issue/BR-819) · [BR-815](https://goddev.myjetbrains.com/youtrack/issue/BR-815) · [BR-818](https://goddev.myjetbrains.com/youtrack/issue/BR-818) · [Начальная миграция](../../backend/migrations/000001_core_schema.sql) · [Миграция админки магазинов](../../backend/migrations/000002_admin_merchants.sql) · [Миграция офферов и поиска](../../backend/migrations/000003_offers_and_search.sql) · [Миграция гостевых сессий](../../backend/migrations/000004_guest_sessions.sql) · [Миграция импорта открытых источников](../../backend/migrations/000005_open_sources_ingest.sql) · [Локальный запуск](../../backend/README.md)
 
 ```mermaid
 erDiagram
     MERCHANTS |o..o{ PROMO_CODES : "merchant_id"
     GUEST_SESSIONS |o..o{ PROMO_CODES : "submitted_by_guest_session_id"
+    MERCHANTS |o..o{ INGEST_SOURCES : "merchant_id"
+    INGEST_SOURCES ||..o{ INGEST_SOURCE_CHANGES : "ingest_source_id"
     PROMO_CODES ||..o{ PROMO_CHECKS : "promo_code_id"
     GUEST_SESSIONS |o..o{ PROMO_CHECKS : "guest_session_id"
     PROMO_CODES ||..o{ OFFER_HISTORY : "offer_id"
@@ -66,6 +68,10 @@ erDiagram
         text source_name "NULL"
         text source_url "NULL"
         timestamptz source_seen_at "NULL"
+        text source_adapter "NULL"
+        text source_key "NULL"
+        text external_id "NULL"
+        text raw_excerpt "NULL"
         text ad_advertiser "NULL"
         text ad_inn "NULL"
         text ad_erid "NULL"
@@ -132,6 +138,33 @@ erDiagram
         timestamptz token_rotated_at
         timestamptz expires_at
     }
+
+    INGEST_SOURCES {
+        uuid id PK
+        text adapter_kind
+        text source_key
+        text source_name
+        text source_url
+        uuid merchant_id FK "NULL"
+        text last_change_hash "NULL"
+        text last_cursor "NULL"
+        text raw_excerpt "NULL"
+        text last_status
+        text last_error "NULL"
+        timestamptz last_seen_at "NULL"
+        timestamptz terms_updated_at "NULL"
+    }
+
+    INGEST_SOURCE_CHANGES {
+        uuid id PK
+        uuid ingest_source_id FK
+        text event_type
+        timestamptz occurred_at
+        text previous_hash "NULL"
+        text new_hash "NULL"
+        text excerpt "NULL"
+        text details "NULL"
+    }
 ```
 
 Пометка `NULL` означает, что столбец необязателен. Внешние ключи не позволяют удалить магазин, пока на него ссылаются промокоды, или промокод, пока у него есть проверки. Магазины и коды с историей скрываем или переводим в архив (`merchants.archived_at`), а не физически удаляем. `feature_flags.scope_id` остаётся логической ссылкой: её таблицу определяет `scope`, а комбинация `(scope, scope_id, flag)` уникальна в том числе для глобальных записей без `scope_id`.
@@ -151,9 +184,10 @@ erDiagram
   - метаданные и выгода: `title`, `description_short`, `mechanic_text`, `category` (с поддержкой иерархий `free/cloud`, `free/ai` и др.), `benefit_kind` (`percent | fixed | free_shipping | credit | quota`), `benefit_value`, `currency`, `benefit_duration_days`, `benefit_label`;
   - условия: `customer_type` (`unknown / all / new / existing`), `platform` (`unknown / both / web / app`), `min_order_minor` / `min_order_currency`, `include_products`, `exclude_products`, `stackable_with`, `region_allow`, `region_deny`, `requirements` (`card`, `foreign_card`, `phone`, `kyc`, `corporate_domain`, `student_status`), `audience` (`individual`, `student`, `business`);
   - free-поля и доступность: `available_in_rf` (`yes | partial | no`), `availability_reason` (`promo_codes_availability_reason_requires_status`), `clock_start` (`registration | activation`), `after_end`, `gotchas`, `eligibility` (`jsonb`), `how_to_get` (`jsonb`);
-  - источник и маркировка рекламы: `source_kind` (`partner_api`, `official_page`, `partner_channel`, `user_submission`, `user_forward`), `source_name`, `source_url`, `source_seen_at`, а также обязательный при публикации с маркировкой полный набор `ad_advertiser`, `ad_inn`, `ad_erid` (`promo_codes_ad_marking_complete`);
+  - источник и маркировка рекламы: `source_kind` (`partner_api`, `official_page`, `partner_channel`, `user_submission`, `user_forward`), `source_name`, `source_url`, `source_seen_at`, поля идемпотентности импорта `source_adapter` (`telegram_channel`, `official_page`, `community_feed`, `user_submission`, `partner_api`), `source_key`, `external_id`, `raw_excerpt` с уникальным частичным индексом `(source_adapter, source_key, external_id)` и проверкой полноты тройки `promo_codes_source_identity_complete`, а также обязательный при публикации с маркировкой полный набор `ad_advertiser`, `ad_inn`, `ad_erid` (`promo_codes_ad_marking_complete`);
   - жизненный цикл и публикация: `publication_status` (`check_only | pending | published | rejected`), защита от публикации одноразовых/персональных кодов (`is_personal`, `is_one_time` в `promo_codes_publishable`), `lifecycle` (`draft | active | changed | expired | ended | rejected`; в `public_offers` попадают `active | changed | expired | ended`), `ended_at` (`promo_codes_ended_at_matches_lifecycle`), `changed_note`, `change_hash`, `verification_score`, `verification_method`, `last_checked_at`, `success_7d`, `fail_7d`, `fail_reasons`.
 - `offer_history`: хронологический лог событий по офферу (`created`, `terms_changed`, `verified`, `expired`, `ended`, `reactivated`) с diff-объектами `old_values`/`new_values` (`jsonb`), обновляется в одной транзакции при изменении условий или жизненного цикла и читается для таймлайна на карточке оффера.
+- `ingest_sources` и `ingest_source_changes`: состояние и история мониторинга открытых источников (`telegram_channel`, `official_page`, `community_feed`, `partner_api`), включая `last_change_hash`, `last_cursor`, `last_status` (`pending | ok | unchanged | blocked | error`), `last_seen_at` и `terms_updated_at`. Импортер сохраняет новые коды только в карантин (`pending` / `check_only`), переводит исчезнувшие со снимка официальной страницы коды в `ended` без физического `DELETE` и **никогда** не пишет в `promo_checks` и не перезаписывает `last_checked_at`.
 - Поисковые SQL-функции `normalize_search_text(text)` (нормализация регистра и `ё` → `е`) и `search_phonetic_text(text)` (транслитерация кириллицы в латиницу) работают совместно с серверной фильтрацией и сортировкой (`reliable`, `value`, `fresh`, `expiring`) в `/api/v1/offers`, `/api/v1/search` и `/api/v1/search/suggest`.
 
 ## Проверки
@@ -174,7 +208,7 @@ erDiagram
 ## Настройки и роли
 
 - `feature_flags`: один флаг на `global / merchant / promo_code` и конкретный ID, если область не глобальная. `visible` скрывает из публичных представлений без остановки фоновой работы, `check_button` управляет кнопкой, `auto_check` запрещает старт новых автопроверок. `false` любого применимого уровня сильнее локального `true`. Флаг не включает проверку, пока нет доступного способа. Изменения читаются напрямую из PostgreSQL без in-memory кеша и применяются без нового релиза.
-- `users`: ID учётной записи (`auth_subject`) и роль (`editor` / `admin`). Проверка роли выполняется в PostgreSQL на каждый запрос (смена роли или отзыв доступа вступают в силу немедленно, а `GET /ready` проверяет `SELECT`-доступ ко всем таблицам/представлениям и обязательным колонкам актуальной схемы, включая `merchants.archived_at`, `offer_history`, `guest_sessions`, `promo_codes.submitted_by_guest_session_id`, `promo_checks.guest_session_id`, `public_merchants.verification_enabled`, `public_promo_codes.verification_enabled`, `public_offers.effective_lifecycle`, `public_merchant_profiles.category_slug` и колонки `users`): `editor` редактирует каталог и вносит ручные результаты; `admin` дополнительно управляет магазинами в админке (`/api/v1/admin/merchants*`), флагами видимости/проверки, архивом и доступом. Посетитель без входа не получает запись в этой таблице.
+- `users`: ID учётной записи (`auth_subject`) и роль (`editor` / `admin`). Проверка роли выполняется в PostgreSQL на каждый запрос (смена роли или отзыв доступа вступают в силу немедленно, а `GET /ready` проверяет `SELECT`-доступ ко всем таблицам/представлениям и обязательным колонкам актуальной схемы, включая `merchants.archived_at`, `offer_history`, `guest_sessions`, `ingest_sources`, `ingest_source_changes`, `promo_codes.submitted_by_guest_session_id`, `promo_codes.source_adapter/source_key/external_id/raw_excerpt`, `promo_checks.guest_session_id`, `public_merchants.verification_enabled`, `public_promo_codes.verification_enabled`, `public_offers.effective_lifecycle`, `public_merchant_profiles.category_slug` и колонки `users`): `editor` редактирует каталог и вносит ручные результаты; `admin` дополнительно управляет магазинами в админке (`/api/v1/admin/merchants*`), флагами видимости/проверки, архивом и доступом. Посетитель без входа не получает запись в этой таблице.
 
 ## Гостевые сессии (без ПД)
 

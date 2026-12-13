@@ -9,17 +9,32 @@ backend/
 ├── api/openapi.yaml                # Контракт публичного и админского REST API (OpenAPI 3.0.3)
 ├── cmd/
 │   ├── api/main.go                 # Собирает зависимости, запускает HTTP, останавливает по сигналу
+│   ├── ingest/main.go              # Разовый или интервальный импорт открытых источников (`t.me/s/` и `official_page`)
 │   └── migrate/main.go             # Отдельная команда up / down / status
 ├── internal/
 │   ├── auth/
 │   │   ├── auth.go                 # HS256 JWT, статический admin-токен и DB-backed RBAC (editor / admin)
 │   │   └── auth_test.go
 │   ├── buildinfo/buildinfo.go      # Метаданные сборки (Version, Commit, Date через -ldflags)
-│   ├── config/config.go            # Viper: YAML и env-секреты/переопределения
+│   ├── config/
+│   │   ├── config.go               # Viper: YAML и env-секреты/переопределения
+│   │   └── ingest.go               # Конфигурация импортера и списков каналов/страниц
 │   ├── database/
-│   │   ├── postgres.go             # pgxpool для API, database/sql для Goose, готовность схемы и обязательных колонок
+│   │   ├── postgres.go             # pgxpool для API/ingest, database/sql для Goose, готовность схемы и обязательных колонок
 │   │   ├── migrations.go           # Настраивает Goose и путь к SQL
 │   │   └── migrations_test.go      # Применение, откат и готовность схемы
+│   ├── ingest/
+│   │   ├── model.go                # SourceAdapter, Repository, модели и итоги прогона
+│   │   ├── htmlutil.go             # Общие HTML/текстовые хелперы парсеров
+│   │   ├── httpfetch.go            # Вежливый HTTP-клиент и пассивный детект WAF/CAPTCHA без обхода
+│   │   ├── telegram.go             # Сборщик открытых Telegram-каналов через веб-превью t.me/s/
+│   │   ├── official_page.go        # Монитор открытых официальных страниц по change_hash
+│   │   ├── merchant_resolver.go    # Сопоставление магазинов по БД, доменам и алиасам
+│   │   ├── extractor.go            # Извлечение условий и фильтр ADR-02
+│   │   ├── normalize.go            # Нормализация под CHECK-инварианты и расчёт change_hash
+│   │   ├── pipeline.go             # Двухстадийный оркестратор Collector → Extractor/Normalizer → Storage
+│   │   ├── testdata/               # Реалистичные HTML-фикстуры t.me/s/ и официальных страниц
+│   │   └── *_test.go
 │   ├── catalog/
 │   │   ├── model.go                # Доменные модели без JSON-тегов
 │   │   ├── categories.go           # Справочник категорий, транслитерация и typo-подсказки
@@ -43,11 +58,13 @@ backend/
 │   │   ├── offers.go               # OfferRepository, чтение профилей/офферов, поиск и offer_history
 │   │   ├── admin.go                # Репозиторий админки магазинов и EnqueuePromoCheck
 │   │   ├── guest.go                # Репозиторий гостевых сессий (маппинг ErrNoRows -> ErrSessionNotFound)
+│   │   ├── ingest.go               # Транзакционный репозиторий импорта (карантин, change_hash, ingest_sources)
 │   │   ├── users.go                # Адаптер auth.UserStore к таблице users
 │   │   ├── catalog.sql             # Запросы публичного каталога и редактирования
 │   │   ├── offers.sql              # Запросы public_offers, поиска, suggest и offer_history
 │   │   ├── admin.sql               # Запросы админки магазинов, блокировок, проверок и users
 │   │   ├── guest.sql               # Запросы guest_sessions (CRUD, touch, rotate, batch GC)
+│   │   ├── ingest.sql              # Запросы идемпотентного импорта и истории изменений источников
 │   │   ├── catalogsql/             # Код, сгенерированный sqlc
 │   │   └── *_test.go               # Интеграционные тесты, триггеры и конкурентные блокировки на PostgreSQL
 │   └── httpapi/
@@ -63,11 +80,12 @@ backend/
 │   ├── 000001_core_schema.sql      # Таблицы, связи и публичные представления
 │   ├── 000002_admin_merchants.sql  # archived_at, verification_enabled и триггеры promo_checks
 │   ├── 000003_offers_and_search.sql # Типы офферов ARD, free-поля, ad_marking, offer_history и поиск
-│   └── 000004_guest_sessions.sql   # guest_sessions и привязка к promo_codes / promo_checks
+│   ├── 000004_guest_sessions.sql   # guest_sessions и привязка к promo_codes / promo_checks
+│   └── 000005_open_sources_ingest.sql # Поля идемпотентности импорта, ingest_sources и ingest_source_changes
 ├── testdata/demo_catalog.sql       # Вымышленные данные, загружаются вручную
 ├── config.yaml                     # Настройки без секретов
 ├── .golangci.yml                   # Конфигурация golangci-lint v2
-├── Dockerfile                      # Собирает две команды в один образ
+├── Dockerfile                      # Собирает три команды (api, migrate, ingest) в один образ
 └── go.mod / go.sum                 # Версии Go-зависимостей
 ```
 
@@ -111,11 +129,11 @@ flowchart LR
 
 ## Конфигурация
 
-По умолчанию обе Go-команды читают `backend/config.yaml` при запуске из `backend/`. В образе этот файл и каталог `migrations/` лежат рядом с командами в `/app`. Для Docker Compose параметры подключения и внешние порты задаём отдельно по `compose.local.example`.
+По умолчанию Go-команды (`api`, `migrate`, `ingest`) читают `backend/config.yaml` при запуске из `backend/`. В образе этот файл и каталог `migrations/` лежат рядом с командами в `/app`. Для Docker Compose параметры подключения и внешние порты задаём отдельно по `compose.local.example`.
 
 | Переменная | Назначение | По умолчанию |
 |---|---|---|
-| `PROMOCODE_CONFIG_PATH` | Другой YAML-файл настроек для обеих команд | `config.yaml` в рабочей папке |
+| `PROMOCODE_CONFIG_PATH` | Другой YAML-файл настроек для Go-команд | `config.yaml` в рабочей папке |
 | `PROMOCODE_HTTP_ADDR` | HTTP-адрес. Compose переопределяет на `:8080` внутри контейнера | `127.0.0.1:8080` |
 | `PROMOCODE_CATALOG_WRITE_TOKEN` | Обратно совместимый серверный Bearer-токен с правами `admin` (env-only, ≥ 32 байт) | Отключён |
 | `PROMOCODE_AUTH_TOKEN_SECRET` | Секрет подписи HS256 JWT для DB-backed RBAC по таблице `users` (env-only, ≥ 32 байт) | Отключён |
@@ -134,6 +152,16 @@ flowchart LR
 | `PROMOCODE_TRUSTED_PROXIES` | Доверенные CIDR прокси для `X-Forwarded-For`/`X-Real-IP` (пустое значение отключает доверие) | `127.0.0.1/32,::1/128` |
 | `PROMOCODE_RATELIMIT_ENABLED` | Включение in-memory GCRA rate-limiter (`true`/`false`) | `true` |
 | `PROMOCODE_RATELIMIT_MAX_KEYS` | Лимит активных ключей rate-limiter (`1..1000000`) | `100000` |
+| `PROMOCODE_INGEST_INTERVAL` | Интервал фонового опроса `cmd/ingest` (`0s` — разовый прогон) | `0s` |
+| `PROMOCODE_INGEST_RUN_TIMEOUT` | Таймаут одного цикла импорта | `2m` |
+| `PROMOCODE_INGEST_REQUEST_TIMEOUT` | HTTP-таймаут запроса к открытому источнику | `15s` |
+| `PROMOCODE_INGEST_REQUEST_DELAY` | Вежливая пауза между запросами к одному хосту | `1s` |
+| `PROMOCODE_INGEST_MAX_PAGES_PER_CHANNEL` | Лимит страниц `t.me/s/` на канал за один прогон (`1..10`) | `1` |
+| `PROMOCODE_INGEST_MAX_ITEMS_PER_SOURCE` | Лимит элементов на источник за прогон (`1..200`) | `30` |
+| `PROMOCODE_INGEST_QUARANTINE_STATUS` | Карантинный статус новых кодов (`pending` или `check_only`) | `pending` |
+| `PROMOCODE_INGEST_TELEGRAM_CHANNELS` | Переопределение списка открытых Telegram-каналов через запятую | Из `config.yaml` |
+| `PROMOCODE_INGEST_OFFICIAL_PAGES` | Переопределение списка официальных страниц (`url` или `key=url`) | Из `config.yaml` |
+| `PROMOCODE_INGEST_USER_AGENT` | Переопределение заголовка `User-Agent` для HTTP-клиента импорта | Встроенный `User-Agent` |
 
 Без DSN надо явно задать цель подключения через `PGHOST`, `PGPORT`, `PGDATABASE` или `PGSERVICE`. Одних настроек пользователя или TLS недостаточно.
 
@@ -157,4 +185,4 @@ Compose пробрасывает порт API только на loopback. `API_P
 - `catalog`: валидация входных данных, фильтров админки и пагинация без БД.
 - `httpapi`: вызов публичных, гостевых и админских ручек, RBAC-матрица, CSRF `403`, лимиты `429`, JSON, HTTP-ошибки (`401`/`403`/`409`/`413`/`415`/`429`/`500`) и readiness.
 - `postgres`: реальные запросы, фильтры, скрытие, отключение проверок, архив, триггеры `promo_checks`, гостевые сессии (включая конкурентную ротацию и batch GC с `ON DELETE SET NULL`) и сериализация блокировок `FOR UPDATE` / `FOR KEY SHARE` на тестовой PostgreSQL.
-- `migrations`: отдельная тестовая схема для проверки применения (`Up`) и отката (`DownTo(3)`, `DownTo(2)`, `DownTo(1)`, `DownTo(0)`) миграций Goose.
+- `migrations`: отдельная тестовая схема для проверки применения (`Up`) и отката (`DownTo(4)`, `DownTo(3)`, `DownTo(2)`, `DownTo(1)`, `DownTo(0)`) миграций Goose.
