@@ -5,6 +5,10 @@ type ArchiveAdminMerchantRes interface {
 	archiveAdminMerchantRes()
 }
 
+type EnsureGuestSessionRes interface {
+	ensureGuestSessionRes()
+}
+
 type GetAdminMerchantRes interface {
 	getAdminMerchantRes()
 }

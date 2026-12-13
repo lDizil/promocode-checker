@@ -27,6 +27,7 @@ import (
 	"github.com/lDizil/promocode-checker/backend/internal/catalog"
 	"github.com/lDizil/promocode-checker/backend/internal/database"
 	"github.com/lDizil/promocode-checker/backend/internal/httpapi/oas"
+	"github.com/lDizil/promocode-checker/backend/internal/ratelimit"
 )
 
 var (
@@ -388,6 +389,58 @@ func TestHealthDoesNotCheckReadiness(t *testing.T) {
 	}
 }
 
+func TestHealthAndReadyExemptFromReadRateLimit(t *testing.T) {
+	now := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
+	limiter, err := ratelimit.NewMemoryLimiter(1000, time.Minute, func() time.Time { return now })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer limiter.Close()
+
+	service := catalog.New(repositoryStub{
+		listMerchants: func(catalog.Page) ([]catalog.Merchant, error) {
+			return nil, nil
+		},
+	})
+	h, err := New(Dependencies{
+		Catalog:     service,
+		RateLimiter: limiter,
+		CheckReady:  func(context.Context) error { return nil },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const clientAddr = "198.51.100.10:12345"
+	for i := range ratelimit.ReadIPPolicy.Burst {
+		w := httptest.NewRecorder()
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/merchants", http.NoBody)
+		req.RemoteAddr = clientAddr
+		h.ServeHTTP(w, req)
+		if w.Code != http.StatusOK {
+			t.Fatalf("request %d: status = %d, want 200", i, w.Code)
+		}
+	}
+
+	wLimited := httptest.NewRecorder()
+	reqLimited := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/merchants", http.NoBody)
+	reqLimited.RemoteAddr = clientAddr
+	h.ServeHTTP(wLimited, reqLimited)
+	if wLimited.Code != http.StatusTooManyRequests {
+		t.Fatalf("after burst: status = %d, want 429", wLimited.Code)
+	}
+
+	for _, probe := range []string{"/health", "/ready"} {
+		w := httptest.NewRecorder()
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, probe, http.NoBody)
+		req.RemoteAddr = clientAddr
+		h.ServeHTTP(w, req)
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s under exhausted read limit: status = %d, want 200", probe, w.Code)
+		}
+	}
+}
+
 func TestReady(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -530,17 +583,29 @@ func TestReadyRejectsSchemaV1AndAcceptsV2WithPostgres(t *testing.T) {
 	}
 	assertReadyHTTP(http.StatusServiceUnavailable, "unavailable")
 
-	// Schema v2 (missing offer_history and public_offers) -> 503 without Postgres SQL error.
+	// Schema v2 (missing offer_history, public_offers, guest_sessions) -> 503 without Postgres SQL error.
 	if _, err = provider.UpTo(t.Context(), 2); err != nil {
 		t.Fatal(err)
 	}
 	assertReadyHTTP(http.StatusServiceUnavailable, "unavailable")
 
-	// Schema v3 -> 200.
+	// Schema v3 (missing guest_sessions and FK columns) -> 503 without Postgres SQL error.
+	if _, err = provider.UpTo(t.Context(), 3); err != nil {
+		t.Fatal(err)
+	}
+	assertReadyHTTP(http.StatusServiceUnavailable, "unavailable")
+
+	// Schema v4 -> 200.
 	if _, err = provider.Up(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	assertReadyHTTP(http.StatusOK, "ready")
+
+	// Roll back to schema v3 -> 503 without Postgres SQL error.
+	if _, err = provider.DownTo(t.Context(), 3); err != nil {
+		t.Fatal(err)
+	}
+	assertReadyHTTP(http.StatusServiceUnavailable, "unavailable")
 
 	// Roll back to schema v2 -> 503 without Postgres SQL error.
 	if _, err = provider.DownTo(t.Context(), 2); err != nil {
@@ -554,7 +619,7 @@ func TestReadyRejectsSchemaV1AndAcceptsV2WithPostgres(t *testing.T) {
 	}
 	assertReadyHTTP(http.StatusServiceUnavailable, "unavailable")
 
-	// Migrate back to schema v3 -> 200.
+	// Migrate back to schema v4 -> 200.
 	if _, err = provider.Up(t.Context()); err != nil {
 		t.Fatal(err)
 	}

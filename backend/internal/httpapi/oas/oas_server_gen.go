@@ -15,6 +15,15 @@ type Handler interface {
 	//
 	// POST /api/v1/admin/merchants/{id}/archive
 	ArchiveAdminMerchant(ctx context.Context, params ArchiveAdminMerchantParams) (ArchiveAdminMerchantRes, error)
+	// EnsureGuestSession implements ensureGuestSession operation.
+	//
+	// Идемпотентная инициализация или подтверждение
+	// анонимной гостевой сессии (cookie pc_guest). Тело запроса
+	// отсутствует. При создании, продлении или ротации
+	// выставляется Set-Cookie pc_guest.
+	//
+	// POST /api/v1/guest/session
+	EnsureGuestSession(ctx context.Context) (EnsureGuestSessionRes, error)
 	// GetAdminMerchant implements getAdminMerchant operation.
 	//
 	// GET /api/v1/admin/merchants/{id}

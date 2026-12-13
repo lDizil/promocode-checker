@@ -175,6 +175,89 @@ func (s *Server) handleArchiveAdminMerchantRequest(args [1]string, argsEscaped b
 	}
 }
 
+// handleEnsureGuestSessionRequest handles ensureGuestSession operation.
+//
+// Идемпотентная инициализация или подтверждение
+// анонимной гостевой сессии (cookie pc_guest). Тело запроса
+// отсутствует. При создании, продлении или ротации
+// выставляется Set-Cookie pc_guest.
+//
+// POST /api/v1/guest/session
+func (s *Server) handleEnsureGuestSessionRequest(args [0]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
+	// Set the matched route, so that instrumentation like otelhttp can use it
+	// as http.route.
+	r.Pattern = "/api/v1/guest/session"
+	statusWriter := &codeRecorder{ResponseWriter: w}
+	w = statusWriter
+	ctx := r.Context()
+
+	var (
+		err error
+	)
+
+	var rawBody []byte
+
+	var response EnsureGuestSessionRes
+	if m := s.cfg.Middleware; m != nil {
+		mreq := middleware.Request{
+			Context:          ctx,
+			OperationName:    EnsureGuestSessionOperation,
+			OperationSummary: "",
+			OperationID:      "ensureGuestSession",
+			Body:             nil,
+			RawBody:          rawBody,
+			Params:           middleware.Parameters{},
+			ParamsStruct:     nil,
+			Raw:              r,
+		}
+
+		type (
+			Request  = struct{}
+			Params   = struct{}
+			Response = EnsureGuestSessionRes
+		)
+		response, err = middleware.HookMiddleware[
+			Request,
+			Params,
+			Response,
+		](
+			m,
+			mreq,
+			nil,
+			func(ctx context.Context, request Request, params Params) (response Response, err error) {
+				response, err = s.h.EnsureGuestSession(ctx)
+				return response, err
+			},
+		)
+	} else {
+		response, err = s.h.EnsureGuestSession(ctx)
+	}
+	if err != nil {
+		if errRes, ok := errors.Into[*DefaultErrorStatusCodeWithHeaders](err); ok {
+			if err := encodeErrorResponse(errRes, w); err != nil {
+				defer recordError("Internal", err)
+			}
+			return
+		}
+		if errors.Is(err, ht.ErrNotImplemented) {
+			s.cfg.ErrorHandler(ctx, w, r, err)
+			return
+		}
+		if err := encodeErrorResponse(s.h.NewError(ctx, err), w); err != nil {
+			defer recordError("Internal", err)
+		}
+		return
+	}
+
+	if err := encodeEnsureGuestSessionResponse(response, w); err != nil {
+		defer recordError("EncodeResponse", err)
+		if !errors.Is(err, ht.ErrInternalServerErrorResponse) {
+			s.cfg.ErrorHandler(ctx, w, r, err)
+		}
+		return
+	}
+}
+
 // handleGetAdminMerchantRequest handles getAdminMerchant operation.
 //
 // GET /api/v1/admin/merchants/{id}

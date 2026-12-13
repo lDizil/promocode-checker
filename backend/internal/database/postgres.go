@@ -38,6 +38,7 @@ func Ready(ctx context.Context, pool *pgxpool.Pool) error {
 			AND COALESCE(has_table_privilege(to_regclass('feature_flags'), 'SELECT'), false)
 			AND COALESCE(has_table_privilege(to_regclass('users'), 'SELECT'), false)
 			AND COALESCE(has_table_privilege(to_regclass('offer_history'), 'SELECT'), false)
+			AND COALESCE(has_table_privilege(to_regclass('guest_sessions'), 'SELECT'), false)
 			AND COALESCE(has_table_privilege(to_regclass('public_merchants'), 'SELECT'), false)
 			AND COALESCE(has_table_privilege(to_regclass('public_promo_codes'), 'SELECT'), false)
 			AND COALESCE(has_table_privilege(to_regclass('public_offers'), 'SELECT'), false)
@@ -54,9 +55,19 @@ func Ready(ctx context.Context, pool *pgxpool.Pool) error {
 					('promo_codes', 'ad_erid'),
 					('promo_codes', 'eligibility'),
 					('promo_codes', 'how_to_get'),
+					('promo_codes', 'submitted_by_guest_session_id'),
+					('promo_checks', 'guest_session_id'),
 					('offer_history', 'id'),
 					('offer_history', 'offer_id'),
 					('offer_history', 'event_type'),
+					('guest_sessions', 'id'),
+					('guest_sessions', 'token_hash'),
+					('guest_sessions', 'prev_token_hash'),
+					('guest_sessions', 'prev_token_expires_at'),
+					('guest_sessions', 'created_at'),
+					('guest_sessions', 'last_seen_at'),
+					('guest_sessions', 'token_rotated_at'),
+					('guest_sessions', 'expires_at'),
 					('public_merchants', 'verification_enabled'),
 					('public_promo_codes', 'verification_enabled'),
 					('public_offers', 'id'),

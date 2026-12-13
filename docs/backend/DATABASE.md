@@ -1,11 +1,13 @@
 # Core DB
 
-[BR-782](https://goddev.myjetbrains.com/youtrack/issue/BR-782) · [BR-814](https://goddev.myjetbrains.com/youtrack/issue/BR-814) · [BR-819](https://goddev.myjetbrains.com/youtrack/issue/BR-819) · [Начальная миграция](../../backend/migrations/000001_core_schema.sql) · [Миграция админки магазинов](../../backend/migrations/000002_admin_merchants.sql) · [Миграция офферов и поиска](../../backend/migrations/000003_offers_and_search.sql) · [Локальный запуск](../../backend/README.md)
+[BR-782](https://goddev.myjetbrains.com/youtrack/issue/BR-782) · [BR-814](https://goddev.myjetbrains.com/youtrack/issue/BR-814) · [BR-819](https://goddev.myjetbrains.com/youtrack/issue/BR-819) · [BR-815](https://goddev.myjetbrains.com/youtrack/issue/BR-815) · [Начальная миграция](../../backend/migrations/000001_core_schema.sql) · [Миграция админки магазинов](../../backend/migrations/000002_admin_merchants.sql) · [Миграция офферов и поиска](../../backend/migrations/000003_offers_and_search.sql) · [Миграция гостевых сессий](../../backend/migrations/000004_guest_sessions.sql) · [Локальный запуск](../../backend/README.md)
 
 ```mermaid
 erDiagram
     MERCHANTS |o..o{ PROMO_CODES : "merchant_id"
+    GUEST_SESSIONS |o..o{ PROMO_CODES : "submitted_by_guest_session_id"
     PROMO_CODES ||..o{ PROMO_CHECKS : "promo_code_id"
+    GUEST_SESSIONS |o..o{ PROMO_CHECKS : "guest_session_id"
     PROMO_CODES ||..o{ OFFER_HISTORY : "offer_id"
     MERCHANTS |o..o{ FEATURE_FLAGS : "scope_id при merchant"
     PROMO_CODES |o..o{ FEATURE_FLAGS : "scope_id при promo_code"
@@ -79,6 +81,7 @@ erDiagram
         integer fail_7d
         jsonb fail_reasons
         text publication_status
+        uuid submitted_by_guest_session_id FK "NULL"
         timestamptz terms_updated_at
     }
 
@@ -97,6 +100,7 @@ erDiagram
     PROMO_CHECKS {
         uuid id PK
         uuid promo_code_id FK
+        uuid guest_session_id FK "NULL"
         text method
         text status
         jsonb result "NULL"
@@ -116,6 +120,17 @@ erDiagram
         uuid id PK
         text auth_subject UK
         text role
+    }
+
+    GUEST_SESSIONS {
+        uuid id PK
+        bytea token_hash UK
+        bytea prev_token_hash "NULL"
+        timestamptz prev_token_expires_at "NULL"
+        timestamptz created_at
+        timestamptz last_seen_at
+        timestamptz token_rotated_at
+        timestamptz expires_at
     }
 ```
 
@@ -159,4 +174,10 @@ erDiagram
 ## Настройки и роли
 
 - `feature_flags`: один флаг на `global / merchant / promo_code` и конкретный ID, если область не глобальная. `visible` скрывает из публичных представлений без остановки фоновой работы, `check_button` управляет кнопкой, `auto_check` запрещает старт новых автопроверок. `false` любого применимого уровня сильнее локального `true`. Флаг не включает проверку, пока нет доступного способа. Изменения читаются напрямую из PostgreSQL без in-memory кеша и применяются без нового релиза.
-- `users`: ID учётной записи (`auth_subject`) и роль (`editor` / `admin`). Проверка роли выполняется в PostgreSQL на каждый запрос (смена роли или отзыв доступа вступают в силу немедленно, а `GET /ready` проверяет `SELECT`-доступ ко всем таблицам/представлениям и обязательным колонкам актуальной схемы, включая `merchants.archived_at`, `offer_history`, `public_merchants.verification_enabled`, `public_promo_codes.verification_enabled`, `public_offers.effective_lifecycle`, `public_merchant_profiles.category_slug` и колонки `users`): `editor` редактирует каталог и вносит ручные результаты; `admin` дополнительно управляет магазинами в админке (`/api/v1/admin/merchants*`), флагами видимости/проверки, архивом и доступом. Посетитель без входа не получает запись в этой таблице.
+- `users`: ID учётной записи (`auth_subject`) и роль (`editor` / `admin`). Проверка роли выполняется в PostgreSQL на каждый запрос (смена роли или отзыв доступа вступают в силу немедленно, а `GET /ready` проверяет `SELECT`-доступ ко всем таблицам/представлениям и обязательным колонкам актуальной схемы, включая `merchants.archived_at`, `offer_history`, `guest_sessions`, `promo_codes.submitted_by_guest_session_id`, `promo_checks.guest_session_id`, `public_merchants.verification_enabled`, `public_promo_codes.verification_enabled`, `public_offers.effective_lifecycle`, `public_merchant_profiles.category_slug` и колонки `users`): `editor` редактирует каталог и вносит ручные результаты; `admin` дополнительно управляет магазинами в админке (`/api/v1/admin/merchants*`), флагами видимости/проверки, архивом и доступом. Посетитель без входа не получает запись в этой таблице.
+
+## Гостевые сессии (без ПД)
+
+- `guest_sessions` (`000004_guest_sessions.sql`): анонимные технические сессии без персональных данных (без email, телефона, User-Agent или открытого IP). В таблице хранится только 32-байтовый `SHA-256` хеш токена cookie `pc_guest`, а также `prev_token_hash` / `prev_token_expires_at` для 60-секундного grace-окна при конкурентной ротации токена.
+- `promo_codes.submitted_by_guest_session_id` и `promo_checks.guest_session_id`: необязательные внешние ключи на `guest_sessions (id)` с `ON DELETE SET NULL` и частичными индексами.
+- Фоновый сборщик мусора (GC) удаляет просроченные записи (`expires_at < now - 30d`) батчами с `FOR UPDATE SKIP LOCKED`, сохраняя историю промокодов и проверок.

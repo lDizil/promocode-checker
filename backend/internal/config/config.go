@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -19,6 +20,9 @@ import (
 type CoreService struct {
 	HTTP              HTTP
 	Database          Database
+	Guest             GuestConfig
+	RateLimit         RateLimitConfig
+	TrustedProxies    []netip.Prefix
 	CatalogWriteToken string
 	AuthTokenSecret   string
 }
@@ -34,6 +38,20 @@ type Database struct {
 	StartupTimeout time.Duration
 }
 
+type GuestConfig struct {
+	CookieSecure  bool
+	SessionTTL    time.Duration
+	TouchInterval time.Duration
+	RenewAfter    time.Duration
+	RotateAfter   time.Duration
+	RotateGrace   time.Duration
+}
+
+type RateLimitConfig struct {
+	Enabled bool
+	MaxKeys int
+}
+
 type Migrator struct {
 	DatabaseURL   string
 	MigrationsDir string
@@ -46,29 +64,23 @@ func LoadCoreService() (CoreService, error) {
 		return CoreService{}, err
 	}
 
-	addr := env.GetString("http_addr")
-	_, port, err := net.SplitHostPort(addr)
-	if err != nil {
-		return CoreService{}, errors.New("PROMOCODE_HTTP_ADDR must be host:port")
-	}
-	if number, parseErr := strconv.Atoi(port); parseErr != nil || number < 1 || number > 65535 {
-		return CoreService{}, errors.New("PROMOCODE_HTTP_ADDR port must be between 1 and 65535")
-	}
-
-	maxConns, err := strconv.ParseInt(env.GetString("db_max_conns"), 10, 32)
-	if err != nil || maxConns < 1 || maxConns > 100 {
-		return CoreService{}, errors.New("PROMOCODE_DB_MAX_CONNS must be between 1 and 100")
-	}
-	startup, err := duration(env, "startup_timeout", "PROMOCODE_STARTUP_TIMEOUT")
+	httpCfg, err := loadHTTPConfig(env)
 	if err != nil {
 		return CoreService{}, err
 	}
-	shutdown, err := duration(env, "shutdown_timeout", "PROMOCODE_SHUTDOWN_TIMEOUT")
+	dbCfg, err := loadDatabaseConfig(env)
 	if err != nil {
 		return CoreService{}, err
 	}
-
-	url, err := databaseURL()
+	guestCfg, err := loadGuestConfig(env)
+	if err != nil {
+		return CoreService{}, err
+	}
+	rateLimitCfg, err := loadRateLimitConfig(env)
+	if err != nil {
+		return CoreService{}, err
+	}
+	trustedProxies, err := loadTrustedProxies(env)
 	if err != nil {
 		return CoreService{}, err
 	}
@@ -82,18 +94,149 @@ func LoadCoreService() (CoreService, error) {
 	}
 
 	return CoreService{
-		HTTP: HTTP{
-			Addr:            addr,
-			ShutdownTimeout: shutdown,
-		},
-		Database: Database{
-			URL:            url,
-			MaxConns:       int32(maxConns),
-			StartupTimeout: startup,
-		},
+		HTTP:              httpCfg,
+		Database:          dbCfg,
+		Guest:             guestCfg,
+		RateLimit:         rateLimitCfg,
+		TrustedProxies:    trustedProxies,
 		CatalogWriteToken: writeToken,
 		AuthTokenSecret:   authSecret,
 	}, nil
+}
+
+func loadHTTPConfig(env *viper.Viper) (HTTP, error) {
+	addr := env.GetString("http_addr")
+	_, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return HTTP{}, errors.New("PROMOCODE_HTTP_ADDR must be host:port")
+	}
+	if number, parseErr := strconv.Atoi(port); parseErr != nil || number < 1 || number > 65535 {
+		return HTTP{}, errors.New("PROMOCODE_HTTP_ADDR port must be between 1 and 65535")
+	}
+	shutdown, err := duration(env, "shutdown_timeout", "PROMOCODE_SHUTDOWN_TIMEOUT")
+	if err != nil {
+		return HTTP{}, err
+	}
+	return HTTP{Addr: addr, ShutdownTimeout: shutdown}, nil
+}
+
+func loadDatabaseConfig(env *viper.Viper) (Database, error) {
+	maxConns, err := strconv.ParseInt(env.GetString("db_max_conns"), 10, 32)
+	if err != nil || maxConns < 1 || maxConns > 100 {
+		return Database{}, errors.New("PROMOCODE_DB_MAX_CONNS must be between 1 and 100")
+	}
+	startup, err := duration(env, "startup_timeout", "PROMOCODE_STARTUP_TIMEOUT")
+	if err != nil {
+		return Database{}, err
+	}
+	url, err := databaseURL()
+	if err != nil {
+		return Database{}, err
+	}
+	return Database{
+		URL:            url,
+		MaxConns:       int32(maxConns),
+		StartupTimeout: startup,
+	}, nil
+}
+
+func loadGuestConfig(env *viper.Viper) (GuestConfig, error) {
+	cookieSecure, err := strictBool(env, "guest_cookie_secure", "PROMOCODE_GUEST_COOKIE_SECURE")
+	if err != nil {
+		return GuestConfig{}, err
+	}
+	sessionTTL, err := duration(env, "guest_session_ttl", "PROMOCODE_GUEST_SESSION_TTL")
+	if err != nil {
+		return GuestConfig{}, err
+	}
+	if sessionTTL < time.Minute {
+		return GuestConfig{}, errors.New("PROMOCODE_GUEST_SESSION_TTL must be at least 1m")
+	}
+	touchInterval, err := duration(env, "guest_touch_interval", "PROMOCODE_GUEST_TOUCH_INTERVAL")
+	if err != nil {
+		return GuestConfig{}, err
+	}
+	renewAfter, err := duration(env, "guest_renew_after", "PROMOCODE_GUEST_RENEW_AFTER")
+	if err != nil {
+		return GuestConfig{}, err
+	}
+	rotateAfter, err := duration(env, "guest_rotate_after", "PROMOCODE_GUEST_ROTATE_AFTER")
+	if err != nil {
+		return GuestConfig{}, err
+	}
+	rotateGrace, err := duration(env, "guest_rotate_grace", "PROMOCODE_GUEST_ROTATE_GRACE")
+	if err != nil {
+		return GuestConfig{}, err
+	}
+
+	if touchInterval > renewAfter {
+		return GuestConfig{}, errors.New("PROMOCODE_GUEST_TOUCH_INTERVAL must be less than or equal to PROMOCODE_GUEST_RENEW_AFTER")
+	}
+	if renewAfter >= rotateAfter {
+		return GuestConfig{}, errors.New("PROMOCODE_GUEST_RENEW_AFTER must be less than PROMOCODE_GUEST_ROTATE_AFTER")
+	}
+	if rotateAfter >= sessionTTL {
+		return GuestConfig{}, errors.New("PROMOCODE_GUEST_ROTATE_AFTER must be less than PROMOCODE_GUEST_SESSION_TTL")
+	}
+	if rotateGrace >= rotateAfter {
+		return GuestConfig{}, errors.New("PROMOCODE_GUEST_ROTATE_GRACE must be less than PROMOCODE_GUEST_ROTATE_AFTER")
+	}
+
+	return GuestConfig{
+		CookieSecure:  cookieSecure,
+		SessionTTL:    sessionTTL,
+		TouchInterval: touchInterval,
+		RenewAfter:    renewAfter,
+		RotateAfter:   rotateAfter,
+		RotateGrace:   rotateGrace,
+	}, nil
+}
+
+func loadRateLimitConfig(env *viper.Viper) (RateLimitConfig, error) {
+	enabled, err := strictBool(env, "ratelimit_enabled", "PROMOCODE_RATELIMIT_ENABLED")
+	if err != nil {
+		return RateLimitConfig{}, err
+	}
+	maxKeys, err := strconv.ParseInt(strings.TrimSpace(env.GetString("ratelimit_max_keys")), 10, 64)
+	if err != nil || maxKeys < 1 || maxKeys > 1_000_000 {
+		return RateLimitConfig{}, errors.New("PROMOCODE_RATELIMIT_MAX_KEYS must be between 1 and 1000000")
+	}
+	return RateLimitConfig{
+		Enabled: enabled,
+		MaxKeys: int(maxKeys),
+	}, nil
+}
+
+func loadTrustedProxies(env *viper.Viper) ([]netip.Prefix, error) {
+	raw, hasEnv := os.LookupEnv("PROMOCODE_TRUSTED_PROXIES")
+	if !hasEnv {
+		raw = env.GetString("trusted_proxies")
+	}
+
+	var prefixes []netip.Prefix
+	for part := range strings.SplitSeq(raw, ",") {
+		trimmed := strings.TrimSpace(part)
+		if trimmed == "" {
+			continue
+		}
+		prefix, err := netip.ParsePrefix(trimmed)
+		if err != nil {
+			return nil, errors.New("PROMOCODE_TRUSTED_PROXIES must contain valid CIDR prefixes")
+		}
+		if prefix.Addr().Is4In6() && prefix.Bits() >= 96 {
+			prefix = netip.PrefixFrom(prefix.Addr().Unmap(), prefix.Bits()-96)
+		}
+		prefixes = append(prefixes, prefix.Masked())
+	}
+	return prefixes, nil
+}
+
+func strictBool(env *viper.Viper, key, name string) (bool, error) {
+	value, err := strconv.ParseBool(env.GetString(key))
+	if err != nil {
+		return false, fmt.Errorf("%s must be a boolean (true or false)", name)
+	}
+	return value, nil
 }
 
 var bearerTokenPattern = regexp.MustCompile(`^[A-Za-z0-9._~+/-]+=*$`)
@@ -184,6 +327,15 @@ func read() (*viper.Viper, error) {
 	}
 
 	env := viper.New()
+	env.SetDefault("guest_cookie_secure", "true")
+	env.SetDefault("guest_session_ttl", "2160h")
+	env.SetDefault("guest_touch_interval", "1h")
+	env.SetDefault("guest_renew_after", "360h")
+	env.SetDefault("guest_rotate_after", "720h")
+	env.SetDefault("guest_rotate_grace", "60s")
+	env.SetDefault("trusted_proxies", "127.0.0.1/32,::1/128")
+	env.SetDefault("ratelimit_enabled", "true")
+	env.SetDefault("ratelimit_max_keys", "100000")
 	env.SetConfigFile(path)
 	env.SetConfigType("yaml")
 	env.SetEnvPrefix("PROMOCODE")

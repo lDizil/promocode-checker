@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"regexp"
 	"strings"
@@ -16,7 +17,9 @@ import (
 
 	"github.com/lDizil/promocode-checker/backend/internal/auth"
 	"github.com/lDizil/promocode-checker/backend/internal/catalog"
+	"github.com/lDizil/promocode-checker/backend/internal/guest"
 	"github.com/lDizil/promocode-checker/backend/internal/httpapi/oas"
+	"github.com/lDizil/promocode-checker/backend/internal/ratelimit"
 )
 
 var sqlStatePattern = regexp.MustCompile(`^[0-9A-Z]{5}$`)
@@ -53,12 +56,28 @@ type AdminMerchants interface {
 
 var _ AdminMerchants = (*catalog.AdminService)(nil)
 
+type GuestSessions interface {
+	Resolve(ctx context.Context, rawToken string) (guest.ResolveResult, error)
+	Create(ctx context.Context) (guest.ResolveResult, error)
+}
+
+var _ GuestSessions = (*guest.Service)(nil)
+
+type GuestCookieConfig struct {
+	Secure bool
+	MaxAge int
+}
+
 type Dependencies struct {
 	Catalog        Catalog
 	Offers         Offers
 	Writer         catalog.WriteRepository
 	AdminMerchants AdminMerchants
 	Auth           *auth.Authenticator
+	Guest          GuestSessions
+	RateLimiter    ratelimit.Limiter
+	TrustedProxies []netip.Prefix
+	GuestCookie    GuestCookieConfig
 	CheckReady     func(context.Context) error
 	Logger         *slog.Logger
 }
@@ -68,6 +87,10 @@ type handler struct {
 	offers         Offers
 	writer         catalog.WriteRepository
 	adminMerchants AdminMerchants
+	guest          GuestSessions
+	rateLimiter    ratelimit.Limiter
+	trustedProxies []netip.Prefix
+	guestCookie    GuestCookieConfig
 	checkReady     func(context.Context) error
 	logger         *slog.Logger
 }
@@ -85,6 +108,18 @@ func New(deps Dependencies) (http.Handler, error) {
 			return nil, errors.New("admin merchants service is required when auth is enabled")
 		}
 	}
+	if deps.GuestCookie.MaxAge < 0 {
+		return nil, errors.New("guest cookie max-age must not be negative")
+	}
+	guestCookie := deps.GuestCookie
+	if deps.Guest != nil && guestCookie.MaxAge == 0 {
+		guestCookie.MaxAge = int((90 * 24 * time.Hour) / time.Second)
+	}
+
+	rateLimiter := deps.RateLimiter
+	if rateLimiter == nil {
+		rateLimiter = ratelimit.NoopLimiter{}
+	}
 
 	logger := deps.Logger
 	if logger == nil {
@@ -96,6 +131,10 @@ func New(deps Dependencies) (http.Handler, error) {
 		offers:         deps.Offers,
 		writer:         deps.Writer,
 		adminMerchants: deps.AdminMerchants,
+		guest:          deps.Guest,
+		rateLimiter:    rateLimiter,
+		trustedProxies: deps.TrustedProxies,
+		guestCookie:    guestCookie,
 		checkReady:     deps.CheckReady,
 		logger:         logger,
 	}
@@ -111,7 +150,7 @@ func New(deps Dependencies) (http.Handler, error) {
 	mux.HandleFunc("GET /health", h.health)
 	mux.HandleFunc("GET /ready", h.ready)
 	mux.Handle("/api/v1", http.NotFoundHandler())
-	mux.Handle("/api/v1/", catalogRoutes(api))
+	mux.Handle("/api/v1/", h.catalogRoutes(api))
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
@@ -121,35 +160,100 @@ func New(deps Dependencies) (http.Handler, error) {
 	}), nil
 }
 
-func catalogRoutes(server *oas.Server) http.HandlerFunc {
+func (h *handler) catalogRoutes(server *oas.Server) http.HandlerFunc {
+	cop := http.NewCrossOriginProtection()
+
 	return func(w http.ResponseWriter, r *http.Request) {
+		clientIP := ratelimit.ExtractClientIP(r, h.trustedProxies)
+		ipKey, subnetKey := clientRateLimitKeys(clientIP)
+		ctx := withClientIP(r.Context(), clientIP)
+
+		// Check trailing-slash before FindPath so ogen cannot treat trailing slash on /{id} as an empty ID match.
 		if strings.HasSuffix(r.URL.EscapedPath(), "/") {
+			if !h.allowRequest(w, r.WithContext(ctx), "trailing_slash", readChecks(ipKey, subnetKey)) {
+				return
+			}
 			http.NotFound(w, r)
 			return
 		}
 
-		if r.Method == http.MethodGet && r.URL.RawQuery != "" {
-			// The generated query decoder uses URL.Query, which discards malformed pairs.
-			// Admin list query validation runs after security in catalogOperationErrors.
-			if _, err := url.ParseQuery(r.URL.RawQuery); err != nil {
-				route, ok := server.FindPath(r.Method, r.URL)
-				if ok && isPublicQueryOperation(route.Name()) {
-					_ = writeJSON(w, http.StatusBadRequest, oas.Error{Error: "invalid query string"})
-					return
-				}
-			}
-		}
-		if (r.Method == http.MethodPatch || r.Method == http.MethodPut) && r.Body != nil && r.Body != http.NoBody {
-			if r.Header.Get("Content-Type") == "" {
-				// Give a body without a media type the default octet-stream type so ogen returns 415.
-				r.Header = r.Header.Clone()
-				r.Header.Set("Content-Type", "application/octet-stream")
-			}
-			r.Body = http.MaxBytesReader(w, r.Body, maxCatalogPatchBytes)
+		route, ok := server.FindPath(r.Method, r.URL)
+		isProtected, proceed := h.enforceRoutePolicy(w, r.WithContext(ctx), cop, route.Name(), ok, ipKey, subnetKey)
+		if !proceed {
+			return
 		}
 
-		server.ServeHTTP(w, r)
+		ctx = guest.WithCookieInput(ctx, parseGuestCookie(r))
+		ctx = withCookieSetter(ctx, func(cookie *http.Cookie) {
+			if cookie != nil {
+				http.SetCookie(w, cookie)
+			}
+		})
+		req := r.WithContext(ctx)
+
+		if !prepareCatalogRequest(w, req, route.Name(), ok) {
+			return
+		}
+		if !isProtected {
+			server.ServeHTTP(w, req)
+			return
+		}
+
+		sw := &statusResponseWriter{ResponseWriter: w}
+		server.ServeHTTP(sw, req)
+		if sw.status == http.StatusUnauthorized || sw.status == http.StatusForbidden {
+			if _, err := h.rateLimiter.AllowAll(context.WithoutCancel(ctx), []ratelimit.Check{authFailCheck(ipKey)}); err != nil {
+				h.logFailure(ctx, route.Name(), "auth failure rate limit update failed", err)
+			}
+		}
 	}
+}
+
+func (h *handler) enforceRoutePolicy(
+	w http.ResponseWriter,
+	r *http.Request,
+	cop *http.CrossOriginProtection,
+	routeName string,
+	matched bool,
+	ipKey, subnetKey string,
+) (isProtected, proceed bool) {
+	if !matched {
+		return false, h.allowRequest(w, r, "unmatched", readChecks(ipKey, subnetKey))
+	}
+	if isProtectedOperation(routeName) {
+		return true, h.checkAuthFailGuard(w, r, routeName, ipKey)
+	}
+	if isPublicStatefulPostOperation(routeName) {
+		if err := cop.Check(r); err != nil {
+			_ = writeJSON(w, http.StatusForbidden, oas.Error{Error: "cross-origin request rejected"})
+			return false, false
+		}
+		return false, h.allowRequest(w, r, routeName, guestEndpointChecks(ipKey, subnetKey))
+	}
+	if isSearchOperation(routeName, r) {
+		return false, h.allowRequest(w, r, routeName, searchChecks(ipKey, subnetKey))
+	}
+	return false, h.allowRequest(w, r, routeName, readChecks(ipKey, subnetKey))
+}
+
+func prepareCatalogRequest(w http.ResponseWriter, r *http.Request, routeName string, matched bool) bool {
+	if r.Method == http.MethodGet && r.URL.RawQuery != "" && matched && isPublicQueryOperation(routeName) {
+		// The generated query decoder uses URL.Query, which discards malformed pairs.
+		// Admin list query validation runs after security in catalogOperationErrors.
+		if _, err := url.ParseQuery(r.URL.RawQuery); err != nil {
+			_ = writeJSON(w, http.StatusBadRequest, oas.Error{Error: "invalid query string"})
+			return false
+		}
+	}
+	if (r.Method == http.MethodPatch || r.Method == http.MethodPut) && r.Body != nil && r.Body != http.NoBody {
+		if r.Header.Get("Content-Type") == "" {
+			// Give a body without a media type the default octet-stream type so ogen returns 415.
+			r.Header = r.Header.Clone()
+			r.Header.Set("Content-Type", "application/octet-stream")
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, maxCatalogPatchBytes)
+	}
+	return true
 }
 
 func (h *handler) health(w http.ResponseWriter, _ *http.Request) {

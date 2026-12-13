@@ -34,11 +34,12 @@ func TestGooseAppliesAndRollsBackCoreSchema(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertAppliedVersions(t, got, 1, 2, 3)
-	assertDomainRelations(t, db, 10)
-	assertCatalogForeignKeys(t, db, 3)
+	assertAppliedVersions(t, got, 1, 2, 3, 4)
+	assertDomainRelations(t, db, 11)
+	assertCatalogForeignKeys(t, db, 5)
 	assertAdminMerchantsSchema(t, db, true)
 	assertOffersAndSearchSchema(t, db, true)
+	assertGuestSessionsSchema(t, db, true)
 	assertReadiness(t, pool, true)
 
 	got, err = provider.Up(t.Context())
@@ -62,7 +63,7 @@ func TestGooseAppliesAndRollsBackCoreSchema(t *testing.T) {
 		})
 	}
 
-	for _, table := range []string{"users", "offer_history"} {
+	for _, table := range []string{"users", "offer_history", "guest_sessions"} {
 		t.Run(table+" missing", func(t *testing.T) {
 			name := pgx.Identifier{table}.Sanitize()
 			if _, execErr := db.ExecContext(t.Context(), "ALTER TABLE "+name+" RENAME TO missing_table"); execErr != nil {
@@ -75,15 +76,40 @@ func TestGooseAppliesAndRollsBackCoreSchema(t *testing.T) {
 		})
 	}
 
-	t.Run("users role column missing", func(t *testing.T) {
-		if _, execErr := db.ExecContext(t.Context(), "ALTER TABLE users RENAME COLUMN role TO missing_role"); execErr != nil {
-			t.Fatal(execErr)
-		}
-		assertReadiness(t, pool, false)
-		if _, execErr := db.ExecContext(t.Context(), "ALTER TABLE users RENAME COLUMN missing_role TO role"); execErr != nil {
-			t.Fatal(execErr)
-		}
-	})
+	for _, col := range []struct {
+		table  string
+		column string
+	}{
+		{"users", "role"},
+		{"guest_sessions", "token_hash"},
+		{"guest_sessions", "prev_token_hash"},
+		{"guest_sessions", "prev_token_expires_at"},
+		{"guest_sessions", "expires_at"},
+		{"promo_codes", "submitted_by_guest_session_id"},
+		{"promo_checks", "guest_session_id"},
+	} {
+		t.Run(col.table+"."+col.column+" missing", func(t *testing.T) {
+			tableIdent := pgx.Identifier{col.table}.Sanitize()
+			colIdent := pgx.Identifier{col.column}.Sanitize()
+			if _, execErr := db.ExecContext(t.Context(), "ALTER TABLE "+tableIdent+" RENAME COLUMN "+colIdent+" TO missing_col"); execErr != nil {
+				t.Fatal(execErr)
+			}
+			assertReadiness(t, pool, false)
+			if _, execErr := db.ExecContext(t.Context(), "ALTER TABLE "+tableIdent+" RENAME COLUMN missing_col TO "+colIdent); execErr != nil {
+				t.Fatal(execErr)
+			}
+		})
+	}
+
+	if _, err = provider.DownTo(t.Context(), 3); err != nil {
+		t.Fatal(err)
+	}
+	assertDomainRelations(t, db, 10)
+	assertCatalogForeignKeys(t, db, 3)
+	assertAdminMerchantsSchema(t, db, true)
+	assertOffersAndSearchSchema(t, db, true)
+	assertGuestSessionsSchema(t, db, false)
+	assertReadiness(t, pool, false)
 
 	if _, err = provider.DownTo(t.Context(), 2); err != nil {
 		t.Fatal(err)
@@ -92,6 +118,7 @@ func TestGooseAppliesAndRollsBackCoreSchema(t *testing.T) {
 	assertCatalogForeignKeys(t, db, 2)
 	assertAdminMerchantsSchema(t, db, true)
 	assertOffersAndSearchSchema(t, db, false)
+	assertGuestSessionsSchema(t, db, false)
 	assertReadiness(t, pool, false)
 
 	if _, err = provider.DownTo(t.Context(), 1); err != nil {
@@ -101,6 +128,7 @@ func TestGooseAppliesAndRollsBackCoreSchema(t *testing.T) {
 	assertCatalogForeignKeys(t, db, 2)
 	assertAdminMerchantsSchema(t, db, false)
 	assertOffersAndSearchSchema(t, db, false)
+	assertGuestSessionsSchema(t, db, false)
 	assertReadiness(t, pool, false)
 
 	if _, err = provider.DownTo(t.Context(), 0); err != nil {
@@ -108,16 +136,19 @@ func TestGooseAppliesAndRollsBackCoreSchema(t *testing.T) {
 	}
 	assertDomainRelations(t, db, 0)
 	assertCatalogForeignKeys(t, db, 0)
+	assertGuestSessionsSchema(t, db, false)
 	assertReadiness(t, pool, false)
 
 	got, err = provider.Up(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertAppliedVersions(t, got, 1, 2, 3)
-	assertDomainRelations(t, db, 10)
+	assertAppliedVersions(t, got, 1, 2, 3, 4)
+	assertDomainRelations(t, db, 11)
+	assertCatalogForeignKeys(t, db, 5)
 	assertAdminMerchantsSchema(t, db, true)
 	assertOffersAndSearchSchema(t, db, true)
+	assertGuestSessionsSchema(t, db, true)
 	assertReadiness(t, pool, true)
 }
 
@@ -279,7 +310,7 @@ func assertDomainRelations(t *testing.T, db *sql.DB, want int) {
 		SELECT count(*)
 		FROM information_schema.tables
 		WHERE table_schema = current_schema() AND table_name IN
-			('merchants', 'promo_codes', 'promo_checks', 'feature_flags', 'users', 'offer_history',
+			('merchants', 'promo_codes', 'promo_checks', 'feature_flags', 'users', 'offer_history', 'guest_sessions',
 			 'public_merchants', 'public_promo_codes', 'public_offers', 'public_merchant_profiles')
 	`).Scan(&got); err != nil {
 		t.Fatal(err)
@@ -362,6 +393,53 @@ func assertOffersAndSearchSchema(t *testing.T, db *sql.DB, wantPresent bool) {
 		t.Fatalf(
 			"migration 000003 schema mismatch (wantPresent=%v): offer_type=%v lifecycle=%v offer_history=%v public_offers=%v public_merchant_profiles=%v phonetic=%v normalize=%v",
 			wantPresent, hasOfferTypeCol, hasLifecycleCol, hasOfferHistoryTbl, hasPublicOffersView, hasPublicProfilesView, hasPhoneticFunc, hasNormalizeFunc,
+		)
+	}
+}
+
+func assertGuestSessionsSchema(t *testing.T, db *sql.DB, wantPresent bool) {
+	t.Helper()
+
+	var (
+		hasTable      bool
+		hasPrevIdx    bool
+		hasExpiresIdx bool
+		hasPromoGuest bool
+		hasCheckGuest bool
+	)
+	if err := db.QueryRowContext(t.Context(), `
+		SELECT EXISTS (
+			SELECT 1 FROM information_schema.tables
+			WHERE table_schema = current_schema() AND table_name = 'guest_sessions'
+		),
+		EXISTS (
+			SELECT 1 FROM pg_indexes
+			WHERE schemaname = current_schema() AND tablename = 'guest_sessions' AND indexname = 'guest_sessions_prev_token_hash_uidx'
+		),
+		EXISTS (
+			SELECT 1 FROM pg_indexes
+			WHERE schemaname = current_schema() AND tablename = 'guest_sessions' AND indexname = 'guest_sessions_expires_at_idx'
+		),
+		EXISTS (
+			SELECT 1 FROM information_schema.columns
+			WHERE table_schema = current_schema() AND table_name = 'promo_codes' AND column_name = 'submitted_by_guest_session_id'
+		),
+		EXISTS (
+			SELECT 1 FROM information_schema.columns
+			WHERE table_schema = current_schema() AND table_name = 'promo_checks' AND column_name = 'guest_session_id'
+		)
+	`).Scan(&hasTable, &hasPrevIdx, &hasExpiresIdx, &hasPromoGuest, &hasCheckGuest); err != nil {
+		t.Fatal(err)
+	}
+
+	if hasTable != wantPresent ||
+		hasPrevIdx != wantPresent ||
+		hasExpiresIdx != wantPresent ||
+		hasPromoGuest != wantPresent ||
+		hasCheckGuest != wantPresent {
+		t.Fatalf(
+			"migration 000004 schema mismatch (wantPresent=%v): table=%v prev_idx=%v expires_idx=%v promo_col=%v check_col=%v",
+			wantPresent, hasTable, hasPrevIdx, hasExpiresIdx, hasPromoGuest, hasCheckGuest,
 		)
 	}
 }

@@ -47,6 +47,14 @@ export function publicAssetUrl(path: string): string {
   return prefix ? `${prefix}${path}` : path
 }
 
+export type SsrRequestHeaderReader = (name: string) => string | undefined
+
+let ssrRequestHeaderReader: SsrRequestHeaderReader | undefined
+
+export function registerSsrRequestHeaderReader(reader: SsrRequestHeaderReader | undefined): void {
+  ssrRequestHeaderReader = reader
+}
+
 // SSR loaders run on the server and need an absolute URL; the browser uses the page origin and base path.
 function apiBase(): string {
   if (import.meta.env.SSR) {
@@ -63,9 +71,19 @@ export async function apiGet<Schema extends z.ZodType>(
   schema: Schema,
   init?: RequestInit,
 ): Promise<z.output<Schema>> {
+  const ssrHeaders: Record<string, string> = {}
+  if (import.meta.env.SSR && ssrRequestHeaderReader) {
+    try {
+      const forwardedFor = ssrRequestHeaderReader('x-forwarded-for')?.trim()
+      if (forwardedFor) ssrHeaders['x-forwarded-for'] = forwardedFor
+    } catch {
+      // Outside an active SSR request context (e.g. build-time prerender or unit tests).
+    }
+  }
+
   const response = await fetch(`${apiBase()}/api${path}`, {
     ...init,
-    headers: { accept: 'application/json', ...init?.headers },
+    headers: { accept: 'application/json', ...ssrHeaders, ...init?.headers },
   })
   if (!response.ok) throw new ApiError(response.status, path)
   return parseContract(path, schema, await response.json())

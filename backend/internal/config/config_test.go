@@ -2,10 +2,12 @@ package config
 
 import (
 	"errors"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestLoadMigratorResolvesSQLDirectoryRelativeToConfig(t *testing.T) {
@@ -240,6 +242,141 @@ func TestDatabaseURLAcceptsExplicitTargets(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestLoadCoreServiceGuestAndRateLimitDefaultsAndValidation(t *testing.T) {
+	clearGuestRateLimitEnv := func(t *testing.T) {
+		t.Helper()
+		for _, name := range []string{
+			"PROMOCODE_HTTP_ADDR", "PROMOCODE_DB_MAX_CONNS", "PROMOCODE_STARTUP_TIMEOUT", "PROMOCODE_SHUTDOWN_TIMEOUT",
+			"PROMOCODE_CATALOG_WRITE_TOKEN", "PROMOCODE_AUTH_TOKEN_SECRET",
+			"PROMOCODE_GUEST_COOKIE_SECURE", "PROMOCODE_GUEST_SESSION_TTL", "PROMOCODE_GUEST_TOUCH_INTERVAL",
+			"PROMOCODE_GUEST_RENEW_AFTER", "PROMOCODE_GUEST_ROTATE_AFTER", "PROMOCODE_GUEST_ROTATE_GRACE",
+			"PROMOCODE_RATELIMIT_ENABLED", "PROMOCODE_RATELIMIT_MAX_KEYS",
+		} {
+			t.Setenv(name, "")
+		}
+		// Ensure PROMOCODE_TRUSTED_PROXIES is unset so SetDefault / YAML applies.
+		t.Setenv("PROMOCODE_TRUSTED_PROXIES", "")
+		if err := os.Unsetenv("PROMOCODE_TRUSTED_PROXIES"); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	t.Run("minimal yaml preserves defaults", func(t *testing.T) {
+		useConfig(t, "http_addr: \":8080\"\ndb_max_conns: 8\nstartup_timeout: 5s\nshutdown_timeout: 10s\n")
+		t.Setenv("PROMOCODE_DATABASE_URL", "dbname=example")
+		clearGuestRateLimitEnv(t)
+
+		cfg, err := LoadCoreService()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !cfg.Guest.CookieSecure ||
+			cfg.Guest.SessionTTL != 2160*time.Hour ||
+			cfg.Guest.TouchInterval != time.Hour ||
+			cfg.Guest.RenewAfter != 360*time.Hour ||
+			cfg.Guest.RotateAfter != 720*time.Hour ||
+			cfg.Guest.RotateGrace != 60*time.Second {
+			t.Fatalf("unexpected guest defaults: %+v", cfg.Guest)
+		}
+		if !cfg.RateLimit.Enabled || cfg.RateLimit.MaxKeys != 100_000 {
+			t.Fatalf("unexpected rate limit defaults: %+v", cfg.RateLimit)
+		}
+		wantProxies := []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32"), netip.MustParsePrefix("::1/128")}
+		if len(cfg.TrustedProxies) != len(wantProxies) || cfg.TrustedProxies[0] != wantProxies[0] || cfg.TrustedProxies[1] != wantProxies[1] {
+			t.Fatalf("unexpected trusted proxies defaults: %+v", cfg.TrustedProxies)
+		}
+	})
+
+	t.Run("explicit empty PROMOCODE_TRUSTED_PROXIES trusts nobody", func(t *testing.T) {
+		useConfig(t, "http_addr: \":8080\"\ndb_max_conns: 8\nstartup_timeout: 5s\nshutdown_timeout: 10s\ntrusted_proxies: \"127.0.0.1/32\"\n")
+		t.Setenv("PROMOCODE_DATABASE_URL", "dbname=example")
+		clearGuestRateLimitEnv(t)
+		t.Setenv("PROMOCODE_TRUSTED_PROXIES", "")
+
+		cfg, err := LoadCoreService()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(cfg.TrustedProxies) != 0 {
+			t.Fatalf("expected empty trusted proxies when PROMOCODE_TRUSTED_PROXIES=\"\", got %v", cfg.TrustedProxies)
+		}
+	})
+
+	t.Run("trusted proxies parses multiple CIDRs", func(t *testing.T) {
+		useConfig(t, "http_addr: \":8080\"\ndb_max_conns: 8\nstartup_timeout: 5s\nshutdown_timeout: 10s\n")
+		t.Setenv("PROMOCODE_DATABASE_URL", "dbname=example")
+		clearGuestRateLimitEnv(t)
+		t.Setenv("PROMOCODE_TRUSTED_PROXIES", "127.0.0.1/32, 172.28.0.5/24, ::1/128")
+
+		cfg, err := LoadCoreService()
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := []netip.Prefix{
+			netip.MustParsePrefix("127.0.0.1/32"),
+			netip.MustParsePrefix("172.28.0.0/24"),
+			netip.MustParsePrefix("::1/128"),
+		}
+		if len(cfg.TrustedProxies) != len(want) {
+			t.Fatalf("got %v, want %v", cfg.TrustedProxies, want)
+		}
+		for i := range want {
+			if cfg.TrustedProxies[i] != want[i] {
+				t.Fatalf("proxy[%d] = %v, want %v", i, cfg.TrustedProxies[i], want[i])
+			}
+		}
+	})
+
+	t.Run("rejects invalid booleans, CIDR, max_keys, and guest threshold invariants", func(t *testing.T) {
+		useConfig(t, "http_addr: \":8080\"\ndb_max_conns: 8\nstartup_timeout: 5s\nshutdown_timeout: 10s\n")
+		t.Setenv("PROMOCODE_DATABASE_URL", "dbname=example")
+
+		cases := []struct {
+			name string
+			env  map[string]string
+			want string
+		}{
+			{name: "cookie secure typo", env: map[string]string{"PROMOCODE_GUEST_COOKIE_SECURE": "treu"}, want: "PROMOCODE_GUEST_COOKIE_SECURE"},
+			{name: "ratelimit enabled typo", env: map[string]string{"PROMOCODE_RATELIMIT_ENABLED": "yes"}, want: "PROMOCODE_RATELIMIT_ENABLED"},
+			{name: "ratelimit max_keys zero", env: map[string]string{"PROMOCODE_RATELIMIT_MAX_KEYS": "0"}, want: "PROMOCODE_RATELIMIT_MAX_KEYS"},
+			{name: "ratelimit max_keys too high", env: map[string]string{"PROMOCODE_RATELIMIT_MAX_KEYS": "1000001"}, want: "PROMOCODE_RATELIMIT_MAX_KEYS"},
+			{name: "ratelimit max_keys non-int", env: map[string]string{"PROMOCODE_RATELIMIT_MAX_KEYS": "abc"}, want: "PROMOCODE_RATELIMIT_MAX_KEYS"},
+			{name: "invalid trusted proxy CIDR", env: map[string]string{"PROMOCODE_TRUSTED_PROXIES": "127.0.0.1"}, want: "PROMOCODE_TRUSTED_PROXIES"},
+			{name: "ttl below 1m", env: map[string]string{"PROMOCODE_GUEST_SESSION_TTL": "30s"}, want: "PROMOCODE_GUEST_SESSION_TTL"},
+			{name: "touch > renew", env: map[string]string{"PROMOCODE_GUEST_TOUCH_INTERVAL": "400h"}, want: "PROMOCODE_GUEST_TOUCH_INTERVAL"},
+			{name: "renew >= rotate", env: map[string]string{"PROMOCODE_GUEST_RENEW_AFTER": "720h"}, want: "PROMOCODE_GUEST_RENEW_AFTER"},
+			{name: "rotate >= ttl", env: map[string]string{"PROMOCODE_GUEST_ROTATE_AFTER": "2160h"}, want: "PROMOCODE_GUEST_ROTATE_AFTER"},
+			{name: "grace >= rotate", env: map[string]string{"PROMOCODE_GUEST_ROTATE_GRACE": "800h"}, want: "PROMOCODE_GUEST_ROTATE_GRACE"},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				clearGuestRateLimitEnv(t)
+				for k, v := range tc.env {
+					t.Setenv(k, v)
+				}
+				_, err := LoadCoreService()
+				if err == nil || !strings.Contains(err.Error(), tc.want) {
+					t.Fatalf("expected error containing %q, got %v", tc.want, err)
+				}
+			})
+		}
+	})
+
+	t.Run("default repository config.yaml loads cleanly", func(t *testing.T) {
+		clearGuestRateLimitEnv(t)
+		t.Setenv("PROMOCODE_DATABASE_URL", "dbname=example")
+		t.Setenv("PROMOCODE_CONFIG_PATH", filepath.Join("..", "..", "config.yaml"))
+
+		cfg, err := LoadCoreService()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !cfg.Guest.CookieSecure || cfg.RateLimit.MaxKeys != 100_000 || len(cfg.TrustedProxies) != 2 {
+			t.Fatalf("unexpected repo config.yaml values: %+v", cfg)
+		}
+	})
 }
 
 func useConfig(t *testing.T, contents string) string {

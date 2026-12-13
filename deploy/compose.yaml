@@ -59,6 +59,8 @@ services:
       PROMOCODE_SHUTDOWN_TIMEOUT: "${PROMOCODE_SHUTDOWN_TIMEOUT:-10s}"
       PROMOCODE_CATALOG_WRITE_TOKEN: "${PROMOCODE_CATALOG_WRITE_TOKEN:-}"
       PROMOCODE_AUTH_TOKEN_SECRET: "${PROMOCODE_AUTH_TOKEN_SECRET:-}"
+      PROMOCODE_GUEST_COOKIE_SECURE: "${PROMOCODE_GUEST_COOKIE_SECURE:-true}"
+      PROMOCODE_TRUSTED_PROXIES: "${PROMOCODE_TRUSTED_PROXIES-127.0.0.1/32,::1/128,${DOCKER_SUBNET:-172.28.0.0/24}}"
     ports:
       - "127.0.0.1:${API_PORT:-18080}:8080"
     healthcheck:
@@ -97,3 +99,9 @@ services:
 
 volumes:
   postgres_data:
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: "${DOCKER_SUBNET:-172.28.0.0/24}"

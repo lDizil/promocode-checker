@@ -7,6 +7,7 @@ type OperationName = string
 
 const (
 	ArchiveAdminMerchantOperation         OperationName = "ArchiveAdminMerchant"
+	EnsureGuestSessionOperation           OperationName = "EnsureGuestSession"
 	GetAdminMerchantOperation             OperationName = "GetAdminMerchant"
 	GetMerchantOperation                  OperationName = "GetMerchant"
 	GetOfferOperation                     OperationName = "GetOffer"

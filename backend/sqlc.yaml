@@ -6,6 +6,7 @@ sql:
       - internal/storage/postgres/catalog.sql
       - internal/storage/postgres/admin.sql
       - internal/storage/postgres/offers.sql
+      - internal/storage/postgres/guest.sql
     gen:
       go:
         package: catalogsql
