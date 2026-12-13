@@ -30,6 +30,22 @@ type PublicMerchant struct {
 	VerificationEnabled bool
 }
 
+type PublicMerchantProfile struct {
+	ID                  uuid.UUID
+	Name                string
+	SiteURL             string
+	Description         *string
+	VerificationEnabled bool
+	LogoURL             *string
+	Featured            bool
+	HowToApply          []string
+	Faq                 []byte
+	CategorySlug        string
+	OfferCount          int64
+	UpdatedAt           *time.Time
+	LastWorkingCodeAt   *time.Time
+}
+
 type PublicOffer struct {
 	ID                          uuid.UUID
 	MerchantID                  uuid.UUID
@@ -66,6 +82,8 @@ type PublicOffer struct {
 	ClockStart                  *string
 	AfterEnd                    *string
 	Gotchas                     []string
+	Eligibility                 []byte
+	HowToGet                    []byte
 	SourceKind                  *string
 	SourceName                  *string
 	SourceURL                   *string

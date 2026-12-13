@@ -20,7 +20,6 @@ erDiagram
         text description "NULL"
         text[] how_to_apply
         jsonb faq
-        timestamptz updated_at
         timestamptz archived_at "NULL"
     }
 
@@ -58,6 +57,8 @@ erDiagram
         text clock_start "NULL"
         text after_end "NULL"
         text[] gotchas
+        jsonb eligibility "NULL"
+        jsonb how_to_get
         text target_url "NULL"
         text source_kind "NULL"
         text source_name "NULL"
@@ -124,18 +125,19 @@ erDiagram
 
 Модель офферов (`BR-819`) расширяет таблицу `promo_codes` до единого каталога всех типов из ARD при сохранении полной обратной совместимости с `/api/v1/promocodes*`.
 
-- Публичный каталог читаем из `public_merchants`, `public_promo_codes` и `public_offers`. Представления исключают скрытые и архивные (`merchants.archived_at IS NULL`) магазины и скрытые офферы:
+- Публичный каталог читаем из `public_merchants`, `public_merchant_profiles`, `public_promo_codes` и `public_offers`. Представления исключают скрытые и архивные (`merchants.archived_at IS NULL`) магазины и скрытые офферы:
   - `public_promo_codes` остаётся ограниченной активными промокодами (`offer_type = 'promo_code'`, непустой `code`, `lifecycle IN ('active', 'changed')`, действующий срок, `NOT is_personal AND NOT is_one_time`), сохраняя строгую совместимость с фронтовым `v1PromoCodeSchema`;
-  - `public_offers` отдаёт все опубликованные типы офферов (включая `expired` и `ended` с вычисленным `effective_lifecycle`) и не удаляет завершённые карточки;
+  - `public_offers` отдаёт все опубликованные типы офферов (включая `expired` и `ended` с вычисленным `effective_lifecycle`) без удаления завершённых карточек; из `promo_checks` выбираются только ручные (`method = 'manual'`) завершённые проверки со статусом `applied` или `rejected`, чтобы приватные автопроверки и `inconclusive`-таймауты не перезатирали результат;
+  - `public_merchant_profiles` агрегирует публичные данные магазина (`category_slug`, `offer_count`, вычисляемые `updated_at` и `last_working_code_at`);
   - представления вычисляют `verification_enabled` по флагу `auto_check` (`global`, `merchant`, `promo_code`); `check_button` на `verification_enabled` не влияет.
-- `merchants`: название, сайт, описание, `logo_url`, базовая `category` (включая ветки вроде `free/cloud`), `featured`, пошаговые инструкции `how_to_apply`, `faq` (JSONB), `updated_at` и `archived_at` (RFC 3339-совместимый диапазон `0001..9999`, частичный индекс `merchants_archived_at_idx WHERE archived_at IS NOT NULL`). Перевод в архив атомарно выставляет `archived_at` и `visible = false`, `auto_check = false` (не перезаписывая `check_button`), не удаляя связанные записи и историю.
+- `merchants`: название, сайт, описание, `logo_url`, базовая `category` (включая ветки вроде `free/cloud`), `featured`, пошаговые инструкции `how_to_apply`, `faq` (JSONB) и `archived_at` (RFC 3339-совместимый диапазон `0001..9999`, частичный индекс `merchants_archived_at_idx WHERE archived_at IS NOT NULL`). Поля `updated_at` и `last_working_code_at` вычисляются в представлении `public_merchant_profiles` по актуальным проверкам офферов. Перевод в архив атомарно выставляет `archived_at` и `visible = false`, `auto_check = false` (не перезаписывая `check_button`), не удаляя связанные записи и историю.
 - `promo_codes` (офферы):
   - `offer_type`: `promo_code`, `sale`, `cashback`, `free_credit`, `free_tier`, `trial`, `student`, `startup`; для `promo_code` поле `code` обязательно (`promo_codes_code_required_for_promo`), для бескупонных типов `code` может быть `NULL`;
   - метаданные и выгода: `title`, `description_short`, `mechanic_text`, `category` (с поддержкой иерархий `free/cloud`, `free/ai` и др.), `benefit_kind` (`percent | fixed | free_shipping | credit | quota`), `benefit_value`, `currency`, `benefit_duration_days`, `benefit_label`;
   - условия: `customer_type` (`unknown / all / new / existing`), `platform` (`unknown / both / web / app`), `min_order_minor` / `min_order_currency`, `include_products`, `exclude_products`, `stackable_with`, `region_allow`, `region_deny`, `requirements` (`card`, `foreign_card`, `phone`, `kyc`, `corporate_domain`, `student_status`), `audience` (`individual`, `student`, `business`);
-  - free-поля и доступность: `available_in_rf` (`yes | partial | no`), `availability_reason` (`promo_codes_availability_reason_requires_status`), `clock_start` (`registration | activation`), `after_end`, `gotchas`;
+  - free-поля и доступность: `available_in_rf` (`yes | partial | no`), `availability_reason` (`promo_codes_availability_reason_requires_status`), `clock_start` (`registration | activation`), `after_end`, `gotchas`, `eligibility` (`jsonb`), `how_to_get` (`jsonb`);
   - источник и маркировка рекламы: `source_kind` (`partner_api`, `official_page`, `partner_channel`, `user_submission`, `user_forward`), `source_name`, `source_url`, `source_seen_at`, а также обязательный при публикации с маркировкой полный набор `ad_advertiser`, `ad_inn`, `ad_erid` (`promo_codes_ad_marking_complete`);
-  - жизненный цикл и публикация: `publication_status` (`check_only | pending | published | rejected`), защита от публикации одноразовых/персональных кодов (`is_personal`, `is_one_time` в `promo_codes_publishable`), `lifecycle` (`active | changed | expired | ended`), `ended_at` (`promo_codes_ended_at_matches_lifecycle`), `changed_note`, `change_hash`, `verification_score`, `verification_method`, `last_checked_at`, `success_7d`, `fail_7d`, `fail_reasons`.
+  - жизненный цикл и публикация: `publication_status` (`check_only | pending | published | rejected`), защита от публикации одноразовых/персональных кодов (`is_personal`, `is_one_time` в `promo_codes_publishable`), `lifecycle` (`draft | active | changed | expired | ended | rejected`; в `public_offers` попадают `active | changed | expired | ended`), `ended_at` (`promo_codes_ended_at_matches_lifecycle`), `changed_note`, `change_hash`, `verification_score`, `verification_method`, `last_checked_at`, `success_7d`, `fail_7d`, `fail_reasons`.
 - `offer_history`: хронологический лог событий по офферу (`created`, `terms_changed`, `verified`, `expired`, `ended`, `reactivated`) с diff-объектами `old_values`/`new_values` (`jsonb`), обновляется в одной транзакции при изменении условий или жизненного цикла и читается для таймлайна на карточке оффера.
 - Поисковые SQL-функции `normalize_search_text(text)` (нормализация регистра и `ё` → `е`) и `search_phonetic_text(text)` (транслитерация кириллицы в латиницу) работают совместно с серверной фильтрацией и сортировкой (`reliable`, `value`, `fresh`, `expiring`) в `/api/v1/offers`, `/api/v1/search` и `/api/v1/search/suggest`.
 
@@ -157,4 +159,4 @@ erDiagram
 ## Настройки и роли
 
 - `feature_flags`: один флаг на `global / merchant / promo_code` и конкретный ID, если область не глобальная. `visible` скрывает из публичных представлений без остановки фоновой работы, `check_button` управляет кнопкой, `auto_check` запрещает старт новых автопроверок. `false` любого применимого уровня сильнее локального `true`. Флаг не включает проверку, пока нет доступного способа. Изменения читаются напрямую из PostgreSQL без in-memory кеша и применяются без нового релиза.
-- `users`: ID учётной записи (`auth_subject`) и роль (`editor` / `admin`). Проверка роли выполняется в PostgreSQL на каждый запрос (смена роли или отзыв доступа вступают в силу немедленно, а `GET /ready` проверяет `SELECT`-доступ ко всем таблицам/представлениям и обязательным колонкам актуальной схемы, включая `merchants.archived_at`, `offer_history`, `public_merchants.verification_enabled`, `public_promo_codes.verification_enabled`, `public_offers.effective_lifecycle` и колонки `users`): `editor` редактирует каталог и вносит ручные результаты; `admin` дополнительно управляет магазинами в админке (`/api/v1/admin/merchants*`), флагами видимости/проверки, архивом и доступом. Посетитель без входа не получает запись в этой таблице.
+- `users`: ID учётной записи (`auth_subject`) и роль (`editor` / `admin`). Проверка роли выполняется в PostgreSQL на каждый запрос (смена роли или отзыв доступа вступают в силу немедленно, а `GET /ready` проверяет `SELECT`-доступ ко всем таблицам/представлениям и обязательным колонкам актуальной схемы, включая `merchants.archived_at`, `offer_history`, `public_merchants.verification_enabled`, `public_promo_codes.verification_enabled`, `public_offers.effective_lifecycle`, `public_merchant_profiles.category_slug` и колонки `users`): `editor` редактирует каталог и вносит ручные результаты; `admin` дополнительно управляет магазинами в админке (`/api/v1/admin/merchants*`), флагами видимости/проверки, архивом и доступом. Посетитель без входа не получает запись в этой таблице.

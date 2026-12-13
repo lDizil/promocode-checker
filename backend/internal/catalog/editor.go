@@ -13,8 +13,8 @@ import (
 )
 
 const (
-	benefitKindPercent  = "percent"
-	customerTypeUnknown = "unknown"
+	benefitKindPercent    = "percent"
+	conditionValueUnknown = "unknown"
 )
 
 const (
@@ -193,12 +193,12 @@ func validateBenefit(benefit Benefit) error {
 
 func validateConditions(conditions Conditions) error {
 	switch conditions.CustomerType {
-	case customerTypeUnknown, "all", "new", "existing":
+	case conditionValueUnknown, "all", "new", "existing":
 	default:
 		return validationError("customer_type must be unknown, all, new, or existing")
 	}
 	switch conditions.Platform {
-	case customerTypeUnknown, "both", "web", "app":
+	case conditionValueUnknown, "both", "web", "app":
 	default:
 		return validationError("platform must be unknown, both, web, or app")
 	}

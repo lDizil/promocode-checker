@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -27,6 +28,18 @@ func TestOfferAndSearchHTTPRoutesAndCompatibility(t *testing.T) {
 	availReason := "Требуется зарубежная карта"
 	sourceName := "Официальный сайт"
 	histDesc := "Первичная публикация"
+	custNew := "new"
+	stepDesc := "Создайте аккаунт"
+
+	sampleProfile := catalog.MerchantProfile{
+		MerchantSummary: catalog.MerchantSummary{
+			ID: merchantUUID, Slug: merchantUUID.String(), Name: "Selectel",
+			SiteURL: "https://selectel.ru", Category: "Облака и VPS",
+			CategorySlug: "free/cloud", OfferCount: 1, Featured: true, VerificationEnabled: true,
+		},
+		HowToApply: []string{"Зарегистрируйтесь"},
+		FAQ:        []catalog.MerchantFAQItem{{Question: "Сколько дней?", Answer: "60"}},
+	}
 
 	sampleOffer := catalog.Offer{
 		ID:               offerUUID,
@@ -38,13 +51,19 @@ func TestOfferAndSearchHTTPRoutesAndCompatibility(t *testing.T) {
 		Category:         "Облака и VPS",
 		CategorySlug:     "free/cloud",
 		Value:            catalog.OfferValue{Kind: "credit", Amount: 4000, Currency: &rub},
-		Conditions:       catalog.OfferConditions{CustomerType: "new", Platform: "web", Requirements: []string{"phone"}},
+		Conditions:       catalog.OfferConditions{CustomerType: "new", Platform: "web", Requirements: []string{"phone"}, StackableWith: nil},
 		Availability:     &catalog.OfferAvailability{Status: "partial", Reason: &availReason},
+		Eligibility:      &catalog.OfferEligibility{Region: "РФ", AccountType: "Новый", AccountRule: "Только новые", Duration: "60 дней"},
+		HowToGet:         []catalog.OfferHowToGetStep{{Title: "Регистрация", Description: &stepDesc}},
+		FailReasons:      []catalog.FailReasonStat{{Reason: "min_order", Count: 2}},
 		Source:           &catalog.OfferSource{Kind: "official_page", Name: &sourceName},
 		ApplyURL:         "https://selectel.ru/grant",
 		TargetURL:        "https://selectel.ru/grant",
 		AdMarking:        &catalog.AdMarking{Advertiser: "ООО Селектел", INN: "7810000001", ERID: "2SDnjd1"},
-		Lifecycle:        "active",
+		Verification: catalog.OfferVerification{
+			CheckContext: &catalog.CheckContext{CustomerType: &custNew},
+		},
+		Lifecycle: "active",
 		History: []catalog.OfferHistoryItem{
 			{ID: uuid.New(), Date: time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC), EventType: "created", Title: "Добавлен", Description: &histDesc, State: "current"},
 		},
@@ -52,31 +71,31 @@ func TestOfferAndSearchHTTPRoutesAndCompatibility(t *testing.T) {
 
 	var capturedFilter catalog.OfferFilter
 	var capturedPromoFilter catalog.PromoFilter
-	var updatedPatch catalog.OfferPatch
-	var hiddenID uuid.UUID
 
 	offersSvc := offerServiceStub{
-		listMerchantsFiltered: func(f catalog.MerchantFilter) (catalog.PageResult[catalog.Merchant], error) {
+		listMerchantProfiles: func(f catalog.MerchantFilter) (catalog.MerchantProfilePageResult, error) {
 			if f.Category != "free/cloud" || f.Featured == nil || !*f.Featured || f.Query != "select" {
 				t.Fatalf("unexpected merchant filter: %+v", f)
 			}
-			return catalog.PageResult[catalog.Merchant]{Items: []catalog.Merchant{{ID: merchantUUID, Name: "Selectel", SiteURL: "https://selectel.ru", VerificationEnabled: true}}, Limit: 20}, nil
+			return catalog.MerchantProfilePageResult{Items: []catalog.MerchantProfile{sampleProfile}, Total: 1, Limit: 20}, nil
+		},
+		getMerchantProfile: func(id uuid.UUID) (catalog.MerchantProfile, error) {
+			if id != merchantUUID {
+				return catalog.MerchantProfile{}, catalog.ErrNotFound
+			}
+			return sampleProfile, nil
 		},
 		listOffers: func(f catalog.OfferFilter) (catalog.OfferPageResult, error) {
 			capturedFilter = f
 			return catalog.OfferPageResult{Items: []catalog.Offer{sampleOffer}, Total: 1, Limit: 20}, nil
 		},
-		listMerchantOffers: func(id uuid.UUID, f catalog.OfferFilter) (catalog.MerchantOffersResult, error) {
+		listMerchantOffers: func(_ uuid.UUID, f catalog.OfferFilter) (catalog.MerchantOffersResult, error) {
 			capturedFilter = f
 			return catalog.MerchantOffersResult{
-				Merchant: catalog.MerchantProfile{
-					MerchantSummary: catalog.MerchantSummary{ID: id, Slug: id.String(), Name: "Selectel", SiteURL: "https://selectel.ru", Category: "Облака и VPS", CategorySlug: "free/cloud", OfferCount: 1, VerificationEnabled: true},
-					HowToApply:      []string{"Зарегистрируйтесь"},
-					FAQ:             []catalog.MerchantFAQItem{{Question: "Сколько дней?", Answer: "60"}},
-				},
-				Items: []catalog.Offer{sampleOffer},
-				Total: 1,
-				Limit: 20,
+				Merchant: sampleProfile,
+				Items:    []catalog.Offer{sampleOffer},
+				Total:    1,
+				Limit:    20,
 			}, nil
 		},
 		getOffer: func(id uuid.UUID) (catalog.Offer, error) {
@@ -107,17 +126,6 @@ func TestOfferAndSearchHTTPRoutesAndCompatibility(t *testing.T) {
 		},
 	})
 
-	offerWriter := offerWriterStub{
-		update: func(_ uuid.UUID, patch catalog.OfferPatch) error {
-			updatedPatch = patch
-			return nil
-		},
-		hide: func(id uuid.UUID) error {
-			hiddenID = id
-			return nil
-		},
-	}
-
 	authenticator, err := auth.NewAuthenticator(auth.Config{StaticAdminToken: testAdminToken})
 	if err != nil {
 		t.Fatal(err)
@@ -126,7 +134,6 @@ func TestOfferAndSearchHTTPRoutesAndCompatibility(t *testing.T) {
 		Catalog:        catalogSvc,
 		Offers:         offersSvc,
 		Writer:         writerStub{},
-		OfferWriter:    offerWriter,
 		AdminMerchants: adminMerchantsStub{},
 		Auth:           authenticator,
 	})
@@ -134,13 +141,33 @@ func TestOfferAndSearchHTTPRoutesAndCompatibility(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 1. Filtered merchants endpoint forwards category, featured, search.
+	// 1. Filtered merchants endpoint returns enriched MerchantSummary/MerchantDto fields + total.
 	wMerchants := performHTTPGet(t, h, "/api/v1/merchants?category=free%2Fcloud&featured=true&search=select")
 	if wMerchants.Code != http.StatusOK {
 		t.Fatalf("merchants status = %d: %s", wMerchants.Code, wMerchants.Body)
 	}
+	var mPage oas.MerchantPage
+	if err := json.Unmarshal(wMerchants.Body.Bytes(), &mPage); err != nil {
+		t.Fatal(err)
+	}
+	if !mPage.Total.Set || mPage.Total.Value != 1 || len(mPage.Items) != 1 || mPage.Items[0].CategorySlug.Value != "free/cloud" {
+		t.Fatalf("unexpected enriched merchant page: %+v", mPage)
+	}
 
-	// 2. Promocodes server filters forwarded without breaking v1 DTO.
+	// 2. Single merchant endpoint returns full MerchantDto fields (how_to_apply, faq, category).
+	wMerchant := performHTTPGet(t, h, "/api/v1/merchants/"+merchantUUID.String())
+	if wMerchant.Code != http.StatusOK {
+		t.Fatalf("merchant status = %d: %s", wMerchant.Code, wMerchant.Body)
+	}
+	var mDetail oas.Merchant
+	if err := json.Unmarshal(wMerchant.Body.Bytes(), &mDetail); err != nil {
+		t.Fatal(err)
+	}
+	if len(mDetail.HowToApply) != 1 || len(mDetail.Faq) != 1 || mDetail.Category.Value != "Облака и VPS" {
+		t.Fatalf("unexpected enriched merchant detail: %+v", mDetail)
+	}
+
+	// 3. Promocodes server filters forwarded without breaking v1 DTO.
 	wPromos := performHTTPGet(t, h, "/api/v1/promocodes?customer_type=new&min_order_max=100000&sort=fresh")
 	if wPromos.Code != http.StatusOK {
 		t.Fatalf("promocodes status = %d: %s", wPromos.Code, wPromos.Body)
@@ -149,7 +176,7 @@ func TestOfferAndSearchHTTPRoutesAndCompatibility(t *testing.T) {
 		t.Fatalf("unexpected promo filter forwarded: %+v", capturedPromoFilter)
 	}
 
-	// 3. /api/v1/offers parses multi-value enums, flags, and defaults include_ended=true.
+	// 4. /api/v1/offers parses multi-value enums, flags, and defaults include_ended=true.
 	wOffers := performHTTPGet(t, h, "/api/v1/offers?kind=free&type=free_credit&type=free_tier&available_in_rf=true&no_card=true&no_kyc=true&forever=true&reliable_only=true&audience=business&lifecycle=active&sort=value")
 	if wOffers.Code != http.StatusOK {
 		t.Fatalf("offers status = %d: %s", wOffers.Code, wOffers.Body)
@@ -158,19 +185,31 @@ func TestOfferAndSearchHTTPRoutesAndCompatibility(t *testing.T) {
 		t.Fatalf("unexpected offer filter parsed: %+v", capturedFilter)
 	}
 
-	// 4. /api/v1/merchants/{id}/offers returns MerchantOffersPage.
-	wMerchantOffers := performHTTPGet(t, h, "/api/v1/merchants/"+merchantUUID.String()+"/offers?include_ended=false")
-	if wMerchantOffers.Code != http.StatusOK {
-		t.Fatalf("merchant offers status = %d: %s", wMerchantOffers.Code, wMerchantOffers.Body)
+	// 5. /api/v1/offers/{id} preserves stackable_with=null, top-level fail_reasons, eligibility, how_to_get, and nullable check_context fields.
+	wOffer := performHTTPGet(t, h, "/api/v1/offers/"+offerUUID.String())
+	if wOffer.Code != http.StatusOK {
+		t.Fatalf("offer status = %d: %s", wOffer.Code, wOffer.Body)
 	}
-	if capturedFilter.IncludeEnded {
-		t.Fatal("expected include_ended=false to be forwarded")
+	rawBody := wOffer.Body.String()
+	for _, wantSubstr := range []string{
+		`"stackable_with":null`,
+		`"fail_reasons":[{"reason":"min_order","count":2}]`,
+		`"eligibility":{"region":"РФ"`,
+		`"how_to_get":[{"title":"Регистрация","description":"Создайте аккаунт"}]`,
+		`"check_context":{"customer_type":"new","platform":null}`,
+	} {
+		if !strings.Contains(rawBody, wantSubstr) {
+			t.Fatalf("offer JSON missing %q: %s", wantSubstr, rawBody)
+		}
 	}
 
-	// 5. /api/v1/offers/recent, /api/v1/offers/{id}, /api/v1/search, /api/v1/search/suggest return valid OpenAPI JSON.
+	// 6. /api/v1/merchants/{id}/offers, /offers/recent, /search, /search/suggest return 200.
+	wMerchantOffers := performHTTPGet(t, h, "/api/v1/merchants/"+merchantUUID.String()+"/offers?include_ended=false")
+	if wMerchantOffers.Code != http.StatusOK || capturedFilter.IncludeEnded {
+		t.Fatalf("merchant offers status = %d, includeEnded=%v", wMerchantOffers.Code, capturedFilter.IncludeEnded)
+	}
 	for _, path := range []string{
 		"/api/v1/offers/recent",
-		"/api/v1/offers/" + offerUUID.String(),
 		"/api/v1/search?q=облако",
 		"/api/v1/search/suggest?q=select&limit=5",
 	} {
@@ -180,29 +219,10 @@ func TestOfferAndSearchHTTPRoutesAndCompatibility(t *testing.T) {
 		}
 	}
 
-	// 6. Malformed query string and invalid UUID return clean 400.
+	// 7. Malformed query string and invalid UUID return clean 400.
 	assertCatalogWriteError(t, performHTTPGet(t, h, "/api/v1/search?q=%ZZ"), http.StatusBadRequest, "invalid query string")
 	assertCatalogWriteError(t, performHTTPGet(t, h, "/api/v1/offers/not-a-uuid"), http.StatusBadRequest, "offer ID must be a UUID")
 	assertCatalogWriteError(t, performHTTPGet(t, h, "/api/v1/merchants/not-a-uuid/offers"), http.StatusBadRequest, "merchant ID must be a UUID")
-
-	// 7. Write routes require bearer and forward PATCH / DELETE offer payloads.
-	assertCatalogWriteError(t, performCatalogWrite(t, h, http.MethodPatch, "/api/v1/offers/"+offerUUID.String(), "", `{"title":"x"}`), http.StatusUnauthorized, "unauthorized")
-	wPatch := performCatalogWrite(t, h, http.MethodPatch, "/api/v1/offers/"+offerUUID.String(), "Bearer "+testAdminToken, `{
-		"lifecycle":"ended",
-		"gotchas":["Только первый проект"],
-		"availability":{"status":"no","reason":"Недоступно из РФ"},
-		"ad_marking":{"advertiser":"ООО Тест","inn":"7701234567","erid":"2SDnj1"}
-	}`)
-	assertCatalogWriteNoContent(t, wPatch)
-	if updatedPatch.Lifecycle == nil || *updatedPatch.Lifecycle != "ended" || !updatedPatch.Gotchas.Set || !updatedPatch.AdMarking.Set || updatedPatch.AdMarking.Value == nil {
-		t.Fatalf("unexpected offer patch: %+v", updatedPatch)
-	}
-
-	wDelete := performCatalogWrite(t, h, http.MethodDelete, "/api/v1/offers/"+offerUUID.String(), "Bearer "+testAdminToken, "")
-	assertCatalogWriteNoContent(t, wDelete)
-	if hiddenID != offerUUID {
-		t.Fatalf("hiddenID = %s, want %s", hiddenID, offerUUID)
-	}
 
 	var recentDTO oas.RecentOffersResponse
 	wRecent := performHTTPGet(t, h, "/api/v1/offers/recent")
@@ -223,17 +243,22 @@ func performHTTPGet(t *testing.T, h http.Handler, target string) *httptest.Respo
 }
 
 type offerServiceStub struct {
-	listMerchantsFiltered func(catalog.MerchantFilter) (catalog.PageResult[catalog.Merchant], error)
-	listOffers            func(catalog.OfferFilter) (catalog.OfferPageResult, error)
-	listMerchantOffers    func(uuid.UUID, catalog.OfferFilter) (catalog.MerchantOffersResult, error)
-	getOffer              func(uuid.UUID) (catalog.Offer, error)
-	getRecentOffers       func() (catalog.RecentOffersResult, error)
-	searchCatalog         func(catalog.OfferFilter) (catalog.SearchResult, error)
-	suggestSearch         func(string, int) (catalog.SearchSuggestResult, error)
+	listMerchantProfiles func(catalog.MerchantFilter) (catalog.MerchantProfilePageResult, error)
+	getMerchantProfile   func(uuid.UUID) (catalog.MerchantProfile, error)
+	listOffers           func(catalog.OfferFilter) (catalog.OfferPageResult, error)
+	listMerchantOffers   func(uuid.UUID, catalog.OfferFilter) (catalog.MerchantOffersResult, error)
+	getOffer             func(uuid.UUID) (catalog.Offer, error)
+	getRecentOffers      func() (catalog.RecentOffersResult, error)
+	searchCatalog        func(catalog.OfferFilter) (catalog.SearchResult, error)
+	suggestSearch        func(string, int) (catalog.SearchSuggestResult, error)
 }
 
-func (s offerServiceStub) ListMerchantsFiltered(_ context.Context, filter catalog.MerchantFilter) (catalog.PageResult[catalog.Merchant], error) {
-	return s.listMerchantsFiltered(filter)
+func (s offerServiceStub) ListMerchantProfiles(_ context.Context, filter catalog.MerchantFilter) (catalog.MerchantProfilePageResult, error) {
+	return s.listMerchantProfiles(filter)
+}
+
+func (s offerServiceStub) GetMerchantProfile(_ context.Context, id uuid.UUID) (catalog.MerchantProfile, error) {
+	return s.getMerchantProfile(id)
 }
 
 func (s offerServiceStub) ListOffers(_ context.Context, filter catalog.OfferFilter) (catalog.OfferPageResult, error) {
@@ -258,19 +283,6 @@ func (s offerServiceStub) SearchCatalog(_ context.Context, filter catalog.OfferF
 
 func (s offerServiceStub) SuggestSearch(_ context.Context, query string, limit int) (catalog.SearchSuggestResult, error) {
 	return s.suggestSearch(query, limit)
-}
-
-type offerWriterStub struct {
-	update func(uuid.UUID, catalog.OfferPatch) error
-	hide   func(uuid.UUID) error
-}
-
-func (s offerWriterStub) UpdateOffer(_ context.Context, id uuid.UUID, patch catalog.OfferPatch) error {
-	return s.update(id, patch)
-}
-
-func (s offerWriterStub) HideOffer(_ context.Context, id uuid.UUID) error {
-	return s.hide(id)
 }
 
 func TestOffersSearchAndHistoryIntegrationWithPostgres(t *testing.T) {
@@ -300,10 +312,10 @@ func TestOffersSearchAndHistoryIntegrationWithPostgres(t *testing.T) {
 		_ = tx.Rollback(cleanupCtx)
 	})
 
-	var mID, oID uuid.UUID
+	var mID, freeOfferID, promoOfferID uuid.UUID
 	require.NoError(t, tx.QueryRow(ctx, `
-		INSERT INTO merchants (name, site_url, category, featured)
-		VALUES ('Yandex Cloud', 'https://yandex.cloud', 'free/cloud', true)
+		INSERT INTO merchants (name, site_url, category, featured, how_to_apply)
+		VALUES ('Yandex Cloud', 'https://yandex.cloud', 'free/cloud', true, ARRAY['Создайте биллинг-аккаунт'])
 		RETURNING id
 	`).Scan(&mID))
 	require.NoError(t, tx.QueryRow(ctx, `
@@ -318,7 +330,16 @@ func TestOffersSearchAndHistoryIntegrationWithPostgres(t *testing.T) {
 			'new', 'yes', ARRAY['phone'], 'activation',
 			'ООО Яндекс.Облако', '7704458262', '2SDnjy99', 88, now() - interval '15 minutes'
 		) RETURNING id
-	`, mID).Scan(&oID))
+	`, mID).Scan(&freeOfferID))
+	require.NoError(t, tx.QueryRow(ctx, `
+		INSERT INTO promo_codes (
+			merchant_id, offer_type, title, code, category, publication_status,
+			benefit_kind, benefit_value, customer_type, terms_updated_at
+		) VALUES (
+			$1, 'promo_code', 'Скидка 10% по коду', 'CLOUD10', 'free/cloud', 'published',
+			'percent', 10, 'new', now() - interval '2 hours'
+		) RETURNING id
+	`, mID).Scan(&promoOfferID))
 
 	store := postgres.NewCatalog(tx)
 	authenticator, err := auth.NewAuthenticator(auth.Config{StaticAdminToken: testAdminToken})
@@ -328,47 +349,42 @@ func TestOffersSearchAndHistoryIntegrationWithPostgres(t *testing.T) {
 		Catalog:        catalog.New(store),
 		Offers:         catalog.NewOfferService(store),
 		Writer:         catalog.NewEditor(store),
-		OfferWriter:    catalog.NewOfferEditor(store),
 		AdminMerchants: catalog.NewAdminService(store),
 		Auth:           authenticator,
 	})
 	require.NoError(t, err)
 
-	// Search by Cyrillic "яндекс" finds Yandex Cloud offer and merchant.
+	// Enriched GET /api/v1/merchants/{id} returns full profile fields.
+	merchantDetail := getJSON[oas.Merchant](t, h, "/api/v1/merchants/"+mID.String(), http.StatusOK)
+	require.Equal(t, "Облака и VPS", merchantDetail.Category.Value)
+	require.Equal(t, int64(2), merchantDetail.OfferCount.Value)
+	require.Len(t, merchantDetail.HowToApply, 1)
+
+	// Search by Cyrillic "яндекс" finds Yandex Cloud merchant & free offer.
 	searchRes := getJSON[oas.SearchResponse](t, h, "/api/v1/search?q=%D1%8F%D0%BD%D0%B4%D0%B5%D0%BA%D1%81&kind=free", http.StatusOK)
 	require.Equal(t, int64(1), searchRes.MerchantsTotal)
 	require.Equal(t, int64(1), searchRes.OffersTotal)
-	require.Equal(t, oID, searchRes.Offers[0].ID)
+	require.Equal(t, freeOfferID, searchRes.Offers[0].ID)
 	require.False(t, searchRes.Offers[0].AdMarking.Null)
 
 	// Suggest returns did_you_mean on minor typo.
-	suggestTypo := getJSON[oas.SearchSuggestResponse](t, h, "/api/v1/search/suggest?q=yandx%20clod", http.StatusOK)
+	suggestTypo := getJSON[oas.SearchSuggestResponse](t, h, "/api/v1/search/suggest?q=Yandx%20Clod", http.StatusOK)
 	require.Empty(t, suggestTypo.Items)
-
-	suggestTypoName := getJSON[oas.SearchSuggestResponse](t, h, "/api/v1/search/suggest?q=Yandx%20Clod", http.StatusOK)
-	require.False(t, suggestTypoName.DidYouMean.Null)
-	require.Equal(t, mID, suggestTypoName.DidYouMean.Value.MerchantID)
-
-	// Merchant profile + offers endpoint.
-	merchantOffers := getJSON[oas.MerchantOffersPage](t, h, "/api/v1/merchants/"+mID.String()+"/offers", http.StatusOK)
-	require.Equal(t, "Облака и VPS", merchantOffers.Merchant.Category)
-	require.Len(t, merchantOffers.Items, 1)
+	require.False(t, suggestTypo.DidYouMean.Null)
+	require.Equal(t, mID, suggestTypo.DidYouMean.Value.MerchantID)
 
 	// Recent endpoint includes offer in just_now.
 	recent := getJSON[oas.RecentOffersResponse](t, h, "/api/v1/offers/recent", http.StatusOK)
 	require.Equal(t, int64(1), recent.Stats.VerifiedToday)
 	require.Len(t, recent.JustNow, 1)
 
-	// Patch lifecycle to ended -> card stays readable and accumulates history.
-	wPatch := performCatalogWrite(t, h, http.MethodPatch, "/api/v1/offers/"+oID.String(), "Bearer "+testAdminToken, `{
-		"lifecycle":"ended",
-		"history_description":"Акция завершена досрочно"
-	}`)
+	// PATCH /api/v1/promocodes/{id} rejects non-promo_code offers with 404 and records offer_history on promo_code updates.
+	assertCatalogWriteError(t, performCatalogWrite(t, h, http.MethodPatch, "/api/v1/promocodes/"+freeOfferID.String(), "Bearer "+testAdminToken, `{"benefit":{"kind":"percent","value":"15"}}`), http.StatusNotFound, "not found")
+
+	wPatch := performCatalogWrite(t, h, http.MethodPatch, "/api/v1/promocodes/"+promoOfferID.String(), "Bearer "+testAdminToken, `{"benefit":{"kind":"percent","value":"15"}}`)
 	assertCatalogWriteNoContent(t, wPatch)
 
-	after := getJSON[oas.Offer](t, h, "/api/v1/offers/"+oID.String(), http.StatusOK)
-	require.Equal(t, oas.OfferLifecycleEnded, after.Lifecycle)
-	require.False(t, after.EndedAt.Null)
-	require.NotEmpty(t, after.History)
-	require.Equal(t, oas.OfferHistoryEventTypeEnded, after.History[len(after.History)-1].EventType)
+	after := getJSON[oas.Offer](t, h, "/api/v1/offers/"+promoOfferID.String(), http.StatusOK)
+	require.Len(t, after.History, 1)
+	require.Equal(t, oas.OfferHistoryEventTypeTermsChanged, after.History[0].EventType)
 }

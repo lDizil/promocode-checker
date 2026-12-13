@@ -30,10 +30,6 @@ var (
 		"DELETE": "Authorization",
 		"PATCH":  "Authorization,Content-Type",
 	}
-	rn8AllowedHeaders = map[string]string{
-		"DELETE": "Authorization",
-		"PATCH":  "Authorization,Content-Type",
-	}
 	rn10AllowedHeaders = map[string]string{
 		"DELETE": "Authorization",
 		"PATCH":  "Authorization,Content-Type",
@@ -436,24 +432,16 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					if len(elem) == 0 {
 						// Leaf node.
 						switch r.Method {
-						case "DELETE":
-							s.handleHideOfferRequest([1]string{
-								args[0],
-							}, elemIsEscaped, w, r)
 						case "GET":
 							s.handleGetOfferRequest([1]string{
 								args[0],
 							}, elemIsEscaped, w, r)
-						case "PATCH":
-							s.handleUpdateOfferRequest([1]string{
-								args[0],
-							}, elemIsEscaped, w, r)
 						default:
 							s.notAllowed(w, r, notAllowedParams{
-								allowedMethods: "DELETE,GET,PATCH",
-								allowedHeaders: rn8AllowedHeaders,
+								allowedMethods: "GET",
+								allowedHeaders: nil,
 								acceptPost:     "",
-								acceptPatch:    "application/json",
+								acceptPatch:    "",
 							})
 						}
 
@@ -1026,28 +1014,10 @@ func (s *Server) FindPath(method string, u *url.URL) (r Route, _ bool) {
 					if len(elem) == 0 {
 						// Leaf node.
 						switch method {
-						case "DELETE":
-							r.name = HideOfferOperation
-							r.summary = ""
-							r.operationID = "hideOffer"
-							r.operationGroup = ""
-							r.pathPattern = "/api/v1/offers/{id}"
-							r.args = args
-							r.count = 1
-							return r, true
 						case "GET":
 							r.name = GetOfferOperation
 							r.summary = ""
 							r.operationID = "getOffer"
-							r.operationGroup = ""
-							r.pathPattern = "/api/v1/offers/{id}"
-							r.args = args
-							r.count = 1
-							return r, true
-						case "PATCH":
-							r.name = UpdateOfferOperation
-							r.summary = ""
-							r.operationID = "updateOffer"
 							r.operationGroup = ""
 							r.pathPattern = "/api/v1/offers/{id}"
 							r.args = args

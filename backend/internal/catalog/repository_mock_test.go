@@ -559,23 +559,23 @@ func (_c *MockOfferRepository_GetOffer_Call) RunAndReturn(run func(ctx context.C
 	return _c
 }
 
-// GetRecentOffers provides a mock function for the type MockOfferRepository
-func (_mock *MockOfferRepository) GetRecentOffers(ctx context.Context) (RecentOffersResult, error) {
+// GetRecentOffersData provides a mock function for the type MockOfferRepository
+func (_mock *MockOfferRepository) GetRecentOffersData(ctx context.Context) (RecentOffersData, error) {
 	ret := _mock.Called(ctx)
 
 	if len(ret) == 0 {
-		panic("no return value specified for GetRecentOffers")
+		panic("no return value specified for GetRecentOffersData")
 	}
 
-	var r0 RecentOffersResult
+	var r0 RecentOffersData
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context) (RecentOffersResult, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context) (RecentOffersData, error)); ok {
 		return returnFunc(ctx)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context) RecentOffersResult); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context) RecentOffersData); ok {
 		r0 = returnFunc(ctx)
 	} else {
-		r0 = ret.Get(0).(RecentOffersResult)
+		r0 = ret.Get(0).(RecentOffersData)
 	}
 	if returnFunc, ok := ret.Get(1).(func(context.Context) error); ok {
 		r1 = returnFunc(ctx)
@@ -585,18 +585,18 @@ func (_mock *MockOfferRepository) GetRecentOffers(ctx context.Context) (RecentOf
 	return r0, r1
 }
 
-// MockOfferRepository_GetRecentOffers_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetRecentOffers'
-type MockOfferRepository_GetRecentOffers_Call struct {
+// MockOfferRepository_GetRecentOffersData_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetRecentOffersData'
+type MockOfferRepository_GetRecentOffersData_Call struct {
 	*mock.Call
 }
 
-// GetRecentOffers is a helper method to define mock.On call
+// GetRecentOffersData is a helper method to define mock.On call
 //   - ctx context.Context
-func (_e *MockOfferRepository_Expecter) GetRecentOffers(ctx any) *MockOfferRepository_GetRecentOffers_Call {
-	return &MockOfferRepository_GetRecentOffers_Call{Call: _e.mock.On("GetRecentOffers", ctx)}
+func (_e *MockOfferRepository_Expecter) GetRecentOffersData(ctx any) *MockOfferRepository_GetRecentOffersData_Call {
+	return &MockOfferRepository_GetRecentOffersData_Call{Call: _e.mock.On("GetRecentOffersData", ctx)}
 }
 
-func (_c *MockOfferRepository_GetRecentOffers_Call) Run(run func(ctx context.Context)) *MockOfferRepository_GetRecentOffers_Call {
+func (_c *MockOfferRepository_GetRecentOffersData_Call) Run(run func(ctx context.Context)) *MockOfferRepository_GetRecentOffersData_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -609,57 +609,63 @@ func (_c *MockOfferRepository_GetRecentOffers_Call) Run(run func(ctx context.Con
 	return _c
 }
 
-func (_c *MockOfferRepository_GetRecentOffers_Call) Return(recentOffersResult RecentOffersResult, err error) *MockOfferRepository_GetRecentOffers_Call {
-	_c.Call.Return(recentOffersResult, err)
+func (_c *MockOfferRepository_GetRecentOffersData_Call) Return(recentOffersData RecentOffersData, err error) *MockOfferRepository_GetRecentOffersData_Call {
+	_c.Call.Return(recentOffersData, err)
 	return _c
 }
 
-func (_c *MockOfferRepository_GetRecentOffers_Call) RunAndReturn(run func(ctx context.Context) (RecentOffersResult, error)) *MockOfferRepository_GetRecentOffers_Call {
+func (_c *MockOfferRepository_GetRecentOffersData_Call) RunAndReturn(run func(ctx context.Context) (RecentOffersData, error)) *MockOfferRepository_GetRecentOffersData_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
-// ListMerchantsFiltered provides a mock function for the type MockOfferRepository
-func (_mock *MockOfferRepository) ListMerchantsFiltered(ctx context.Context, filter MerchantFilter) ([]Merchant, error) {
+// ListMerchantProfiles provides a mock function for the type MockOfferRepository
+func (_mock *MockOfferRepository) ListMerchantProfiles(ctx context.Context, filter MerchantFilter) ([]MerchantProfile, int64, error) {
 	ret := _mock.Called(ctx, filter)
 
 	if len(ret) == 0 {
-		panic("no return value specified for ListMerchantsFiltered")
+		panic("no return value specified for ListMerchantProfiles")
 	}
 
-	var r0 []Merchant
-	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, MerchantFilter) ([]Merchant, error)); ok {
+	var r0 []MerchantProfile
+	var r1 int64
+	var r2 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, MerchantFilter) ([]MerchantProfile, int64, error)); ok {
 		return returnFunc(ctx, filter)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, MerchantFilter) []Merchant); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, MerchantFilter) []MerchantProfile); ok {
 		r0 = returnFunc(ctx, filter)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).([]Merchant)
+			r0 = ret.Get(0).([]MerchantProfile)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, MerchantFilter) error); ok {
+	if returnFunc, ok := ret.Get(1).(func(context.Context, MerchantFilter) int64); ok {
 		r1 = returnFunc(ctx, filter)
 	} else {
-		r1 = ret.Error(1)
+		r1 = ret.Get(1).(int64)
 	}
-	return r0, r1
+	if returnFunc, ok := ret.Get(2).(func(context.Context, MerchantFilter) error); ok {
+		r2 = returnFunc(ctx, filter)
+	} else {
+		r2 = ret.Error(2)
+	}
+	return r0, r1, r2
 }
 
-// MockOfferRepository_ListMerchantsFiltered_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ListMerchantsFiltered'
-type MockOfferRepository_ListMerchantsFiltered_Call struct {
+// MockOfferRepository_ListMerchantProfiles_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ListMerchantProfiles'
+type MockOfferRepository_ListMerchantProfiles_Call struct {
 	*mock.Call
 }
 
-// ListMerchantsFiltered is a helper method to define mock.On call
+// ListMerchantProfiles is a helper method to define mock.On call
 //   - ctx context.Context
 //   - filter MerchantFilter
-func (_e *MockOfferRepository_Expecter) ListMerchantsFiltered(ctx any, filter any) *MockOfferRepository_ListMerchantsFiltered_Call {
-	return &MockOfferRepository_ListMerchantsFiltered_Call{Call: _e.mock.On("ListMerchantsFiltered", ctx, filter)}
+func (_e *MockOfferRepository_Expecter) ListMerchantProfiles(ctx any, filter any) *MockOfferRepository_ListMerchantProfiles_Call {
+	return &MockOfferRepository_ListMerchantProfiles_Call{Call: _e.mock.On("ListMerchantProfiles", ctx, filter)}
 }
 
-func (_c *MockOfferRepository_ListMerchantsFiltered_Call) Run(run func(ctx context.Context, filter MerchantFilter)) *MockOfferRepository_ListMerchantsFiltered_Call {
+func (_c *MockOfferRepository_ListMerchantProfiles_Call) Run(run func(ctx context.Context, filter MerchantFilter)) *MockOfferRepository_ListMerchantProfiles_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -677,12 +683,12 @@ func (_c *MockOfferRepository_ListMerchantsFiltered_Call) Run(run func(ctx conte
 	return _c
 }
 
-func (_c *MockOfferRepository_ListMerchantsFiltered_Call) Return(merchants []Merchant, err error) *MockOfferRepository_ListMerchantsFiltered_Call {
-	_c.Call.Return(merchants, err)
+func (_c *MockOfferRepository_ListMerchantProfiles_Call) Return(merchantProfiles []MerchantProfile, n int64, err error) *MockOfferRepository_ListMerchantProfiles_Call {
+	_c.Call.Return(merchantProfiles, n, err)
 	return _c
 }
 
-func (_c *MockOfferRepository_ListMerchantsFiltered_Call) RunAndReturn(run func(ctx context.Context, filter MerchantFilter) ([]Merchant, error)) *MockOfferRepository_ListMerchantsFiltered_Call {
+func (_c *MockOfferRepository_ListMerchantProfiles_Call) RunAndReturn(run func(ctx context.Context, filter MerchantFilter) ([]MerchantProfile, int64, error)) *MockOfferRepository_ListMerchantProfiles_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -762,51 +768,29 @@ func (_c *MockOfferRepository_ListOffers_Call) RunAndReturn(run func(ctx context
 }
 
 // SearchCatalog provides a mock function for the type MockOfferRepository
-func (_mock *MockOfferRepository) SearchCatalog(ctx context.Context, filter OfferFilter) ([]MerchantSummary, int64, []Offer, int64, error) {
+func (_mock *MockOfferRepository) SearchCatalog(ctx context.Context, filter OfferFilter) (SearchCatalogData, error) {
 	ret := _mock.Called(ctx, filter)
 
 	if len(ret) == 0 {
 		panic("no return value specified for SearchCatalog")
 	}
 
-	var r0 []MerchantSummary
-	var r1 int64
-	var r2 []Offer
-	var r3 int64
-	var r4 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, OfferFilter) ([]MerchantSummary, int64, []Offer, int64, error)); ok {
+	var r0 SearchCatalogData
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, OfferFilter) (SearchCatalogData, error)); ok {
 		return returnFunc(ctx, filter)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, OfferFilter) []MerchantSummary); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, OfferFilter) SearchCatalogData); ok {
 		r0 = returnFunc(ctx, filter)
 	} else {
-		if ret.Get(0) != nil {
-			r0 = ret.Get(0).([]MerchantSummary)
-		}
+		r0 = ret.Get(0).(SearchCatalogData)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, OfferFilter) int64); ok {
+	if returnFunc, ok := ret.Get(1).(func(context.Context, OfferFilter) error); ok {
 		r1 = returnFunc(ctx, filter)
 	} else {
-		r1 = ret.Get(1).(int64)
+		r1 = ret.Error(1)
 	}
-	if returnFunc, ok := ret.Get(2).(func(context.Context, OfferFilter) []Offer); ok {
-		r2 = returnFunc(ctx, filter)
-	} else {
-		if ret.Get(2) != nil {
-			r2 = ret.Get(2).([]Offer)
-		}
-	}
-	if returnFunc, ok := ret.Get(3).(func(context.Context, OfferFilter) int64); ok {
-		r3 = returnFunc(ctx, filter)
-	} else {
-		r3 = ret.Get(3).(int64)
-	}
-	if returnFunc, ok := ret.Get(4).(func(context.Context, OfferFilter) error); ok {
-		r4 = returnFunc(ctx, filter)
-	} else {
-		r4 = ret.Error(4)
-	}
-	return r0, r1, r2, r3, r4
+	return r0, r1
 }
 
 // MockOfferRepository_SearchCatalog_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'SearchCatalog'
@@ -839,12 +823,12 @@ func (_c *MockOfferRepository_SearchCatalog_Call) Run(run func(ctx context.Conte
 	return _c
 }
 
-func (_c *MockOfferRepository_SearchCatalog_Call) Return(merchantSummarys []MerchantSummary, n int64, offers []Offer, n1 int64, err error) *MockOfferRepository_SearchCatalog_Call {
-	_c.Call.Return(merchantSummarys, n, offers, n1, err)
+func (_c *MockOfferRepository_SearchCatalog_Call) Return(searchCatalogData SearchCatalogData, err error) *MockOfferRepository_SearchCatalog_Call {
+	_c.Call.Return(searchCatalogData, err)
 	return _c
 }
 
-func (_c *MockOfferRepository_SearchCatalog_Call) RunAndReturn(run func(ctx context.Context, filter OfferFilter) ([]MerchantSummary, int64, []Offer, int64, error)) *MockOfferRepository_SearchCatalog_Call {
+func (_c *MockOfferRepository_SearchCatalog_Call) RunAndReturn(run func(ctx context.Context, filter OfferFilter) (SearchCatalogData, error)) *MockOfferRepository_SearchCatalog_Call {
 	_c.Call.Return(run)
 	return _c
 }

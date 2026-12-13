@@ -52,43 +52,6 @@ func (s *AdMarking) SetErid(val string) {
 	s.Erid = val
 }
 
-// Ref: #/components/schemas/AdMarkingPatch
-type AdMarkingPatch struct {
-	Advertiser string `json:"advertiser"`
-	Inn        string `json:"inn"`
-	Erid       string `json:"erid"`
-}
-
-// GetAdvertiser returns the value of Advertiser.
-func (s *AdMarkingPatch) GetAdvertiser() string {
-	return s.Advertiser
-}
-
-// GetInn returns the value of Inn.
-func (s *AdMarkingPatch) GetInn() string {
-	return s.Inn
-}
-
-// GetErid returns the value of Erid.
-func (s *AdMarkingPatch) GetErid() string {
-	return s.Erid
-}
-
-// SetAdvertiser sets the value of Advertiser.
-func (s *AdMarkingPatch) SetAdvertiser(val string) {
-	s.Advertiser = val
-}
-
-// SetInn sets the value of Inn.
-func (s *AdMarkingPatch) SetInn(val string) {
-	s.Inn = val
-}
-
-// SetErid sets the value of Erid.
-func (s *AdMarkingPatch) SetErid(val string) {
-	s.Erid = val
-}
-
 type AdminBearer struct {
 	Token string
 	Roles []string
@@ -1036,27 +999,6 @@ type HideMerchantNotFound Error
 
 func (*HideMerchantNotFound) hideMerchantRes() {}
 
-type HideOfferBadRequest Error
-
-func (*HideOfferBadRequest) hideOfferRes() {}
-
-type HideOfferForbidden Error
-
-func (*HideOfferForbidden) hideOfferRes() {}
-
-type HideOfferInternalServerError Error
-
-func (*HideOfferInternalServerError) hideOfferRes() {}
-
-// HideOfferNoContent is response for HideOffer operation.
-type HideOfferNoContent struct{}
-
-func (*HideOfferNoContent) hideOfferRes() {}
-
-type HideOfferNotFound Error
-
-func (*HideOfferNotFound) hideOfferRes() {}
-
 type HidePromoCodeBadRequest Error
 
 func (*HidePromoCodeBadRequest) hidePromoCodeRes() {}
@@ -1264,8 +1206,18 @@ type Merchant struct {
 	Name string    `json:"name"`
 	// Пустая строка, если у магазина нет безопасного
 	// HTTP(S)-адреса.
-	SiteURL     string    `json:"site_url"`
-	Description OptString `json:"description"`
+	SiteURL           string            `json:"site_url"`
+	Description       OptString         `json:"description"`
+	Slug              OptString         `json:"slug"`
+	LogoURL           OptNilString      `json:"logo_url"`
+	Category          OptString         `json:"category"`
+	CategorySlug      OptString         `json:"category_slug"`
+	OfferCount        OptInt64          `json:"offer_count"`
+	Featured          OptBool           `json:"featured"`
+	UpdatedAt         OptNilDateTime    `json:"updated_at"`
+	HowToApply        []string          `json:"how_to_apply"`
+	Faq               []MerchantFAQItem `json:"faq"`
+	LastWorkingCodeAt OptNilDateTime    `json:"last_working_code_at"`
 	// Доступна ли проверка промокодов для этого магазина.
 	VerificationEnabled bool `json:"verification_enabled"`
 	// Сообщение пользователю при недоступной проверке
@@ -1292,6 +1244,56 @@ func (s *Merchant) GetSiteURL() string {
 // GetDescription returns the value of Description.
 func (s *Merchant) GetDescription() OptString {
 	return s.Description
+}
+
+// GetSlug returns the value of Slug.
+func (s *Merchant) GetSlug() OptString {
+	return s.Slug
+}
+
+// GetLogoURL returns the value of LogoURL.
+func (s *Merchant) GetLogoURL() OptNilString {
+	return s.LogoURL
+}
+
+// GetCategory returns the value of Category.
+func (s *Merchant) GetCategory() OptString {
+	return s.Category
+}
+
+// GetCategorySlug returns the value of CategorySlug.
+func (s *Merchant) GetCategorySlug() OptString {
+	return s.CategorySlug
+}
+
+// GetOfferCount returns the value of OfferCount.
+func (s *Merchant) GetOfferCount() OptInt64 {
+	return s.OfferCount
+}
+
+// GetFeatured returns the value of Featured.
+func (s *Merchant) GetFeatured() OptBool {
+	return s.Featured
+}
+
+// GetUpdatedAt returns the value of UpdatedAt.
+func (s *Merchant) GetUpdatedAt() OptNilDateTime {
+	return s.UpdatedAt
+}
+
+// GetHowToApply returns the value of HowToApply.
+func (s *Merchant) GetHowToApply() []string {
+	return s.HowToApply
+}
+
+// GetFaq returns the value of Faq.
+func (s *Merchant) GetFaq() []MerchantFAQItem {
+	return s.Faq
+}
+
+// GetLastWorkingCodeAt returns the value of LastWorkingCodeAt.
+func (s *Merchant) GetLastWorkingCodeAt() OptNilDateTime {
+	return s.LastWorkingCodeAt
 }
 
 // GetVerificationEnabled returns the value of VerificationEnabled.
@@ -1322,6 +1324,56 @@ func (s *Merchant) SetSiteURL(val string) {
 // SetDescription sets the value of Description.
 func (s *Merchant) SetDescription(val OptString) {
 	s.Description = val
+}
+
+// SetSlug sets the value of Slug.
+func (s *Merchant) SetSlug(val OptString) {
+	s.Slug = val
+}
+
+// SetLogoURL sets the value of LogoURL.
+func (s *Merchant) SetLogoURL(val OptNilString) {
+	s.LogoURL = val
+}
+
+// SetCategory sets the value of Category.
+func (s *Merchant) SetCategory(val OptString) {
+	s.Category = val
+}
+
+// SetCategorySlug sets the value of CategorySlug.
+func (s *Merchant) SetCategorySlug(val OptString) {
+	s.CategorySlug = val
+}
+
+// SetOfferCount sets the value of OfferCount.
+func (s *Merchant) SetOfferCount(val OptInt64) {
+	s.OfferCount = val
+}
+
+// SetFeatured sets the value of Featured.
+func (s *Merchant) SetFeatured(val OptBool) {
+	s.Featured = val
+}
+
+// SetUpdatedAt sets the value of UpdatedAt.
+func (s *Merchant) SetUpdatedAt(val OptNilDateTime) {
+	s.UpdatedAt = val
+}
+
+// SetHowToApply sets the value of HowToApply.
+func (s *Merchant) SetHowToApply(val []string) {
+	s.HowToApply = val
+}
+
+// SetFaq sets the value of Faq.
+func (s *Merchant) SetFaq(val []MerchantFAQItem) {
+	s.Faq = val
+}
+
+// SetLastWorkingCodeAt sets the value of LastWorkingCodeAt.
+func (s *Merchant) SetLastWorkingCodeAt(val OptNilDateTime) {
+	s.LastWorkingCodeAt = val
 }
 
 // SetVerificationEnabled sets the value of VerificationEnabled.
@@ -1440,6 +1492,7 @@ type MerchantPage struct {
 	Limit   int        `json:"limit"`
 	Offset  int        `json:"offset"`
 	HasMore bool       `json:"has_more"`
+	Total   OptInt64   `json:"total"`
 }
 
 // GetItems returns the value of Items.
@@ -1462,6 +1515,11 @@ func (s *MerchantPage) GetHasMore() bool {
 	return s.HasMore
 }
 
+// GetTotal returns the value of Total.
+func (s *MerchantPage) GetTotal() OptInt64 {
+	return s.Total
+}
+
 // SetItems sets the value of Items.
 func (s *MerchantPage) SetItems(val []Merchant) {
 	s.Items = val
@@ -1480,6 +1538,11 @@ func (s *MerchantPage) SetOffset(val int) {
 // SetHasMore sets the value of HasMore.
 func (s *MerchantPage) SetHasMore(val bool) {
 	s.HasMore = val
+}
+
+// SetTotal sets the value of Total.
+func (s *MerchantPage) SetTotal(val OptInt64) {
+	s.Total = val
 }
 
 func (*MerchantPage) listMerchantsRes() {}
@@ -1908,51 +1971,6 @@ func (o NilAdMarking) Or(d AdMarking) AdMarking {
 	return d
 }
 
-// NewNilCheckContext returns new NilCheckContext with value set to v.
-func NewNilCheckContext(v CheckContext) NilCheckContext {
-	return NilCheckContext{
-		Value: v,
-	}
-}
-
-// NilCheckContext is nullable CheckContext.
-type NilCheckContext struct {
-	Value CheckContext
-	Null  bool
-}
-
-// SetTo sets value to v.
-func (o *NilCheckContext) SetTo(v CheckContext) {
-	o.Null = false
-	o.Value = v
-}
-
-// IsNull returns true if value is Null.
-func (o NilCheckContext) IsNull() bool { return o.Null }
-
-// SetToNull sets value to null.
-func (o *NilCheckContext) SetToNull() {
-	o.Null = true
-	var v CheckContext
-	o.Value = v
-}
-
-// Get returns value and boolean that denotes whether value was set.
-func (o NilCheckContext) Get() (v CheckContext, ok bool) {
-	if o.Null {
-		return v, false
-	}
-	return o.Value, true
-}
-
-// Or returns value if set, or given parameter if does not.
-func (o NilCheckContext) Or(d CheckContext) CheckContext {
-	if v, ok := o.Get(); ok {
-		return v
-	}
-	return d
-}
-
 // NewNilCheckStatus returns new NilCheckStatus with value set to v.
 func NewNilCheckStatus(v CheckStatus) NilCheckStatus {
 	return NilCheckStatus{
@@ -2037,6 +2055,51 @@ func (o NilClockStart) Get() (v ClockStart, ok bool) {
 
 // Or returns value if set, or given parameter if does not.
 func (o NilClockStart) Or(d ClockStart) ClockStart {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
+
+// NewNilCustomerType returns new NilCustomerType with value set to v.
+func NewNilCustomerType(v CustomerType) NilCustomerType {
+	return NilCustomerType{
+		Value: v,
+	}
+}
+
+// NilCustomerType is nullable CustomerType.
+type NilCustomerType struct {
+	Value CustomerType
+	Null  bool
+}
+
+// SetTo sets value to v.
+func (o *NilCustomerType) SetTo(v CustomerType) {
+	o.Null = false
+	o.Value = v
+}
+
+// IsNull returns true if value is Null.
+func (o NilCustomerType) IsNull() bool { return o.Null }
+
+// SetToNull sets value to null.
+func (o *NilCustomerType) SetToNull() {
+	o.Null = true
+	var v CustomerType
+	o.Value = v
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o NilCustomerType) Get() (v CustomerType, ok bool) {
+	if o.Null {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o NilCustomerType) Or(d CustomerType) CustomerType {
 	if v, ok := o.Get(); ok {
 		return v
 	}
@@ -2313,6 +2376,96 @@ func (o NilOfferAvailability) Or(d OfferAvailability) OfferAvailability {
 	return d
 }
 
+// NewNilOfferCheckContext returns new NilOfferCheckContext with value set to v.
+func NewNilOfferCheckContext(v OfferCheckContext) NilOfferCheckContext {
+	return NilOfferCheckContext{
+		Value: v,
+	}
+}
+
+// NilOfferCheckContext is nullable OfferCheckContext.
+type NilOfferCheckContext struct {
+	Value OfferCheckContext
+	Null  bool
+}
+
+// SetTo sets value to v.
+func (o *NilOfferCheckContext) SetTo(v OfferCheckContext) {
+	o.Null = false
+	o.Value = v
+}
+
+// IsNull returns true if value is Null.
+func (o NilOfferCheckContext) IsNull() bool { return o.Null }
+
+// SetToNull sets value to null.
+func (o *NilOfferCheckContext) SetToNull() {
+	o.Null = true
+	var v OfferCheckContext
+	o.Value = v
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o NilOfferCheckContext) Get() (v OfferCheckContext, ok bool) {
+	if o.Null {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o NilOfferCheckContext) Or(d OfferCheckContext) OfferCheckContext {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
+
+// NewNilOfferEligibility returns new NilOfferEligibility with value set to v.
+func NewNilOfferEligibility(v OfferEligibility) NilOfferEligibility {
+	return NilOfferEligibility{
+		Value: v,
+	}
+}
+
+// NilOfferEligibility is nullable OfferEligibility.
+type NilOfferEligibility struct {
+	Value OfferEligibility
+	Null  bool
+}
+
+// SetTo sets value to v.
+func (o *NilOfferEligibility) SetTo(v OfferEligibility) {
+	o.Null = false
+	o.Value = v
+}
+
+// IsNull returns true if value is Null.
+func (o NilOfferEligibility) IsNull() bool { return o.Null }
+
+// SetToNull sets value to null.
+func (o *NilOfferEligibility) SetToNull() {
+	o.Null = true
+	var v OfferEligibility
+	o.Value = v
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o NilOfferEligibility) Get() (v OfferEligibility, ok bool) {
+	if o.Null {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o NilOfferEligibility) Or(d OfferEligibility) OfferEligibility {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
+
 // NewNilOfferSource returns new NilOfferSource with value set to v.
 func NewNilOfferSource(v OfferSource) NilOfferSource {
 	return NilOfferSource{
@@ -2352,6 +2505,51 @@ func (o NilOfferSource) Get() (v OfferSource, ok bool) {
 
 // Or returns value if set, or given parameter if does not.
 func (o NilOfferSource) Or(d OfferSource) OfferSource {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
+
+// NewNilPlatform returns new NilPlatform with value set to v.
+func NewNilPlatform(v Platform) NilPlatform {
+	return NilPlatform{
+		Value: v,
+	}
+}
+
+// NilPlatform is nullable Platform.
+type NilPlatform struct {
+	Value Platform
+	Null  bool
+}
+
+// SetTo sets value to v.
+func (o *NilPlatform) SetTo(v Platform) {
+	o.Null = false
+	o.Value = v
+}
+
+// IsNull returns true if value is Null.
+func (o NilPlatform) IsNull() bool { return o.Null }
+
+// SetToNull sets value to null.
+func (o *NilPlatform) SetToNull() {
+	o.Null = true
+	var v Platform
+	o.Value = v
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o NilPlatform) Get() (v Platform, ok bool) {
+	if o.Null {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o NilPlatform) Or(d Platform) Platform {
 	if v, ok := o.Get(); ok {
 		return v
 	}
@@ -2469,6 +2667,9 @@ type Offer struct {
 	ClockStart          NilClockStart        `json:"clock_start"`
 	AfterEnd            NilString            `json:"after_end"`
 	Gotchas             []string             `json:"gotchas"`
+	Eligibility         NilOfferEligibility  `json:"eligibility"`
+	HowToGet            []OfferHowToGetStep  `json:"how_to_get"`
+	FailReasons         []FailReasonStat     `json:"fail_reasons"`
 	Audience            []OfferAudience      `json:"audience"`
 	Source              NilOfferSource       `json:"source"`
 	ApplyURL            string               `json:"apply_url"`
@@ -2575,6 +2776,21 @@ func (s *Offer) GetAfterEnd() NilString {
 // GetGotchas returns the value of Gotchas.
 func (s *Offer) GetGotchas() []string {
 	return s.Gotchas
+}
+
+// GetEligibility returns the value of Eligibility.
+func (s *Offer) GetEligibility() NilOfferEligibility {
+	return s.Eligibility
+}
+
+// GetHowToGet returns the value of HowToGet.
+func (s *Offer) GetHowToGet() []OfferHowToGetStep {
+	return s.HowToGet
+}
+
+// GetFailReasons returns the value of FailReasons.
+func (s *Offer) GetFailReasons() []FailReasonStat {
+	return s.FailReasons
 }
 
 // GetAudience returns the value of Audience.
@@ -2727,6 +2943,21 @@ func (s *Offer) SetGotchas(val []string) {
 	s.Gotchas = val
 }
 
+// SetEligibility sets the value of Eligibility.
+func (s *Offer) SetEligibility(val NilOfferEligibility) {
+	s.Eligibility = val
+}
+
+// SetHowToGet sets the value of HowToGet.
+func (s *Offer) SetHowToGet(val []OfferHowToGetStep) {
+	s.HowToGet = val
+}
+
+// SetFailReasons sets the value of FailReasons.
+func (s *Offer) SetFailReasons(val []FailReasonStat) {
+	s.FailReasons = val
+}
+
 // SetAudience sets the value of Audience.
 func (s *Offer) SetAudience(val []OfferAudience) {
 	s.Audience = val
@@ -2859,32 +3090,6 @@ func (s *OfferAvailability) SetReason(val NilString) {
 	s.Reason = val
 }
 
-// Ref: #/components/schemas/OfferAvailabilityPatch
-type OfferAvailabilityPatch struct {
-	Status OfferAvailabilityStatus `json:"status"`
-	Reason OptNilString            `json:"reason"`
-}
-
-// GetStatus returns the value of Status.
-func (s *OfferAvailabilityPatch) GetStatus() OfferAvailabilityStatus {
-	return s.Status
-}
-
-// GetReason returns the value of Reason.
-func (s *OfferAvailabilityPatch) GetReason() OptNilString {
-	return s.Reason
-}
-
-// SetStatus sets the value of Status.
-func (s *OfferAvailabilityPatch) SetStatus(val OfferAvailabilityStatus) {
-	s.Status = val
-}
-
-// SetReason sets the value of Reason.
-func (s *OfferAvailabilityPatch) SetReason(val OptNilString) {
-	s.Reason = val
-}
-
 // Ref: #/components/schemas/OfferAvailabilityStatus
 type OfferAvailabilityStatus string
 
@@ -2932,6 +3137,32 @@ func (s *OfferAvailabilityStatus) UnmarshalText(data []byte) error {
 	default:
 		return errors.Errorf("invalid value: %q", data)
 	}
+}
+
+// Ref: #/components/schemas/OfferCheckContext
+type OfferCheckContext struct {
+	CustomerType NilCustomerType `json:"customer_type"`
+	Platform     NilPlatform     `json:"platform"`
+}
+
+// GetCustomerType returns the value of CustomerType.
+func (s *OfferCheckContext) GetCustomerType() NilCustomerType {
+	return s.CustomerType
+}
+
+// GetPlatform returns the value of Platform.
+func (s *OfferCheckContext) GetPlatform() NilPlatform {
+	return s.Platform
+}
+
+// SetCustomerType sets the value of CustomerType.
+func (s *OfferCheckContext) SetCustomerType(val NilCustomerType) {
+	s.CustomerType = val
+}
+
+// SetPlatform sets the value of Platform.
+func (s *OfferCheckContext) SetPlatform(val NilPlatform) {
+	s.Platform = val
 }
 
 // Ref: #/components/schemas/OfferConditions
@@ -3059,118 +3290,63 @@ func (s *OfferConditions) SetRequirements(val []OfferRequirement) {
 	s.Requirements = val
 }
 
-// Ref: #/components/schemas/OfferConditionsPatch
-type OfferConditionsPatch struct {
-	CustomerType     CustomerType       `json:"customer_type"`
-	Platform         Platform           `json:"platform"`
-	MinOrderMinor    OptNilInt64        `json:"min_order_minor"`
-	MinOrderCurrency OptNilString       `json:"min_order_currency"`
-	IncludeProducts  PatchProductList   `json:"include_products"`
-	ExcludeProducts  PatchProductList   `json:"exclude_products"`
-	StackableWith    OptNilStringArray  `json:"stackable_with"`
-	RegionAllow      []string           `json:"region_allow"`
-	RegionDeny       []string           `json:"region_deny"`
-	Requirements     []OfferRequirement `json:"requirements"`
+// Ref: #/components/schemas/OfferEligibility
+type OfferEligibility struct {
+	Region           string    `json:"region"`
+	AccountType      string    `json:"account_type"`
+	AccountRule      string    `json:"account_rule"`
+	Duration         string    `json:"duration"`
+	RequirementsNote NilString `json:"requirements_note"`
 }
 
-// GetCustomerType returns the value of CustomerType.
-func (s *OfferConditionsPatch) GetCustomerType() CustomerType {
-	return s.CustomerType
+// GetRegion returns the value of Region.
+func (s *OfferEligibility) GetRegion() string {
+	return s.Region
 }
 
-// GetPlatform returns the value of Platform.
-func (s *OfferConditionsPatch) GetPlatform() Platform {
-	return s.Platform
+// GetAccountType returns the value of AccountType.
+func (s *OfferEligibility) GetAccountType() string {
+	return s.AccountType
 }
 
-// GetMinOrderMinor returns the value of MinOrderMinor.
-func (s *OfferConditionsPatch) GetMinOrderMinor() OptNilInt64 {
-	return s.MinOrderMinor
+// GetAccountRule returns the value of AccountRule.
+func (s *OfferEligibility) GetAccountRule() string {
+	return s.AccountRule
 }
 
-// GetMinOrderCurrency returns the value of MinOrderCurrency.
-func (s *OfferConditionsPatch) GetMinOrderCurrency() OptNilString {
-	return s.MinOrderCurrency
+// GetDuration returns the value of Duration.
+func (s *OfferEligibility) GetDuration() string {
+	return s.Duration
 }
 
-// GetIncludeProducts returns the value of IncludeProducts.
-func (s *OfferConditionsPatch) GetIncludeProducts() PatchProductList {
-	return s.IncludeProducts
+// GetRequirementsNote returns the value of RequirementsNote.
+func (s *OfferEligibility) GetRequirementsNote() NilString {
+	return s.RequirementsNote
 }
 
-// GetExcludeProducts returns the value of ExcludeProducts.
-func (s *OfferConditionsPatch) GetExcludeProducts() PatchProductList {
-	return s.ExcludeProducts
+// SetRegion sets the value of Region.
+func (s *OfferEligibility) SetRegion(val string) {
+	s.Region = val
 }
 
-// GetStackableWith returns the value of StackableWith.
-func (s *OfferConditionsPatch) GetStackableWith() OptNilStringArray {
-	return s.StackableWith
+// SetAccountType sets the value of AccountType.
+func (s *OfferEligibility) SetAccountType(val string) {
+	s.AccountType = val
 }
 
-// GetRegionAllow returns the value of RegionAllow.
-func (s *OfferConditionsPatch) GetRegionAllow() []string {
-	return s.RegionAllow
+// SetAccountRule sets the value of AccountRule.
+func (s *OfferEligibility) SetAccountRule(val string) {
+	s.AccountRule = val
 }
 
-// GetRegionDeny returns the value of RegionDeny.
-func (s *OfferConditionsPatch) GetRegionDeny() []string {
-	return s.RegionDeny
+// SetDuration sets the value of Duration.
+func (s *OfferEligibility) SetDuration(val string) {
+	s.Duration = val
 }
 
-// GetRequirements returns the value of Requirements.
-func (s *OfferConditionsPatch) GetRequirements() []OfferRequirement {
-	return s.Requirements
-}
-
-// SetCustomerType sets the value of CustomerType.
-func (s *OfferConditionsPatch) SetCustomerType(val CustomerType) {
-	s.CustomerType = val
-}
-
-// SetPlatform sets the value of Platform.
-func (s *OfferConditionsPatch) SetPlatform(val Platform) {
-	s.Platform = val
-}
-
-// SetMinOrderMinor sets the value of MinOrderMinor.
-func (s *OfferConditionsPatch) SetMinOrderMinor(val OptNilInt64) {
-	s.MinOrderMinor = val
-}
-
-// SetMinOrderCurrency sets the value of MinOrderCurrency.
-func (s *OfferConditionsPatch) SetMinOrderCurrency(val OptNilString) {
-	s.MinOrderCurrency = val
-}
-
-// SetIncludeProducts sets the value of IncludeProducts.
-func (s *OfferConditionsPatch) SetIncludeProducts(val PatchProductList) {
-	s.IncludeProducts = val
-}
-
-// SetExcludeProducts sets the value of ExcludeProducts.
-func (s *OfferConditionsPatch) SetExcludeProducts(val PatchProductList) {
-	s.ExcludeProducts = val
-}
-
-// SetStackableWith sets the value of StackableWith.
-func (s *OfferConditionsPatch) SetStackableWith(val OptNilStringArray) {
-	s.StackableWith = val
-}
-
-// SetRegionAllow sets the value of RegionAllow.
-func (s *OfferConditionsPatch) SetRegionAllow(val []string) {
-	s.RegionAllow = val
-}
-
-// SetRegionDeny sets the value of RegionDeny.
-func (s *OfferConditionsPatch) SetRegionDeny(val []string) {
-	s.RegionDeny = val
-}
-
-// SetRequirements sets the value of Requirements.
-func (s *OfferConditionsPatch) SetRequirements(val []OfferRequirement) {
-	s.Requirements = val
+// SetRequirementsNote sets the value of RequirementsNote.
+func (s *OfferEligibility) SetRequirementsNote(val NilString) {
+	s.RequirementsNote = val
 }
 
 // Ref: #/components/schemas/OfferHistoryEventType
@@ -3397,6 +3573,32 @@ func (s *OfferHistoryState) UnmarshalText(data []byte) error {
 	default:
 		return errors.Errorf("invalid value: %q", data)
 	}
+}
+
+// Ref: #/components/schemas/OfferHowToGetStep
+type OfferHowToGetStep struct {
+	Title       string    `json:"title"`
+	Description NilString `json:"description"`
+}
+
+// GetTitle returns the value of Title.
+func (s *OfferHowToGetStep) GetTitle() string {
+	return s.Title
+}
+
+// GetDescription returns the value of Description.
+func (s *OfferHowToGetStep) GetDescription() NilString {
+	return s.Description
+}
+
+// SetTitle sets the value of Title.
+func (s *OfferHowToGetStep) SetTitle(val string) {
+	s.Title = val
+}
+
+// SetDescription sets the value of Description.
+func (s *OfferHowToGetStep) SetDescription(val NilString) {
+	s.Description = val
 }
 
 // Ref: #/components/schemas/OfferKind
@@ -3630,241 +3832,6 @@ func (s *OfferPage) SetHasMore(val bool) {
 }
 
 func (*OfferPage) listOffersRes() {}
-
-// Ref: #/components/schemas/OfferPatch
-type OfferPatch struct {
-	Title              OptNilString                 `json:"title"`
-	DescriptionShort   OptNilString                 `json:"description_short"`
-	MechanicText       OptNilString                 `json:"mechanic_text"`
-	Value              OptOfferValuePatch           `json:"value"`
-	Conditions         OptOfferConditionsPatch      `json:"conditions"`
-	Availability       OptNilOfferAvailabilityPatch `json:"availability"`
-	StartsAt           OptNilDateTime               `json:"starts_at"`
-	ExpiresAt          OptNilDateTime               `json:"expires_at"`
-	EndedAt            OptNilDateTime               `json:"ended_at"`
-	ClockStart         OptNilClockStart             `json:"clock_start"`
-	AfterEnd           OptNilString                 `json:"after_end"`
-	Gotchas            []string                     `json:"gotchas"`
-	Audience           []OfferAudience              `json:"audience"`
-	TargetURL          OptNilString                 `json:"target_url"`
-	Source             OptNilOfferSourcePatch       `json:"source"`
-	AdMarking          OptNilAdMarkingPatch         `json:"ad_marking"`
-	Lifecycle          OptOfferLifecycle            `json:"lifecycle"`
-	ChangedNote        OptNilString                 `json:"changed_note"`
-	ChangeHash         OptNilString                 `json:"change_hash"`
-	HistoryTitle       OptString                    `json:"history_title"`
-	HistoryDescription OptNilString                 `json:"history_description"`
-}
-
-// GetTitle returns the value of Title.
-func (s *OfferPatch) GetTitle() OptNilString {
-	return s.Title
-}
-
-// GetDescriptionShort returns the value of DescriptionShort.
-func (s *OfferPatch) GetDescriptionShort() OptNilString {
-	return s.DescriptionShort
-}
-
-// GetMechanicText returns the value of MechanicText.
-func (s *OfferPatch) GetMechanicText() OptNilString {
-	return s.MechanicText
-}
-
-// GetValue returns the value of Value.
-func (s *OfferPatch) GetValue() OptOfferValuePatch {
-	return s.Value
-}
-
-// GetConditions returns the value of Conditions.
-func (s *OfferPatch) GetConditions() OptOfferConditionsPatch {
-	return s.Conditions
-}
-
-// GetAvailability returns the value of Availability.
-func (s *OfferPatch) GetAvailability() OptNilOfferAvailabilityPatch {
-	return s.Availability
-}
-
-// GetStartsAt returns the value of StartsAt.
-func (s *OfferPatch) GetStartsAt() OptNilDateTime {
-	return s.StartsAt
-}
-
-// GetExpiresAt returns the value of ExpiresAt.
-func (s *OfferPatch) GetExpiresAt() OptNilDateTime {
-	return s.ExpiresAt
-}
-
-// GetEndedAt returns the value of EndedAt.
-func (s *OfferPatch) GetEndedAt() OptNilDateTime {
-	return s.EndedAt
-}
-
-// GetClockStart returns the value of ClockStart.
-func (s *OfferPatch) GetClockStart() OptNilClockStart {
-	return s.ClockStart
-}
-
-// GetAfterEnd returns the value of AfterEnd.
-func (s *OfferPatch) GetAfterEnd() OptNilString {
-	return s.AfterEnd
-}
-
-// GetGotchas returns the value of Gotchas.
-func (s *OfferPatch) GetGotchas() []string {
-	return s.Gotchas
-}
-
-// GetAudience returns the value of Audience.
-func (s *OfferPatch) GetAudience() []OfferAudience {
-	return s.Audience
-}
-
-// GetTargetURL returns the value of TargetURL.
-func (s *OfferPatch) GetTargetURL() OptNilString {
-	return s.TargetURL
-}
-
-// GetSource returns the value of Source.
-func (s *OfferPatch) GetSource() OptNilOfferSourcePatch {
-	return s.Source
-}
-
-// GetAdMarking returns the value of AdMarking.
-func (s *OfferPatch) GetAdMarking() OptNilAdMarkingPatch {
-	return s.AdMarking
-}
-
-// GetLifecycle returns the value of Lifecycle.
-func (s *OfferPatch) GetLifecycle() OptOfferLifecycle {
-	return s.Lifecycle
-}
-
-// GetChangedNote returns the value of ChangedNote.
-func (s *OfferPatch) GetChangedNote() OptNilString {
-	return s.ChangedNote
-}
-
-// GetChangeHash returns the value of ChangeHash.
-func (s *OfferPatch) GetChangeHash() OptNilString {
-	return s.ChangeHash
-}
-
-// GetHistoryTitle returns the value of HistoryTitle.
-func (s *OfferPatch) GetHistoryTitle() OptString {
-	return s.HistoryTitle
-}
-
-// GetHistoryDescription returns the value of HistoryDescription.
-func (s *OfferPatch) GetHistoryDescription() OptNilString {
-	return s.HistoryDescription
-}
-
-// SetTitle sets the value of Title.
-func (s *OfferPatch) SetTitle(val OptNilString) {
-	s.Title = val
-}
-
-// SetDescriptionShort sets the value of DescriptionShort.
-func (s *OfferPatch) SetDescriptionShort(val OptNilString) {
-	s.DescriptionShort = val
-}
-
-// SetMechanicText sets the value of MechanicText.
-func (s *OfferPatch) SetMechanicText(val OptNilString) {
-	s.MechanicText = val
-}
-
-// SetValue sets the value of Value.
-func (s *OfferPatch) SetValue(val OptOfferValuePatch) {
-	s.Value = val
-}
-
-// SetConditions sets the value of Conditions.
-func (s *OfferPatch) SetConditions(val OptOfferConditionsPatch) {
-	s.Conditions = val
-}
-
-// SetAvailability sets the value of Availability.
-func (s *OfferPatch) SetAvailability(val OptNilOfferAvailabilityPatch) {
-	s.Availability = val
-}
-
-// SetStartsAt sets the value of StartsAt.
-func (s *OfferPatch) SetStartsAt(val OptNilDateTime) {
-	s.StartsAt = val
-}
-
-// SetExpiresAt sets the value of ExpiresAt.
-func (s *OfferPatch) SetExpiresAt(val OptNilDateTime) {
-	s.ExpiresAt = val
-}
-
-// SetEndedAt sets the value of EndedAt.
-func (s *OfferPatch) SetEndedAt(val OptNilDateTime) {
-	s.EndedAt = val
-}
-
-// SetClockStart sets the value of ClockStart.
-func (s *OfferPatch) SetClockStart(val OptNilClockStart) {
-	s.ClockStart = val
-}
-
-// SetAfterEnd sets the value of AfterEnd.
-func (s *OfferPatch) SetAfterEnd(val OptNilString) {
-	s.AfterEnd = val
-}
-
-// SetGotchas sets the value of Gotchas.
-func (s *OfferPatch) SetGotchas(val []string) {
-	s.Gotchas = val
-}
-
-// SetAudience sets the value of Audience.
-func (s *OfferPatch) SetAudience(val []OfferAudience) {
-	s.Audience = val
-}
-
-// SetTargetURL sets the value of TargetURL.
-func (s *OfferPatch) SetTargetURL(val OptNilString) {
-	s.TargetURL = val
-}
-
-// SetSource sets the value of Source.
-func (s *OfferPatch) SetSource(val OptNilOfferSourcePatch) {
-	s.Source = val
-}
-
-// SetAdMarking sets the value of AdMarking.
-func (s *OfferPatch) SetAdMarking(val OptNilAdMarkingPatch) {
-	s.AdMarking = val
-}
-
-// SetLifecycle sets the value of Lifecycle.
-func (s *OfferPatch) SetLifecycle(val OptOfferLifecycle) {
-	s.Lifecycle = val
-}
-
-// SetChangedNote sets the value of ChangedNote.
-func (s *OfferPatch) SetChangedNote(val OptNilString) {
-	s.ChangedNote = val
-}
-
-// SetChangeHash sets the value of ChangeHash.
-func (s *OfferPatch) SetChangeHash(val OptNilString) {
-	s.ChangeHash = val
-}
-
-// SetHistoryTitle sets the value of HistoryTitle.
-func (s *OfferPatch) SetHistoryTitle(val OptString) {
-	s.HistoryTitle = val
-}
-
-// SetHistoryDescription sets the value of HistoryDescription.
-func (s *OfferPatch) SetHistoryDescription(val OptNilString) {
-	s.HistoryDescription = val
-}
 
 // Ref: #/components/schemas/OfferRequirement
 type OfferRequirement string
@@ -4103,54 +4070,6 @@ func (s *OfferSourceKind) UnmarshalText(data []byte) error {
 	}
 }
 
-// Ref: #/components/schemas/OfferSourcePatch
-type OfferSourcePatch struct {
-	Kind   OfferSourceKind `json:"kind"`
-	Name   OptNilString    `json:"name"`
-	URL    OptNilString    `json:"url"`
-	SeenAt OptNilDateTime  `json:"seen_at"`
-}
-
-// GetKind returns the value of Kind.
-func (s *OfferSourcePatch) GetKind() OfferSourceKind {
-	return s.Kind
-}
-
-// GetName returns the value of Name.
-func (s *OfferSourcePatch) GetName() OptNilString {
-	return s.Name
-}
-
-// GetURL returns the value of URL.
-func (s *OfferSourcePatch) GetURL() OptNilString {
-	return s.URL
-}
-
-// GetSeenAt returns the value of SeenAt.
-func (s *OfferSourcePatch) GetSeenAt() OptNilDateTime {
-	return s.SeenAt
-}
-
-// SetKind sets the value of Kind.
-func (s *OfferSourcePatch) SetKind(val OfferSourceKind) {
-	s.Kind = val
-}
-
-// SetName sets the value of Name.
-func (s *OfferSourcePatch) SetName(val OptNilString) {
-	s.Name = val
-}
-
-// SetURL sets the value of URL.
-func (s *OfferSourcePatch) SetURL(val OptNilString) {
-	s.URL = val
-}
-
-// SetSeenAt sets the value of SeenAt.
-func (s *OfferSourcePatch) SetSeenAt(val OptNilDateTime) {
-	s.SeenAt = val
-}
-
 // Ref: #/components/schemas/OfferType
 type OfferType string
 
@@ -4363,128 +4282,6 @@ func (s *OfferValueKind) UnmarshalText(data []byte) error {
 	}
 }
 
-// Ref: #/components/schemas/OfferValuePatch
-type OfferValuePatch struct {
-	Kind         OfferValuePatchKind `json:"kind"`
-	Value        OptNilString        `json:"value"`
-	Currency     OptNilString        `json:"currency"`
-	DurationDays OptNilInt           `json:"duration_days"`
-	Label        OptNilString        `json:"label"`
-}
-
-// GetKind returns the value of Kind.
-func (s *OfferValuePatch) GetKind() OfferValuePatchKind {
-	return s.Kind
-}
-
-// GetValue returns the value of Value.
-func (s *OfferValuePatch) GetValue() OptNilString {
-	return s.Value
-}
-
-// GetCurrency returns the value of Currency.
-func (s *OfferValuePatch) GetCurrency() OptNilString {
-	return s.Currency
-}
-
-// GetDurationDays returns the value of DurationDays.
-func (s *OfferValuePatch) GetDurationDays() OptNilInt {
-	return s.DurationDays
-}
-
-// GetLabel returns the value of Label.
-func (s *OfferValuePatch) GetLabel() OptNilString {
-	return s.Label
-}
-
-// SetKind sets the value of Kind.
-func (s *OfferValuePatch) SetKind(val OfferValuePatchKind) {
-	s.Kind = val
-}
-
-// SetValue sets the value of Value.
-func (s *OfferValuePatch) SetValue(val OptNilString) {
-	s.Value = val
-}
-
-// SetCurrency sets the value of Currency.
-func (s *OfferValuePatch) SetCurrency(val OptNilString) {
-	s.Currency = val
-}
-
-// SetDurationDays sets the value of DurationDays.
-func (s *OfferValuePatch) SetDurationDays(val OptNilInt) {
-	s.DurationDays = val
-}
-
-// SetLabel sets the value of Label.
-func (s *OfferValuePatch) SetLabel(val OptNilString) {
-	s.Label = val
-}
-
-// Ref: #/components/schemas/OfferValuePatchKind
-type OfferValuePatchKind string
-
-const (
-	OfferValuePatchKindPercent      OfferValuePatchKind = "percent"
-	OfferValuePatchKindFixed        OfferValuePatchKind = "fixed"
-	OfferValuePatchKindFreeShipping OfferValuePatchKind = "free_shipping"
-	OfferValuePatchKindCredit       OfferValuePatchKind = "credit"
-	OfferValuePatchKindQuota        OfferValuePatchKind = "quota"
-)
-
-// AllValues returns all OfferValuePatchKind values.
-func (OfferValuePatchKind) AllValues() []OfferValuePatchKind {
-	return []OfferValuePatchKind{
-		OfferValuePatchKindPercent,
-		OfferValuePatchKindFixed,
-		OfferValuePatchKindFreeShipping,
-		OfferValuePatchKindCredit,
-		OfferValuePatchKindQuota,
-	}
-}
-
-// MarshalText implements encoding.TextMarshaler.
-func (s OfferValuePatchKind) MarshalText() ([]byte, error) {
-	switch s {
-	case OfferValuePatchKindPercent:
-		return []byte(s), nil
-	case OfferValuePatchKindFixed:
-		return []byte(s), nil
-	case OfferValuePatchKindFreeShipping:
-		return []byte(s), nil
-	case OfferValuePatchKindCredit:
-		return []byte(s), nil
-	case OfferValuePatchKindQuota:
-		return []byte(s), nil
-	default:
-		return nil, errors.Errorf("invalid value: %q", s)
-	}
-}
-
-// UnmarshalText implements encoding.TextUnmarshaler.
-func (s *OfferValuePatchKind) UnmarshalText(data []byte) error {
-	switch OfferValuePatchKind(data) {
-	case OfferValuePatchKindPercent:
-		*s = OfferValuePatchKindPercent
-		return nil
-	case OfferValuePatchKindFixed:
-		*s = OfferValuePatchKindFixed
-		return nil
-	case OfferValuePatchKindFreeShipping:
-		*s = OfferValuePatchKindFreeShipping
-		return nil
-	case OfferValuePatchKindCredit:
-		*s = OfferValuePatchKindCredit
-		return nil
-	case OfferValuePatchKindQuota:
-		*s = OfferValuePatchKindQuota
-		return nil
-	default:
-		return errors.Errorf("invalid value: %q", data)
-	}
-}
-
 // Ref: #/components/schemas/OfferVerification
 type OfferVerification struct {
 	LastCheckedAt NilDateTime           `json:"last_checked_at"`
@@ -4492,9 +4289,8 @@ type OfferVerification struct {
 	Score         NilInt                `json:"score"`
 	Success7d     int                   `json:"success_7d"`
 	Fail7d        int                   `json:"fail_7d"`
-	FailReasons   []FailReasonStat      `json:"fail_reasons"`
 	CheckStatus   NilCheckStatus        `json:"check_status"`
-	CheckContext  NilCheckContext       `json:"check_context"`
+	CheckContext  NilOfferCheckContext  `json:"check_context"`
 }
 
 // GetLastCheckedAt returns the value of LastCheckedAt.
@@ -4522,18 +4318,13 @@ func (s *OfferVerification) GetFail7d() int {
 	return s.Fail7d
 }
 
-// GetFailReasons returns the value of FailReasons.
-func (s *OfferVerification) GetFailReasons() []FailReasonStat {
-	return s.FailReasons
-}
-
 // GetCheckStatus returns the value of CheckStatus.
 func (s *OfferVerification) GetCheckStatus() NilCheckStatus {
 	return s.CheckStatus
 }
 
 // GetCheckContext returns the value of CheckContext.
-func (s *OfferVerification) GetCheckContext() NilCheckContext {
+func (s *OfferVerification) GetCheckContext() NilOfferCheckContext {
 	return s.CheckContext
 }
 
@@ -4562,18 +4353,13 @@ func (s *OfferVerification) SetFail7d(val int) {
 	s.Fail7d = val
 }
 
-// SetFailReasons sets the value of FailReasons.
-func (s *OfferVerification) SetFailReasons(val []FailReasonStat) {
-	s.FailReasons = val
-}
-
 // SetCheckStatus sets the value of CheckStatus.
 func (s *OfferVerification) SetCheckStatus(val NilCheckStatus) {
 	s.CheckStatus = val
 }
 
 // SetCheckContext sets the value of CheckContext.
-func (s *OfferVerification) SetCheckContext(val NilCheckContext) {
+func (s *OfferVerification) SetCheckContext(val NilOfferCheckContext) {
 	s.CheckContext = val
 }
 
@@ -5037,142 +4823,6 @@ func (o OptLatestCheck) Or(d LatestCheck) LatestCheck {
 	return d
 }
 
-// NewOptNilAdMarkingPatch returns new OptNilAdMarkingPatch with value set to v.
-func NewOptNilAdMarkingPatch(v AdMarkingPatch) OptNilAdMarkingPatch {
-	return OptNilAdMarkingPatch{
-		Value: v,
-		Set:   true,
-	}
-}
-
-// OptNilAdMarkingPatch is optional nullable AdMarkingPatch.
-type OptNilAdMarkingPatch struct {
-	Value AdMarkingPatch
-	Set   bool
-	Null  bool
-}
-
-// IsSet returns true if OptNilAdMarkingPatch was set.
-func (o OptNilAdMarkingPatch) IsSet() bool { return o.Set }
-
-// Reset unsets value.
-func (o *OptNilAdMarkingPatch) Reset() {
-	var v AdMarkingPatch
-	o.Value = v
-	o.Set = false
-	o.Null = false
-}
-
-// SetTo sets value to v.
-func (o *OptNilAdMarkingPatch) SetTo(v AdMarkingPatch) {
-	o.Set = true
-	o.Null = false
-	o.Value = v
-}
-
-// IsNull returns true if value is Null.
-func (o OptNilAdMarkingPatch) IsNull() bool { return o.Null }
-
-// SetToNull sets value to null.
-func (o *OptNilAdMarkingPatch) SetToNull() {
-	o.Set = true
-	o.Null = true
-	var v AdMarkingPatch
-	o.Value = v
-}
-
-// IsEmpty returns true if the field was omitted from the payload (not Set and not Null).
-func (o OptNilAdMarkingPatch) IsEmpty() bool {
-	return !o.Set && !o.Null
-}
-
-// Get returns value and boolean that denotes whether value was set.
-func (o OptNilAdMarkingPatch) Get() (v AdMarkingPatch, ok bool) {
-	if o.Null {
-		return v, false
-	}
-	if !o.Set {
-		return v, false
-	}
-	return o.Value, true
-}
-
-// Or returns value if set, or given parameter if does not.
-func (o OptNilAdMarkingPatch) Or(d AdMarkingPatch) AdMarkingPatch {
-	if v, ok := o.Get(); ok {
-		return v
-	}
-	return d
-}
-
-// NewOptNilClockStart returns new OptNilClockStart with value set to v.
-func NewOptNilClockStart(v ClockStart) OptNilClockStart {
-	return OptNilClockStart{
-		Value: v,
-		Set:   true,
-	}
-}
-
-// OptNilClockStart is optional nullable ClockStart.
-type OptNilClockStart struct {
-	Value ClockStart
-	Set   bool
-	Null  bool
-}
-
-// IsSet returns true if OptNilClockStart was set.
-func (o OptNilClockStart) IsSet() bool { return o.Set }
-
-// Reset unsets value.
-func (o *OptNilClockStart) Reset() {
-	var v ClockStart
-	o.Value = v
-	o.Set = false
-	o.Null = false
-}
-
-// SetTo sets value to v.
-func (o *OptNilClockStart) SetTo(v ClockStart) {
-	o.Set = true
-	o.Null = false
-	o.Value = v
-}
-
-// IsNull returns true if value is Null.
-func (o OptNilClockStart) IsNull() bool { return o.Null }
-
-// SetToNull sets value to null.
-func (o *OptNilClockStart) SetToNull() {
-	o.Set = true
-	o.Null = true
-	var v ClockStart
-	o.Value = v
-}
-
-// IsEmpty returns true if the field was omitted from the payload (not Set and not Null).
-func (o OptNilClockStart) IsEmpty() bool {
-	return !o.Set && !o.Null
-}
-
-// Get returns value and boolean that denotes whether value was set.
-func (o OptNilClockStart) Get() (v ClockStart, ok bool) {
-	if o.Null {
-		return v, false
-	}
-	if !o.Set {
-		return v, false
-	}
-	return o.Value, true
-}
-
-// Or returns value if set, or given parameter if does not.
-func (o OptNilClockStart) Or(d ClockStart) ClockStart {
-	if v, ok := o.Get(); ok {
-		return v
-	}
-	return d
-}
-
 // NewOptNilDateTime returns new OptNilDateTime with value set to v.
 func NewOptNilDateTime(v time.Time) OptNilDateTime {
 	return OptNilDateTime{
@@ -5235,278 +4885,6 @@ func (o OptNilDateTime) Get() (v time.Time, ok bool) {
 
 // Or returns value if set, or given parameter if does not.
 func (o OptNilDateTime) Or(d time.Time) time.Time {
-	if v, ok := o.Get(); ok {
-		return v
-	}
-	return d
-}
-
-// NewOptNilInt returns new OptNilInt with value set to v.
-func NewOptNilInt(v int) OptNilInt {
-	return OptNilInt{
-		Value: v,
-		Set:   true,
-	}
-}
-
-// OptNilInt is optional nullable int.
-type OptNilInt struct {
-	Value int
-	Set   bool
-	Null  bool
-}
-
-// IsSet returns true if OptNilInt was set.
-func (o OptNilInt) IsSet() bool { return o.Set }
-
-// Reset unsets value.
-func (o *OptNilInt) Reset() {
-	var v int
-	o.Value = v
-	o.Set = false
-	o.Null = false
-}
-
-// SetTo sets value to v.
-func (o *OptNilInt) SetTo(v int) {
-	o.Set = true
-	o.Null = false
-	o.Value = v
-}
-
-// IsNull returns true if value is Null.
-func (o OptNilInt) IsNull() bool { return o.Null }
-
-// SetToNull sets value to null.
-func (o *OptNilInt) SetToNull() {
-	o.Set = true
-	o.Null = true
-	var v int
-	o.Value = v
-}
-
-// IsEmpty returns true if the field was omitted from the payload (not Set and not Null).
-func (o OptNilInt) IsEmpty() bool {
-	return !o.Set && !o.Null
-}
-
-// Get returns value and boolean that denotes whether value was set.
-func (o OptNilInt) Get() (v int, ok bool) {
-	if o.Null {
-		return v, false
-	}
-	if !o.Set {
-		return v, false
-	}
-	return o.Value, true
-}
-
-// Or returns value if set, or given parameter if does not.
-func (o OptNilInt) Or(d int) int {
-	if v, ok := o.Get(); ok {
-		return v
-	}
-	return d
-}
-
-// NewOptNilInt64 returns new OptNilInt64 with value set to v.
-func NewOptNilInt64(v int64) OptNilInt64 {
-	return OptNilInt64{
-		Value: v,
-		Set:   true,
-	}
-}
-
-// OptNilInt64 is optional nullable int64.
-type OptNilInt64 struct {
-	Value int64
-	Set   bool
-	Null  bool
-}
-
-// IsSet returns true if OptNilInt64 was set.
-func (o OptNilInt64) IsSet() bool { return o.Set }
-
-// Reset unsets value.
-func (o *OptNilInt64) Reset() {
-	var v int64
-	o.Value = v
-	o.Set = false
-	o.Null = false
-}
-
-// SetTo sets value to v.
-func (o *OptNilInt64) SetTo(v int64) {
-	o.Set = true
-	o.Null = false
-	o.Value = v
-}
-
-// IsNull returns true if value is Null.
-func (o OptNilInt64) IsNull() bool { return o.Null }
-
-// SetToNull sets value to null.
-func (o *OptNilInt64) SetToNull() {
-	o.Set = true
-	o.Null = true
-	var v int64
-	o.Value = v
-}
-
-// IsEmpty returns true if the field was omitted from the payload (not Set and not Null).
-func (o OptNilInt64) IsEmpty() bool {
-	return !o.Set && !o.Null
-}
-
-// Get returns value and boolean that denotes whether value was set.
-func (o OptNilInt64) Get() (v int64, ok bool) {
-	if o.Null {
-		return v, false
-	}
-	if !o.Set {
-		return v, false
-	}
-	return o.Value, true
-}
-
-// Or returns value if set, or given parameter if does not.
-func (o OptNilInt64) Or(d int64) int64 {
-	if v, ok := o.Get(); ok {
-		return v
-	}
-	return d
-}
-
-// NewOptNilOfferAvailabilityPatch returns new OptNilOfferAvailabilityPatch with value set to v.
-func NewOptNilOfferAvailabilityPatch(v OfferAvailabilityPatch) OptNilOfferAvailabilityPatch {
-	return OptNilOfferAvailabilityPatch{
-		Value: v,
-		Set:   true,
-	}
-}
-
-// OptNilOfferAvailabilityPatch is optional nullable OfferAvailabilityPatch.
-type OptNilOfferAvailabilityPatch struct {
-	Value OfferAvailabilityPatch
-	Set   bool
-	Null  bool
-}
-
-// IsSet returns true if OptNilOfferAvailabilityPatch was set.
-func (o OptNilOfferAvailabilityPatch) IsSet() bool { return o.Set }
-
-// Reset unsets value.
-func (o *OptNilOfferAvailabilityPatch) Reset() {
-	var v OfferAvailabilityPatch
-	o.Value = v
-	o.Set = false
-	o.Null = false
-}
-
-// SetTo sets value to v.
-func (o *OptNilOfferAvailabilityPatch) SetTo(v OfferAvailabilityPatch) {
-	o.Set = true
-	o.Null = false
-	o.Value = v
-}
-
-// IsNull returns true if value is Null.
-func (o OptNilOfferAvailabilityPatch) IsNull() bool { return o.Null }
-
-// SetToNull sets value to null.
-func (o *OptNilOfferAvailabilityPatch) SetToNull() {
-	o.Set = true
-	o.Null = true
-	var v OfferAvailabilityPatch
-	o.Value = v
-}
-
-// IsEmpty returns true if the field was omitted from the payload (not Set and not Null).
-func (o OptNilOfferAvailabilityPatch) IsEmpty() bool {
-	return !o.Set && !o.Null
-}
-
-// Get returns value and boolean that denotes whether value was set.
-func (o OptNilOfferAvailabilityPatch) Get() (v OfferAvailabilityPatch, ok bool) {
-	if o.Null {
-		return v, false
-	}
-	if !o.Set {
-		return v, false
-	}
-	return o.Value, true
-}
-
-// Or returns value if set, or given parameter if does not.
-func (o OptNilOfferAvailabilityPatch) Or(d OfferAvailabilityPatch) OfferAvailabilityPatch {
-	if v, ok := o.Get(); ok {
-		return v
-	}
-	return d
-}
-
-// NewOptNilOfferSourcePatch returns new OptNilOfferSourcePatch with value set to v.
-func NewOptNilOfferSourcePatch(v OfferSourcePatch) OptNilOfferSourcePatch {
-	return OptNilOfferSourcePatch{
-		Value: v,
-		Set:   true,
-	}
-}
-
-// OptNilOfferSourcePatch is optional nullable OfferSourcePatch.
-type OptNilOfferSourcePatch struct {
-	Value OfferSourcePatch
-	Set   bool
-	Null  bool
-}
-
-// IsSet returns true if OptNilOfferSourcePatch was set.
-func (o OptNilOfferSourcePatch) IsSet() bool { return o.Set }
-
-// Reset unsets value.
-func (o *OptNilOfferSourcePatch) Reset() {
-	var v OfferSourcePatch
-	o.Value = v
-	o.Set = false
-	o.Null = false
-}
-
-// SetTo sets value to v.
-func (o *OptNilOfferSourcePatch) SetTo(v OfferSourcePatch) {
-	o.Set = true
-	o.Null = false
-	o.Value = v
-}
-
-// IsNull returns true if value is Null.
-func (o OptNilOfferSourcePatch) IsNull() bool { return o.Null }
-
-// SetToNull sets value to null.
-func (o *OptNilOfferSourcePatch) SetToNull() {
-	o.Set = true
-	o.Null = true
-	var v OfferSourcePatch
-	o.Value = v
-}
-
-// IsEmpty returns true if the field was omitted from the payload (not Set and not Null).
-func (o OptNilOfferSourcePatch) IsEmpty() bool {
-	return !o.Set && !o.Null
-}
-
-// Get returns value and boolean that denotes whether value was set.
-func (o OptNilOfferSourcePatch) Get() (v OfferSourcePatch, ok bool) {
-	if o.Null {
-		return v, false
-	}
-	if !o.Set {
-		return v, false
-	}
-	return o.Value, true
-}
-
-// Or returns value if set, or given parameter if does not.
-func (o OptNilOfferSourcePatch) Or(d OfferSourcePatch) OfferSourcePatch {
 	if v, ok := o.Get(); ok {
 		return v
 	}
@@ -5581,74 +4959,6 @@ func (o OptNilString) Or(d string) string {
 	return d
 }
 
-// NewOptNilStringArray returns new OptNilStringArray with value set to v.
-func NewOptNilStringArray(v []string) OptNilStringArray {
-	return OptNilStringArray{
-		Value: v,
-		Set:   true,
-	}
-}
-
-// OptNilStringArray is optional nullable []string.
-type OptNilStringArray struct {
-	Value []string
-	Set   bool
-	Null  bool
-}
-
-// IsSet returns true if OptNilStringArray was set.
-func (o OptNilStringArray) IsSet() bool { return o.Set }
-
-// Reset unsets value.
-func (o *OptNilStringArray) Reset() {
-	var v []string
-	o.Value = v
-	o.Set = false
-	o.Null = false
-}
-
-// SetTo sets value to v.
-func (o *OptNilStringArray) SetTo(v []string) {
-	o.Set = true
-	o.Null = false
-	o.Value = v
-}
-
-// IsNull returns true if value is Null.
-func (o OptNilStringArray) IsNull() bool { return o.Null }
-
-// SetToNull sets value to null.
-func (o *OptNilStringArray) SetToNull() {
-	o.Set = true
-	o.Null = true
-	var v []string
-	o.Value = v
-}
-
-// IsEmpty returns true if the field was omitted from the payload (not Set and not Null).
-func (o OptNilStringArray) IsEmpty() bool {
-	return !o.Set && !o.Null
-}
-
-// Get returns value and boolean that denotes whether value was set.
-func (o OptNilStringArray) Get() (v []string, ok bool) {
-	if o.Null {
-		return v, false
-	}
-	if !o.Set {
-		return v, false
-	}
-	return o.Value, true
-}
-
-// Or returns value if set, or given parameter if does not.
-func (o OptNilStringArray) Or(d []string) []string {
-	if v, ok := o.Get(); ok {
-		return v
-	}
-	return d
-}
-
 // NewOptNilUUID returns new OptNilUUID with value set to v.
 func NewOptNilUUID(v uuid.UUID) OptNilUUID {
 	return OptNilUUID{
@@ -5711,52 +5021,6 @@ func (o OptNilUUID) Get() (v uuid.UUID, ok bool) {
 
 // Or returns value if set, or given parameter if does not.
 func (o OptNilUUID) Or(d uuid.UUID) uuid.UUID {
-	if v, ok := o.Get(); ok {
-		return v
-	}
-	return d
-}
-
-// NewOptOfferConditionsPatch returns new OptOfferConditionsPatch with value set to v.
-func NewOptOfferConditionsPatch(v OfferConditionsPatch) OptOfferConditionsPatch {
-	return OptOfferConditionsPatch{
-		Value: v,
-		Set:   true,
-	}
-}
-
-// OptOfferConditionsPatch is optional OfferConditionsPatch.
-type OptOfferConditionsPatch struct {
-	Value OfferConditionsPatch
-	Set   bool
-}
-
-// IsSet returns true if OptOfferConditionsPatch was set.
-func (o OptOfferConditionsPatch) IsSet() bool { return o.Set }
-
-// Reset unsets value.
-func (o *OptOfferConditionsPatch) Reset() {
-	var v OfferConditionsPatch
-	o.Value = v
-	o.Set = false
-}
-
-// SetTo sets value to v.
-func (o *OptOfferConditionsPatch) SetTo(v OfferConditionsPatch) {
-	o.Set = true
-	o.Value = v
-}
-
-// Get returns value and boolean that denotes whether value was set.
-func (o OptOfferConditionsPatch) Get() (v OfferConditionsPatch, ok bool) {
-	if !o.Set {
-		return v, false
-	}
-	return o.Value, true
-}
-
-// Or returns value if set, or given parameter if does not.
-func (o OptOfferConditionsPatch) Or(d OfferConditionsPatch) OfferConditionsPatch {
 	if v, ok := o.Get(); ok {
 		return v
 	}
@@ -5901,52 +5165,6 @@ func (o OptOfferKind) Or(d OfferKind) OfferKind {
 	return d
 }
 
-// NewOptOfferLifecycle returns new OptOfferLifecycle with value set to v.
-func NewOptOfferLifecycle(v OfferLifecycle) OptOfferLifecycle {
-	return OptOfferLifecycle{
-		Value: v,
-		Set:   true,
-	}
-}
-
-// OptOfferLifecycle is optional OfferLifecycle.
-type OptOfferLifecycle struct {
-	Value OfferLifecycle
-	Set   bool
-}
-
-// IsSet returns true if OptOfferLifecycle was set.
-func (o OptOfferLifecycle) IsSet() bool { return o.Set }
-
-// Reset unsets value.
-func (o *OptOfferLifecycle) Reset() {
-	var v OfferLifecycle
-	o.Value = v
-	o.Set = false
-}
-
-// SetTo sets value to v.
-func (o *OptOfferLifecycle) SetTo(v OfferLifecycle) {
-	o.Set = true
-	o.Value = v
-}
-
-// Get returns value and boolean that denotes whether value was set.
-func (o OptOfferLifecycle) Get() (v OfferLifecycle, ok bool) {
-	if !o.Set {
-		return v, false
-	}
-	return o.Value, true
-}
-
-// Or returns value if set, or given parameter if does not.
-func (o OptOfferLifecycle) Or(d OfferLifecycle) OfferLifecycle {
-	if v, ok := o.Get(); ok {
-		return v
-	}
-	return d
-}
-
 // NewOptOfferSort returns new OptOfferSort with value set to v.
 func NewOptOfferSort(v OfferSort) OptOfferSort {
 	return OptOfferSort{
@@ -5987,52 +5205,6 @@ func (o OptOfferSort) Get() (v OfferSort, ok bool) {
 
 // Or returns value if set, or given parameter if does not.
 func (o OptOfferSort) Or(d OfferSort) OfferSort {
-	if v, ok := o.Get(); ok {
-		return v
-	}
-	return d
-}
-
-// NewOptOfferValuePatch returns new OptOfferValuePatch with value set to v.
-func NewOptOfferValuePatch(v OfferValuePatch) OptOfferValuePatch {
-	return OptOfferValuePatch{
-		Value: v,
-		Set:   true,
-	}
-}
-
-// OptOfferValuePatch is optional OfferValuePatch.
-type OptOfferValuePatch struct {
-	Value OfferValuePatch
-	Set   bool
-}
-
-// IsSet returns true if OptOfferValuePatch was set.
-func (o OptOfferValuePatch) IsSet() bool { return o.Set }
-
-// Reset unsets value.
-func (o *OptOfferValuePatch) Reset() {
-	var v OfferValuePatch
-	o.Value = v
-	o.Set = false
-}
-
-// SetTo sets value to v.
-func (o *OptOfferValuePatch) SetTo(v OfferValuePatch) {
-	o.Set = true
-	o.Value = v
-}
-
-// Get returns value and boolean that denotes whether value was set.
-func (o OptOfferValuePatch) Get() (v OfferValuePatch, ok bool) {
-	if !o.Set {
-		return v, false
-	}
-	return o.Value, true
-}
-
-// Or returns value if set, or given parameter if does not.
-func (o OptOfferValuePatch) Or(d OfferValuePatch) OfferValuePatch {
 	if v, ok := o.Get(); ok {
 		return v
 	}
@@ -6972,13 +6144,11 @@ func (s *UnauthorizedHeaders) SetResponse(val Error) {
 func (*UnauthorizedHeaders) archiveAdminMerchantRes()         {}
 func (*UnauthorizedHeaders) getAdminMerchantRes()             {}
 func (*UnauthorizedHeaders) hideMerchantRes()                 {}
-func (*UnauthorizedHeaders) hideOfferRes()                    {}
 func (*UnauthorizedHeaders) hidePromoCodeRes()                {}
 func (*UnauthorizedHeaders) listAdminMerchantsRes()           {}
 func (*UnauthorizedHeaders) setAdminMerchantVerificationRes() {}
 func (*UnauthorizedHeaders) setAdminMerchantVisibilityRes()   {}
 func (*UnauthorizedHeaders) updateMerchantRes()               {}
-func (*UnauthorizedHeaders) updateOfferRes()                  {}
 func (*UnauthorizedHeaders) updatePromoCodeRes()              {}
 
 type UpdateMerchantBadRequest Error
@@ -7013,39 +6183,6 @@ func (*UpdateMerchantRequestEntityTooLarge) updateMerchantRes() {}
 type UpdateMerchantUnsupportedMediaType Error
 
 func (*UpdateMerchantUnsupportedMediaType) updateMerchantRes() {}
-
-type UpdateOfferBadRequest Error
-
-func (*UpdateOfferBadRequest) updateOfferRes() {}
-
-type UpdateOfferConflict Error
-
-func (*UpdateOfferConflict) updateOfferRes() {}
-
-type UpdateOfferForbidden Error
-
-func (*UpdateOfferForbidden) updateOfferRes() {}
-
-type UpdateOfferInternalServerError Error
-
-func (*UpdateOfferInternalServerError) updateOfferRes() {}
-
-// UpdateOfferNoContent is response for UpdateOffer operation.
-type UpdateOfferNoContent struct{}
-
-func (*UpdateOfferNoContent) updateOfferRes() {}
-
-type UpdateOfferNotFound Error
-
-func (*UpdateOfferNotFound) updateOfferRes() {}
-
-type UpdateOfferRequestEntityTooLarge Error
-
-func (*UpdateOfferRequestEntityTooLarge) updateOfferRes() {}
-
-type UpdateOfferUnsupportedMediaType Error
-
-func (*UpdateOfferUnsupportedMediaType) updateOfferRes() {}
 
 type UpdatePromoCodeBadRequest Error
 

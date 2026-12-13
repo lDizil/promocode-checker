@@ -52,6 +52,7 @@ SELECT id, benefit_kind, COALESCE(benefit_value::text, '')::text AS benefit_valu
        include_products, exclude_products, valid_from, valid_until, terms_updated_at
 FROM promo_codes
 WHERE id = sqlc.arg(id)
+  AND offer_type = 'promo_code'
 FOR UPDATE;
 
 -- name: UpdateMerchant :execrows
@@ -90,6 +91,7 @@ SET benefit_kind = CASE WHEN sqlc.arg(set_benefit)::boolean THEN sqlc.arg(benefi
         ELSE p.terms_updated_at
     END
 WHERE p.id = sqlc.arg(id)
+  AND p.offer_type = 'promo_code'
 RETURNING p.id, p.terms_updated_at;
 
 -- name: HideMerchant :execrows

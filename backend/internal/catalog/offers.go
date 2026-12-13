@@ -27,6 +27,9 @@ type Offer struct {
 	ClockStart          *string
 	AfterEnd            *string
 	Gotchas             []string
+	Eligibility         *OfferEligibility
+	HowToGet            []OfferHowToGetStep
+	FailReasons         []FailReasonStat
 	Audience            []string
 	Source              *OfferSource
 	ApplyURL            string
@@ -75,6 +78,19 @@ type OfferAvailability struct {
 	Reason *string
 }
 
+type OfferEligibility struct {
+	Region           string
+	AccountType      string
+	AccountRule      string
+	Duration         string
+	RequirementsNote *string
+}
+
+type OfferHowToGetStep struct {
+	Title       string
+	Description *string
+}
+
 type OfferSource struct {
 	Kind   string
 	Name   *string
@@ -99,7 +115,6 @@ type OfferVerification struct {
 	Score         *int32
 	Success7d     int32
 	Fail7d        int32
-	FailReasons   []FailReasonStat
 	CheckStatus   *string
 	CheckContext  *CheckContext
 }
@@ -149,6 +164,14 @@ type MerchantFilter struct {
 	Query    string
 }
 
+type MerchantProfilePageResult struct {
+	Items   []MerchantProfile
+	Total   int64
+	Limit   int
+	Offset  int
+	HasMore bool
+}
+
 type OfferFilter struct {
 	Page              Page
 	MerchantID        *uuid.UUID
@@ -189,11 +212,24 @@ type MerchantOffersResult struct {
 	HasMore  bool
 }
 
+type RecentOffersData struct {
+	VerifiedToday  int64
+	MerchantsCount int64
+	Candidates     []Offer
+}
+
 type RecentOffersResult struct {
 	VerifiedToday  int64
 	MerchantsCount int64
 	JustNow        []Offer
 	EarlierToday   []Offer
+}
+
+type SearchCatalogData struct {
+	Merchants      []MerchantSummary
+	MerchantsTotal int64
+	Offers         []Offer
+	OffersTotal    int64
 }
 
 type SearchResult struct {
@@ -228,61 +264,4 @@ type DidYouMean struct {
 type SearchSuggestResult struct {
 	Items      []SearchSuggestItem
 	DidYouMean *DidYouMean
-}
-
-type OfferValuePatch struct {
-	Kind         string
-	Value        Change[*string]
-	Currency     Change[*string]
-	DurationDays Change[*int32]
-	Label        Change[*string]
-}
-
-type OfferConditionsPatch struct {
-	CustomerType     string
-	Platform         string
-	MinOrderMinor    Change[*int64]
-	MinOrderCurrency Change[*string]
-	IncludeProducts  []string
-	ExcludeProducts  []string
-	StackableWith    Change[[]string]
-	RegionAllow      []string
-	RegionDeny       []string
-	Requirements     []string
-}
-
-type OfferAvailabilityPatch struct {
-	Status string
-	Reason Change[*string]
-}
-
-type OfferSourcePatch struct {
-	Kind   string
-	Name   Change[*string]
-	URL    Change[*string]
-	SeenAt Change[*time.Time]
-}
-
-type OfferPatch struct {
-	Title              Change[*string]
-	DescriptionShort   Change[*string]
-	MechanicText       Change[*string]
-	Value              *OfferValuePatch
-	Conditions         *OfferConditionsPatch
-	Availability       Change[*OfferAvailabilityPatch]
-	StartsAt           Change[*time.Time]
-	ExpiresAt          Change[*time.Time]
-	EndedAt            Change[*time.Time]
-	ClockStart         Change[*string]
-	AfterEnd           Change[*string]
-	Gotchas            Change[[]string]
-	Audience           Change[[]string]
-	TargetURL          Change[*string]
-	Source             Change[*OfferSourcePatch]
-	AdMarking          Change[*AdMarking]
-	Lifecycle          *string
-	ChangedNote        Change[*string]
-	ChangeHash         Change[*string]
-	HistoryTitle       *string
-	HistoryDescription Change[*string]
 }

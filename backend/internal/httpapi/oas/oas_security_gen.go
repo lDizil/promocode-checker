@@ -45,7 +45,6 @@ var operationRolesAdminBearer = map[string][]string{
 	ArchiveAdminMerchantOperation:         []string{},
 	GetAdminMerchantOperation:             []string{},
 	HideMerchantOperation:                 []string{},
-	HideOfferOperation:                    []string{},
 	HidePromoCodeOperation:                []string{},
 	ListAdminMerchantsOperation:           []string{},
 	SetAdminMerchantVerificationOperation: []string{},
@@ -76,7 +75,6 @@ func GetRolesForAdminBearer(operation string) []string {
 // operationRolesStaffBearer is a private map storing roles per operation.
 var operationRolesStaffBearer = map[string][]string{
 	UpdateMerchantOperation:  []string{},
-	UpdateOfferOperation:     []string{},
 	UpdatePromoCodeOperation: []string{},
 }
 

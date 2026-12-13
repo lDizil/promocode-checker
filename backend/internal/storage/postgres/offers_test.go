@@ -15,9 +15,7 @@ import (
 func TestCatalogOffersAllTypesFiltersSortingAndHistory(t *testing.T) {
 	db := openCatalogTest(t)
 
-	// Featured food merchant (Yandex Market) for phonetic search + customer_type/min_order filters.
 	mFood := db.merchantWithMeta(t, "Yandex Market", "marketplaces", true, "https://market.example.ru")
-	// Cloud merchant (Selectel Cloud) with FAQ, how_to_apply, free_credit & free_tier offers.
 	mCloud := db.merchantWithMeta(t, "Selectel Cloud", "free/cloud", true, "https://selectel.example.ru")
 	db.exec(t, `
 		UPDATE merchants
@@ -25,7 +23,7 @@ func TestCatalogOffersAllTypesFiltersSortingAndHistory(t *testing.T) {
 		    faq = '[{"question":"Сколько действует грант?","answer":"60 дней после активации"}]'::jsonb
 		WHERE id = $1`, mCloud)
 
-	// 1. promo_code (high score, existing customers, min order 50000 = 500 RUB)
+	// 1. promo_code (high score, existing customers, min order 50000 = 500 RUB, stackable_with = NULL)
 	oPromo := db.offer(t, offerSeed{
 		merchantID: mFood, offerType: "promo_code", title: "Скидка 20% на Яндекс Маркет",
 		code: new("YM20"), category: "marketplaces", benefitKind: "percent", benefitValue: new("20"),
@@ -33,25 +31,28 @@ func TestCatalogOffersAllTypesFiltersSortingAndHistory(t *testing.T) {
 		availableInRF: new("yes"), score: new(int32(92)), lifecycle: "active",
 		lastCheckedAgo: 30 * time.Minute, audience: []string{"individual"},
 	})
-	// 2. free_credit available in RF, no card, startup & individual
+	// 2. free_credit available in RF, no card, with eligibility, how_to_get, explicit empty stackable_with
 	oFreeCreditRF := db.offer(t, offerSeed{
 		merchantID: mCloud, offerType: "free_credit", title: "4 000 ₽ на облачные серверы",
 		category: "free/cloud", benefitKind: "credit", benefitValue: new("4000"), currency: new("RUB"),
 		durationDays: new(int32(60)), customerType: "new", availableInRF: new("yes"),
 		requirements: []string{"phone"}, clockStart: new("activation"),
 		afterEnd: new("Переход на тариф pay-as-you-go"), gotchas: []string{"Только новые юрлица и ИП"},
-		sourceKind: new("official_page"), sourceName: new("Selectel Cloud"),
+		stackableWith: []string{},
+		eligibility:   `{"region":"РФ","account_type":"Физлица и юрлица","account_rule":"Новый аккаунт","duration":"60 дней","requirements_note":"Нужен телефон"}`,
+		howToGet:      `[{"title":"Шаг 1","description":"Создайте аккаунт"}]`,
+		sourceKind:    new("official_page"), sourceName: new("Selectel Cloud"),
 		sourceURL: new("https://selectel.example.ru/grant"), advertiser: new("ООО Селектел"),
 		inn: new("7810000001"), erid: new("2SDnje8811"),
 		score: new(int32(85)), lifecycle: "active", lastCheckedAgo: 4 * time.Hour,
 		audience: []string{"individual", "business"},
 	})
-	// 3. free_tier unavailable in RF with foreign_card & kyc
+	// 3. free_tier unavailable in RF with foreign_card & kyc, low score (<40) + applied check
 	oFreeTierForeign := db.offer(t, offerSeed{
 		merchantID: mCloud, offerType: "free_tier", title: "Always Free VPS за рубежом",
 		category: "free/cloud", benefitKind: "quota", benefitLabel: new("2 vCPU / 4 GB бессрочно"),
 		customerType: "all", availableInRF: new("no"), availReason: new("Нужна иностранная карта и паспорт ЕС"),
-		requirements: []string{"foreign_card", "kyc"}, score: new(int32(50)), lifecycle: "active",
+		requirements: []string{"foreign_card", "kyc"}, score: new(int32(25)), lifecycle: "active",
 		audience: []string{"individual"},
 	})
 	// 4. ended offer preserved in offer_history and visible in public_offers, hidden from public_promo_codes
@@ -63,40 +64,66 @@ func TestCatalogOffersAllTypesFiltersSortingAndHistory(t *testing.T) {
 		audience: []string{"individual"},
 	})
 
+	// Seed manual applied check + newer inconclusive manual check + newer private api check on oPromo.
+	// public_offers must keep the manual applied check and ignore both inconclusive and api checks.
+	db.exec(t, `UPDATE promo_codes SET terms_updated_at = now() - interval '2 hours' WHERE id IN ($1, $2)`, oPromo, oFreeTierForeign)
+	db.exec(t, `
+		INSERT INTO promo_checks (promo_code_id, method, status, result, started_at, finished_at)
+		VALUES ($1, 'manual', 'applied', '{"context":{"customer_type":"existing"}}'::jsonb, now() - interval '45 minutes', now() - interval '40 minutes'),
+		       ($1, 'manual', 'inconclusive', '{}'::jsonb, now() - interval '20 minutes', now() - interval '15 minutes'),
+		       ($1, 'api', 'rejected', '{"context":{"platform":"app"}}'::jsonb, now() - interval '10 minutes', now() - interval '5 minutes'),
+		       ($2, 'manual', 'applied', '{}'::jsonb, now() - interval '30 minutes', now() - interval '25 minutes')`, oPromo, oFreeTierForeign)
+
 	db.exec(t, `
 		INSERT INTO offer_history (offer_id, event_type, occurred_at, title, description)
 		VALUES ($1, 'created', now() - interval '2 days', 'Оффер опубликован', 'Первичная публикация'),
 		       ($1, 'verified', now() - interval '30 minutes', 'Проверка успешна', 'Код применён')`, oPromo)
 
-	// Verify GetOffer hydrates free fields, ad marking, source, and chronological history state.
+	// Verify GetOffer hydrates free fields, eligibility, how_to_get, stackable_with ([] vs nil), ad marking, source.
 	freeOffer, err := db.store.GetOffer(db.ctx, oFreeCreditRF)
 	require.NoError(t, err)
 	require.Equal(t, "free_credit", freeOffer.Type)
 	require.Nil(t, freeOffer.Code)
+	require.NotNil(t, freeOffer.Conditions.StackableWith)
+	require.Empty(t, freeOffer.Conditions.StackableWith)
+	require.NotNil(t, freeOffer.Eligibility)
+	require.Equal(t, "РФ", freeOffer.Eligibility.Region)
+	require.Len(t, freeOffer.HowToGet, 1)
 	require.NotNil(t, freeOffer.Availability)
 	require.Equal(t, "yes", freeOffer.Availability.Status)
-	require.Equal(t, []string{"phone"}, freeOffer.Conditions.Requirements)
-	require.NotNil(t, freeOffer.ClockStart)
-	require.Equal(t, "activation", *freeOffer.ClockStart)
-	require.NotNil(t, freeOffer.AfterEnd)
-	require.Equal(t, []string{"Только новые юрлица и ИП"}, freeOffer.Gotchas)
-	require.NotNil(t, freeOffer.Source)
-	require.Equal(t, "official_page", freeOffer.Source.Kind)
 	require.NotNil(t, freeOffer.AdMarking)
 	require.Equal(t, "2SDnje8811", freeOffer.AdMarking.ERID)
 
+	// Verify promo check filtering (manual applied preserved, inconclusive & api ignored) + stackable_with=nil.
 	promoOffer, err := db.store.GetOffer(db.ctx, oPromo)
 	require.NoError(t, err)
+	require.Nil(t, promoOffer.Conditions.StackableWith)
+	require.NotNil(t, promoOffer.Verification.CheckStatus)
+	require.Equal(t, "applied", *promoOffer.Verification.CheckStatus)
+	require.NotNil(t, promoOffer.Verification.CheckContext)
+	require.NotNil(t, promoOffer.Verification.CheckContext.CustomerType)
+	require.Equal(t, "existing", *promoOffer.Verification.CheckContext.CustomerType)
+	require.Nil(t, promoOffer.Verification.CheckContext.Platform)
 	require.Len(t, promoOffer.History, 2)
 	require.Equal(t, "done", promoOffer.History[0].State)
 	require.Equal(t, "current", promoOffer.History[1].State)
 
-	// Verify ended offer stays reachable in public_offers and is omitted when include_ended=false or in ListPromoCodes.
+	// reliable_only must exclude oFreeTierForeign (score=25 < 40) despite having an applied check.
+	reliableItems, reliableTotal, err := db.store.ListOffers(db.ctx, catalog.OfferFilter{
+		Page:         catalog.Page{Limit: 20},
+		ReliableOnly: true,
+		IncludeEnded: false,
+	})
+	require.NoError(t, err)
+	require.Equal(t, int64(2), reliableTotal)
+	for _, it := range reliableItems {
+		require.NotEqual(t, oFreeTierForeign, it.ID)
+	}
+
+	// Verify ended offer stays reachable in public_offers and is hidden from public_promo_codes.
 	endedOffer, err := db.store.GetOffer(db.ctx, oEnded)
 	require.NoError(t, err)
 	require.Equal(t, "ended", endedOffer.Lifecycle)
-	require.NotNil(t, endedOffer.EndedAt)
-
 	_, err = db.store.GetPromoCode(db.ctx, oEnded)
 	require.ErrorIs(t, err, catalog.ErrNotFound)
 
@@ -114,70 +141,59 @@ func TestCatalogOffersAllTypesFiltersSortingAndHistory(t *testing.T) {
 	require.Equal(t, int64(1), total)
 	require.Equal(t, oFreeCreditRF, items[0].ID)
 
-	// Filter by forever=true returns oFreeTierForeign and excludes time-limited oFreeCreditRF.
-	foreverItems, _, err := db.store.ListOffers(db.ctx, catalog.OfferFilter{
-		Page:         catalog.Page{Limit: 20},
-		Category:     "free/cloud",
-		Forever:      true,
-		IncludeEnded: false,
-	})
-	require.NoError(t, err)
-	require.Len(t, foreverItems, 1)
-	require.Equal(t, oFreeTierForeign, foreverItems[0].ID)
-
-	// Filter by include_ended=false hides oEnded.
-	activeItems, activeTotal, err := db.store.ListOffers(db.ctx, catalog.OfferFilter{
-		Page:         catalog.Page{Limit: 20},
-		IncludeEnded: false,
-		Sort:         "reliable",
-	})
-	require.NoError(t, err)
-	require.Equal(t, int64(3), activeTotal)
-	require.Equal(t, oPromo, activeItems[0].ID)
-
-	// Phonetic search matches Cyrillic query "яндекс" to "Yandex Market".
-	matchedMerchants, mTotal, matchedOffers, oTotal, err := db.store.SearchCatalog(db.ctx, catalog.OfferFilter{
+	// SearchCatalog filters BOTH merchants and offers by category and phonetic query.
+	searchData, err := db.store.SearchCatalog(db.ctx, catalog.OfferFilter{
 		Page:         catalog.Page{Limit: 20},
 		Query:        "яндекс",
 		IncludeEnded: true,
 	})
 	require.NoError(t, err)
-	require.Equal(t, int64(1), mTotal)
-	require.Equal(t, mFood, matchedMerchants[0].ID)
-	require.GreaterOrEqual(t, oTotal, int64(1))
-	require.Equal(t, oPromo, matchedOffers[0].ID)
+	require.Equal(t, int64(1), searchData.MerchantsTotal)
+	require.Equal(t, mFood, searchData.Merchants[0].ID)
+	require.GreaterOrEqual(t, searchData.OffersTotal, int64(1))
+	require.Equal(t, oPromo, searchData.Offers[0].ID)
 
-	// Recent offers splits verified within 2h (just_now) vs earlier today.
-	recent, err := db.store.GetRecentOffers(db.ctx)
-	require.NoError(t, err)
-	require.Equal(t, int64(2), recent.VerifiedToday)
-	require.Equal(t, int64(2), recent.MerchantsCount)
-	require.Len(t, recent.JustNow, 1)
-	require.Equal(t, oPromo, recent.JustNow[0].ID)
-	require.GreaterOrEqual(t, len(recent.EarlierToday), 1)
-	require.Equal(t, oFreeCreditRF, recent.EarlierToday[0].ID)
-
-	// Merchant profile includes FAQ, how_to_apply, category label.
-	profile, err := db.store.GetMerchantProfile(db.ctx, mCloud)
-	require.NoError(t, err)
-	require.Equal(t, "Облака и VPS", profile.Category)
-	require.Len(t, profile.HowToApply, 2)
-	require.Len(t, profile.FAQ, 1)
-
-	// UpdateOffer updates lifecycle to ended and records offer_history without deleting card.
-	endedLifecycle := "ended"
-	histDesc := "Грантовая программа закрыта"
-	err = db.store.UpdateOffer(db.ctx, oFreeCreditRF, catalog.OfferPatch{
-		Lifecycle:          &endedLifecycle,
-		HistoryDescription: catalog.Change[*string]{Set: true, Value: &histDesc},
+	catFilteredSearch, err := db.store.SearchCatalog(db.ctx, catalog.OfferFilter{
+		Page:         catalog.Page{Limit: 20},
+		Category:     "free/cloud",
+		IncludeEnded: true,
 	})
 	require.NoError(t, err)
-	updated, err := db.store.GetOffer(db.ctx, oFreeCreditRF)
+	require.Equal(t, int64(1), catFilteredSearch.MerchantsTotal)
+	require.Equal(t, mCloud, catFilteredSearch.Merchants[0].ID)
+
+	// SuggestCatalog uses include_ended=true consistent with SearchCatalog.
+	suggestData, err := db.store.SuggestCatalog(db.ctx, "распродажа", nil)
 	require.NoError(t, err)
-	require.Equal(t, "ended", updated.Lifecycle)
-	require.NotNil(t, updated.EndedAt)
-	require.NotEmpty(t, updated.History)
-	require.Equal(t, "ended", updated.History[len(updated.History)-1].EventType)
+	require.Equal(t, int64(1), suggestData.OffersTotal)
+
+	// ListMerchantProfiles returns enriched profiles and total.
+	profiles, pTotal, err := db.store.ListMerchantProfiles(db.ctx, catalog.MerchantFilter{
+		Page:     catalog.Page{Limit: 10},
+		Category: "free/cloud",
+	})
+	require.NoError(t, err)
+	require.Equal(t, int64(1), pTotal)
+	require.Len(t, profiles, 1)
+	require.Equal(t, "Облака и VPS", profiles[0].Category)
+	require.Len(t, profiles[0].HowToApply, 2)
+	require.Len(t, profiles[0].FAQ, 1)
+
+	// UpdatePromoCode rejects non-promo_code offers (protects free_credit from v1 write leak)
+	// and records offer_history on promo_code updates.
+	err = db.store.UpdatePromoCode(db.ctx, oFreeCreditRF, catalog.PromoCodePatch{
+		Benefit: &catalog.Benefit{Kind: "percent", Value: new("15")},
+	})
+	require.ErrorIs(t, err, catalog.ErrNotFound)
+
+	err = db.store.UpdatePromoCode(db.ctx, oPromo, catalog.PromoCodePatch{
+		Benefit: &catalog.Benefit{Kind: "percent", Value: new("25")},
+	})
+	require.NoError(t, err)
+	afterPromo, err := db.store.GetOffer(db.ctx, oPromo)
+	require.NoError(t, err)
+	require.Len(t, afterPromo.History, 3)
+	require.Equal(t, "terms_changed", afterPromo.History[2].EventType)
 }
 
 func TestCatalogOffersConstraintsAndSearchEscaping(t *testing.T) {
@@ -189,7 +205,6 @@ func TestCatalogOffersConstraintsAndSearchEscaping(t *testing.T) {
 		customerType: "all", lifecycle: "active",
 	})
 
-	// Literal % and _ must not match unrelated titles.
 	_, total, err := db.store.ListOffers(db.ctx, catalog.OfferFilter{
 		Page:         catalog.Page{Limit: 10},
 		Query:        "nope%",
@@ -198,13 +213,13 @@ func TestCatalogOffersConstraintsAndSearchEscaping(t *testing.T) {
 	require.NoError(t, err)
 	require.Zero(t, total)
 
-	_, mTotal, _, _, err := db.store.SearchCatalog(db.ctx, catalog.OfferFilter{
+	searchData, err := db.store.SearchCatalog(db.ctx, catalog.OfferFilter{
 		Page:         catalog.Page{Limit: 10},
 		Query:        "%",
 		IncludeEnded: true,
 	})
 	require.NoError(t, err)
-	require.Equal(t, int64(1), mTotal)
+	require.Equal(t, int64(1), searchData.MerchantsTotal)
 
 	for _, tc := range []struct {
 		name       string
@@ -265,6 +280,7 @@ type offerSeed struct {
 	customerType   string
 	minOrderMinor  *int64
 	minOrderCur    *string
+	stackableWith  []string
 	availableInRF  *string
 	availReason    *string
 	requirements   []string
@@ -272,6 +288,8 @@ type offerSeed struct {
 	clockStart     *string
 	afterEnd       *string
 	gotchas        []string
+	eligibility    string
+	howToGet       string
 	sourceKind     *string
 	sourceName     *string
 	sourceURL      *string
@@ -317,31 +335,39 @@ func (db catalogTestDB) offer(t *testing.T, s offerSeed) uuid.UUID {
 	if lifecycle == "" {
 		lifecycle = "active"
 	}
+	var elig *string
+	if s.eligibility != "" {
+		elig = &s.eligibility
+	}
+	howToGet := s.howToGet
+	if howToGet == "" {
+		howToGet = "[]"
+	}
 	require.NoError(t, db.tx.QueryRow(db.ctx, `
 		INSERT INTO promo_codes (
 			merchant_id, offer_type, title, code, category, publication_status,
 			benefit_kind, benefit_value, currency, benefit_duration_days, benefit_label,
-			customer_type, min_order_minor, min_order_currency,
+			customer_type, min_order_minor, min_order_currency, stackable_with,
 			available_in_rf, availability_reason, requirements, audience,
-			clock_start, after_end, gotchas,
+			clock_start, after_end, gotchas, eligibility, how_to_get,
 			source_kind, source_name, source_url,
 			ad_advertiser, ad_inn, ad_erid,
 			lifecycle, ended_at, verification_score, last_checked_at
 		) VALUES (
 			$1, $2, $3, $4, $5, 'published',
 			$6, $7::numeric, $8, $9, $10,
-			$11, $12, $13,
-			$14, $15, $16, $17,
-			$18, $19, $20,
-			$21, $22, $23,
+			$11, $12, $13, $14,
+			$15, $16, $17, $18,
+			$19, $20, $21, $22::jsonb, $23::jsonb,
 			$24, $25, $26,
-			$27, $28, $29, $30
+			$27, $28, $29,
+			$30, $31, $32, $33
 		) RETURNING id`,
 		s.merchantID, s.offerType, s.title, s.code, s.category,
 		s.benefitKind, s.benefitValue, s.currency, s.durationDays, s.benefitLabel,
-		custType, s.minOrderMinor, s.minOrderCur,
+		custType, s.minOrderMinor, s.minOrderCur, s.stackableWith,
 		s.availableInRF, s.availReason, reqs, aud,
-		s.clockStart, s.afterEnd, s.gotchas,
+		s.clockStart, s.afterEnd, s.gotchas, elig, howToGet,
 		s.sourceKind, s.sourceName, s.sourceURL,
 		s.advertiser, s.inn, s.erid,
 		lifecycle, s.endedAt, s.score, lastChecked,

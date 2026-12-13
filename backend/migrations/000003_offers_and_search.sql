@@ -36,6 +36,8 @@ ALTER TABLE promo_codes
     ADD COLUMN clock_start text CHECK (clock_start IN ('registration', 'activation')),
     ADD COLUMN after_end text CHECK (after_end IS NULL OR btrim(after_end) <> ''),
     ADD COLUMN gotchas text[],
+    ADD COLUMN eligibility jsonb CHECK (eligibility IS NULL OR jsonb_typeof(eligibility) = 'object'),
+    ADD COLUMN how_to_get jsonb NOT NULL DEFAULT '[]'::jsonb CHECK (jsonb_typeof(how_to_get) = 'array'),
     ADD COLUMN source_kind text CHECK (source_kind IN ('partner_api', 'official_page', 'partner_channel', 'user_submission', 'user_forward')),
     ADD COLUMN source_name text CHECK (source_name IS NULL OR btrim(source_name) <> ''),
     ADD COLUMN source_seen_at timestamptz CHECK (
@@ -250,6 +252,7 @@ SELECT p.id, m.id AS merchant_id, m.name AS merchant_name, m.site_url AS merchan
                  AND p.ended_at < TIMESTAMPTZ '10000-01-01 00:00:00+00'
             THEN p.ended_at END AS ended_at,
        p.clock_start, p.after_end, p.gotchas,
+       p.eligibility, p.how_to_get,
        p.source_kind, p.source_name, p.source_url,
        CASE WHEN p.source_seen_at >= TIMESTAMPTZ '0001-01-01 00:00:00+00'
                  AND p.source_seen_at < TIMESTAMPTZ '10000-01-01 00:00:00+00'
@@ -300,9 +303,10 @@ LEFT JOIN LATERAL (
                 THEN pc.result #>> '{context,platform}' END AS platform
     FROM promo_checks AS pc
     WHERE pc.promo_code_id = p.id
+      AND pc.method = 'manual'
       AND pc.started_at >= p.terms_updated_at
       AND pc.finished_at <= read_clock.as_of
-      AND pc.status IN ('applied', 'rejected', 'inconclusive')
+      AND pc.status IN ('applied', 'rejected')
     ORDER BY pc.finished_at DESC, pc.id
     LIMIT 1
 ) AS c ON true
@@ -318,7 +322,39 @@ WHERE p.publication_status = 'published'
         AND f.scope = 'promo_code' AND f.scope_id = p.id
   );
 
+CREATE VIEW public_merchant_profiles AS
+SELECT pm.id, pm.name, pm.site_url, pm.description, pm.verification_enabled,
+       m.logo_url, m.featured, m.how_to_apply, m.faq,
+       COALESCE(
+           m.category,
+           (SELECT po.category
+            FROM public_offers AS po
+            WHERE po.merchant_id = pm.id AND po.effective_lifecycle IN ('active', 'changed')
+            GROUP BY po.category
+            ORDER BY count(*) DESC, po.category ASC
+            LIMIT 1),
+           'other'
+       )::text AS category_slug,
+       (SELECT count(*)
+        FROM public_offers AS po
+        WHERE po.merchant_id = pm.id AND po.effective_lifecycle IN ('active', 'changed'))::bigint AS offer_count,
+       (SELECT max(po.effective_last_checked_at)
+        FROM public_offers AS po
+        WHERE po.merchant_id = pm.id) AS updated_at,
+       COALESCE(
+           (SELECT max(po.effective_last_checked_at)
+            FROM public_offers AS po
+            WHERE po.merchant_id = pm.id
+              AND (po.verification_score >= 40 OR (po.verification_score IS NULL AND po.check_status = 'applied'))),
+           (SELECT max(po.ended_at)
+            FROM public_offers AS po
+            WHERE po.merchant_id = pm.id)
+       ) AS last_working_code_at
+FROM public_merchants AS pm
+JOIN merchants AS m ON m.id = pm.id;
+
 -- +goose Down
+DROP VIEW public_merchant_profiles;
 DROP VIEW public_offers;
 
 CREATE OR REPLACE VIEW public_promo_codes AS
@@ -431,6 +467,8 @@ ALTER TABLE promo_codes
     DROP COLUMN source_seen_at,
     DROP COLUMN source_name,
     DROP COLUMN source_kind,
+    DROP COLUMN how_to_get,
+    DROP COLUMN eligibility,
     DROP COLUMN gotchas,
     DROP COLUMN after_end,
     DROP COLUMN clock_start,

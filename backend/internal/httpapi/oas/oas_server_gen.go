@@ -39,10 +39,6 @@ type Handler interface {
 	//
 	// DELETE /api/v1/merchants/{id}
 	HideMerchant(ctx context.Context, params HideMerchantParams) (HideMerchantRes, error)
-	// HideOffer implements hideOffer operation.
-	//
-	// DELETE /api/v1/offers/{id}
-	HideOffer(ctx context.Context, params HideOfferParams) (HideOfferRes, error)
 	// HidePromoCode implements hidePromoCode operation.
 	//
 	// DELETE /api/v1/promocodes/{id}
@@ -97,14 +93,6 @@ type Handler interface {
 	//
 	// PATCH /api/v1/merchants/{id}
 	UpdateMerchant(ctx context.Context, req *MerchantPatch, params UpdateMerchantParams) (UpdateMerchantRes, error)
-	// UpdateOffer implements updateOffer operation.
-	//
-	// Обновление полей и жизненного цикла оффера с
-	// фиксацией в истории изменений. Размер JSON-тела не более
-	// 64 КиБ.
-	//
-	// PATCH /api/v1/offers/{id}
-	UpdateOffer(ctx context.Context, req *OfferPatch, params UpdateOfferParams) (UpdateOfferRes, error)
 	// UpdatePromoCode implements updatePromoCode operation.
 	//
 	// Размер JSON-тела не более 64 КиБ.

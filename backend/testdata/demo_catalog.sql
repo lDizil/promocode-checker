@@ -8,7 +8,7 @@ VALUES
      'marketplaces', true, ARRAY['Добавьте подходящие товары в корзину', 'Проверьте начисление кешбэка до оплаты']),
     ('6336e68e-dd21-41db-96a1-e0f8e01118a3', 'Demo Cloud', 'https://cloud.example', 'Облачная платформа в РФ',
      'free/cloud', true, ARRAY['Создайте новый платёжный аккаунт', 'Привяжите карту РФ и активируйте грант']),
-    ('6336e68e-dd21-41db-96a1-e0f8e01118a4', 'Demo Global Cloud', 'https://global-cloud.example', 'Зарубежный облачный провайдер',
+    ('6336e68e-dd21-41db-96a1-e0f8e01118a4', 'Demo Global Cloud', 'https://global-cloud.example', 'Зарубежная облачная платформа',
      'free/cloud', false, NULL),
     ('6336e68e-dd21-41db-96a1-e0f8e01118a5', 'Demo Dev Tools', 'https://devtools.example', 'Инструменты для разработчиков и студентов',
      'free/students', true, ARRAY['Подтвердите статус студента или учебную почту'])
@@ -100,7 +100,7 @@ INSERT INTO promo_codes (
     id, merchant_id, offer_type, title, description_short, mechanic_text, category,
     benefit_kind, benefit_value, currency, benefit_duration_days, benefit_label,
     customer_type, platform, region_allow, requirements, audience,
-    available_in_rf, clock_start, after_end, gotchas, target_url,
+    available_in_rf, clock_start, after_end, gotchas, eligibility, how_to_get, target_url,
     source_kind, source_name, source_url, source_seen_at,
     verification_score, verification_method, last_checked_at, success_7d, fail_7d,
     publication_status, lifecycle, changed_note
@@ -114,6 +114,8 @@ VALUES (
     'new', 'web', ARRAY['RU'], ARRAY['card', 'phone'], ARRAY['individual', 'business'],
     'yes', 'registration', 'После 60 дней потребление становится платным',
     ARRAY['Только новый платёжный аккаунт', 'Не тратится на GPU и Marketplace'],
+    '{"region":"РФ","account_type":"Физлица и юрлица","account_rule":"Только новый платёжный аккаунт","duration":"60 дней с регистрации","requirements_note":"Нужна карта РФ и телефон"}'::jsonb,
+    '[{"title":"Создайте аккаунт","description":"Зарегистрируйтесь и подтвердите телефон"},{"title":"Активируйте грант","description":"Привяжите карту РФ в биллинге"}]'::jsonb,
     'https://cloud.example/grant',
     'official_page', 'Документация Demo Cloud', 'https://cloud.example/docs/grant', clock_timestamp() - interval '1 day',
     92, 'manual', clock_timestamp() - interval '5 hours', 14, 1,

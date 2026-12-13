@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"math"
 	"time"
 
 	"github.com/go-faster/jx"
@@ -14,10 +13,7 @@ import (
 	"github.com/lDizil/promocode-checker/backend/internal/httpapi/oas"
 )
 
-const (
-	errOffersNotConfigured      = "offers service not configured"
-	errOfferWriterNotConfigured = "offer writer not configured"
-)
+const errOffersNotConfigured = "offers service not configured"
 
 type offerBaseQuery struct {
 	limit    int
@@ -57,13 +53,6 @@ func (h *handler) requireOffers() (Offers, bool) {
 		return nil, false
 	}
 	return h.offers, true
-}
-
-func (h *handler) requireOfferWriter() (catalog.OfferWriteRepository, bool) {
-	if h.offerWriter == nil {
-		return nil, false
-	}
-	return h.offerWriter, true
 }
 
 func (h *handler) ListOffers(ctx context.Context, params oas.ListOffersParams) (oas.ListOffersRes, error) {
@@ -200,31 +189,6 @@ func (h *handler) SuggestSearch(ctx context.Context, params oas.SuggestSearchPar
 	}, nil
 }
 
-func (h *handler) UpdateOffer(ctx context.Context, request *oas.OfferPatch, params oas.UpdateOfferParams) (oas.UpdateOfferRes, error) {
-	writer, ok := h.requireOfferWriter()
-	if !ok {
-		return nil, errors.New(errOfferWriterNotConfigured)
-	}
-
-	patch := offerPatchFromOAS(request)
-	if err := writer.UpdateOffer(ctx, params.ID, patch); err != nil {
-		return nil, err
-	}
-	return &oas.UpdateOfferNoContent{}, nil
-}
-
-func (h *handler) HideOffer(ctx context.Context, params oas.HideOfferParams) (oas.HideOfferRes, error) {
-	writer, ok := h.requireOfferWriter()
-	if !ok {
-		return nil, errors.New(errOfferWriterNotConfigured)
-	}
-
-	if err := writer.HideOffer(ctx, params.ID); err != nil {
-		return nil, err
-	}
-	return &oas.HideOfferNoContent{}, nil
-}
-
 func buildOfferFilter(base offerBaseQuery, flags offerFlagQuery) catalog.OfferFilter {
 	includeEnded := true
 	if flags.includeEnded.Set {
@@ -255,82 +219,28 @@ func applyOfferBooleanFlags(filter *catalog.OfferFilter, noCard, noForeignCard, 
 	filter.ReliableOnly = reliableOnly
 }
 
-func offerPatchFromOAS(request *oas.OfferPatch) catalog.OfferPatch {
-	patch := catalog.OfferPatch{
-		Title:              nullableChange(request.Title),
-		DescriptionShort:   nullableChange(request.DescriptionShort),
-		MechanicText:       nullableChange(request.MechanicText),
-		StartsAt:           nullableChange(request.StartsAt),
-		ExpiresAt:          nullableChange(request.ExpiresAt),
-		EndedAt:            nullableChange(request.EndedAt),
-		ClockStart:         nullableStringChange(request.ClockStart),
-		AfterEnd:           nullableChange(request.AfterEnd),
-		Gotchas:            sliceChange(request.Gotchas),
-		Audience:           enumSliceChange(request.Audience),
-		TargetURL:          nullableChange(request.TargetURL),
-		Lifecycle:          optionalString(request.Lifecycle.Get()),
-		ChangedNote:        nullableChange(request.ChangedNote),
-		ChangeHash:         nullableChange(request.ChangeHash),
-		HistoryTitle:       optionalValue(request.HistoryTitle.Get()),
-		HistoryDescription: nullableChange(request.HistoryDescription),
+func merchantFromProfileDTO(m catalog.MerchantProfile) oas.Merchant {
+	faq := make([]oas.MerchantFAQItem, len(m.FAQ))
+	for i, item := range m.FAQ {
+		faq[i] = oas.MerchantFAQItem{Question: item.Question, Answer: item.Answer}
 	}
-	if v, ok := request.Value.Get(); ok {
-		patch.Value = &catalog.OfferValuePatch{
-			Kind:         string(v.Kind),
-			Value:        nullableChange(v.Value),
-			Currency:     nullableChange(v.Currency),
-			DurationDays: int32Change(v.DurationDays),
-			Label:        nullableChange(v.Label),
-		}
-	}
-	if c, ok := request.Conditions.Get(); ok {
-		patch.Conditions = offerConditionsPatchFromOAS(c)
-	}
-	if !request.Availability.IsEmpty() {
-		patch.Availability.Set = true
-		if av, ok := request.Availability.Get(); ok {
-			patch.Availability.Value = &catalog.OfferAvailabilityPatch{
-				Status: string(av.Status),
-				Reason: nullableChange(av.Reason),
-			}
-		}
-	}
-	if !request.Source.IsEmpty() {
-		patch.Source.Set = true
-		if src, ok := request.Source.Get(); ok {
-			patch.Source.Value = &catalog.OfferSourcePatch{
-				Kind:   string(src.Kind),
-				Name:   nullableChange(src.Name),
-				URL:    nullableChange(src.URL),
-				SeenAt: nullableChange(src.SeenAt),
-			}
-		}
-	}
-	if !request.AdMarking.IsEmpty() {
-		patch.AdMarking.Set = true
-		if ad, ok := request.AdMarking.Get(); ok {
-			patch.AdMarking.Value = &catalog.AdMarking{
-				Advertiser: ad.Advertiser,
-				INN:        ad.Inn,
-				ERID:       ad.Erid,
-			}
-		}
-	}
-	return patch
-}
-
-func offerConditionsPatchFromOAS(c oas.OfferConditionsPatch) *catalog.OfferConditionsPatch {
-	return &catalog.OfferConditionsPatch{
-		CustomerType:     string(c.CustomerType),
-		Platform:         string(c.Platform),
-		MinOrderMinor:    nullableChange(c.MinOrderMinor),
-		MinOrderCurrency: nullableChange(c.MinOrderCurrency),
-		IncludeProducts:  c.IncludeProducts,
-		ExcludeProducts:  c.ExcludeProducts,
-		StackableWith:    stringArrayChange(c.StackableWith),
-		RegionAllow:      c.RegionAllow,
-		RegionDeny:       c.RegionDeny,
-		Requirements:     stringSlice(c.Requirements),
+	return oas.Merchant{
+		ID:                  m.ID,
+		Name:                m.Name,
+		SiteURL:             m.SiteURL,
+		Description:         optDTO(m.Description, oas.NewOptString),
+		Slug:                oas.NewOptString(m.Slug),
+		LogoURL:             optNilString(m.LogoURL),
+		Category:            oas.NewOptString(m.Category),
+		CategorySlug:        oas.NewOptString(m.CategorySlug),
+		OfferCount:          oas.NewOptInt64(m.OfferCount),
+		Featured:            oas.NewOptBool(m.Featured),
+		UpdatedAt:           optNilDateTime(m.UpdatedAt),
+		HowToApply:          nonNilSlice(m.HowToApply),
+		Faq:                 faq,
+		LastWorkingCodeAt:   optNilDateTime(m.LastWorkingCodeAt),
+		VerificationEnabled: m.VerificationEnabled,
+		VerificationMessage: verificationMessageOpt(m.VerificationEnabled),
 	}
 }
 
@@ -369,6 +279,9 @@ func offerDTO(o catalog.Offer) oas.Offer {
 		ClockStart:          nilClockStart(o.ClockStart),
 		AfterEnd:            nilString(o.AfterEnd),
 		Gotchas:             nonNilSlice(o.Gotchas),
+		Eligibility:         nilOfferEligibility(o.Eligibility),
+		HowToGet:            howToGetDTOs(o.HowToGet),
+		FailReasons:         failReasonsDTOs(o.FailReasons),
 		Audience:            enumSlice[oas.OfferAudience](o.Audience),
 		Source:              nilOfferSource(o.Source),
 		ApplyURL:            o.ApplyURL,
@@ -403,28 +316,43 @@ func offerConditionsDTO(c catalog.OfferConditions) oas.OfferConditions {
 		MinOrderCurrency:  nilString(c.MinOrderCurrency),
 		CategoriesInclude: nonNilSlice(c.CategoriesInclude),
 		CategoriesExclude: nonNilSlice(c.CategoriesExclude),
-		StackableWith:     nonNilSlice(c.StackableWith),
-		RegionAllow:       nonNilSlice(c.RegionAllow),
-		RegionDeny:        nonNilSlice(c.RegionDeny),
-		Requirements:      enumSlice[oas.OfferRequirement](c.Requirements),
+		// Preserve nil as JSON null ("unknown stackability") vs empty slice ("not stackable").
+		StackableWith: c.StackableWith,
+		RegionAllow:   nonNilSlice(c.RegionAllow),
+		RegionDeny:    nonNilSlice(c.RegionDeny),
+		Requirements:  enumSlice[oas.OfferRequirement](c.Requirements),
 	}
 }
 
 func offerVerificationDTO(v catalog.OfferVerification) oas.OfferVerification {
-	reasons := make([]oas.FailReasonStat, len(v.FailReasons))
-	for i, r := range v.FailReasons {
-		reasons[i] = oas.FailReasonStat{Reason: r.Reason, Count: r.Count}
-	}
 	return oas.OfferVerification{
 		LastCheckedAt: nilDateTime(v.LastCheckedAt),
 		Method:        nilVerificationMethod(v.Method),
 		Score:         nilInt32(v.Score),
 		Success7d:     int(v.Success7d),
 		Fail7d:        int(v.Fail7d),
-		FailReasons:   reasons,
 		CheckStatus:   nilCheckStatus(v.CheckStatus),
-		CheckContext:  nilCheckContext(v.CheckContext),
+		CheckContext:  nilOfferCheckContext(v.CheckContext),
 	}
+}
+
+func failReasonsDTOs(items []catalog.FailReasonStat) []oas.FailReasonStat {
+	out := make([]oas.FailReasonStat, len(items))
+	for i, r := range items {
+		out[i] = oas.FailReasonStat{Reason: r.Reason, Count: r.Count}
+	}
+	return out
+}
+
+func howToGetDTOs(items []catalog.OfferHowToGetStep) []oas.OfferHowToGetStep {
+	out := make([]oas.OfferHowToGetStep, len(items))
+	for i, step := range items {
+		out[i] = oas.OfferHowToGetStep{
+			Title:       step.Title,
+			Description: nilString(step.Description),
+		}
+	}
+	return out
 }
 
 func offerHistoryDTOs(items []catalog.OfferHistoryItem) []oas.OfferHistoryItem {
@@ -546,71 +474,6 @@ func nonNilSlice[T any](in []T) []T {
 	return in
 }
 
-func sliceChange(in []string) catalog.Change[[]string] {
-	if in == nil {
-		return catalog.Change[[]string]{}
-	}
-	return catalog.Change[[]string]{Set: true, Value: in}
-}
-
-func enumSliceChange[T ~string](in []T) catalog.Change[[]string] {
-	if in == nil {
-		return catalog.Change[[]string]{}
-	}
-	return catalog.Change[[]string]{Set: true, Value: enumToStrings(in)}
-}
-
-func enumToStrings[T ~string](in []T) []string {
-	out := make([]string, len(in))
-	for i, v := range in {
-		out[i] = string(v)
-	}
-	return out
-}
-
-func stringArrayChange(value oas.OptNilStringArray) catalog.Change[[]string] {
-	if value.IsEmpty() {
-		return catalog.Change[[]string]{}
-	}
-	v, ok := value.Get()
-	if !ok {
-		return catalog.Change[[]string]{Set: true}
-	}
-	return catalog.Change[[]string]{Set: true, Value: v}
-}
-
-func nullableStringChange[T ~string](value interface {
-	Get() (T, bool)
-	IsEmpty() bool
-},
-) catalog.Change[*string] {
-	if value.IsEmpty() {
-		return catalog.Change[*string]{}
-	}
-	v, ok := value.Get()
-	if !ok {
-		return catalog.Change[*string]{Set: true}
-	}
-	s := string(v)
-	return catalog.Change[*string]{Set: true, Value: &s}
-}
-
-func int32Change(value oas.OptNilInt) catalog.Change[*int32] {
-	if value.IsEmpty() {
-		return catalog.Change[*int32]{}
-	}
-	v, ok := value.Get()
-	if !ok {
-		return catalog.Change[*int32]{Set: true}
-	}
-	if v < math.MinInt32 || v > math.MaxInt32 {
-		invalid := int32(-1)
-		return catalog.Change[*int32]{Set: true, Value: &invalid}
-	}
-	converted := int32(v)
-	return catalog.Change[*int32]{Set: true, Value: &converted}
-}
-
 func rawMapValues[M ~map[string]jx.Raw](raw json.RawMessage) (M, bool) {
 	if len(raw) == 0 || string(raw) == "null" {
 		return nil, false
@@ -631,6 +494,20 @@ func optNilUUID(v *uuid.UUID) oas.OptNilUUID {
 		return oas.OptNilUUID{Set: true, Null: true}
 	}
 	return oas.NewOptNilUUID(*v)
+}
+
+func optNilString(v *string) oas.OptNilString {
+	if v == nil {
+		return oas.OptNilString{Set: true, Null: true}
+	}
+	return oas.NewOptNilString(*v)
+}
+
+func optNilDateTime(v *time.Time) oas.OptNilDateTime {
+	if v == nil {
+		return oas.OptNilDateTime{Set: true, Null: true}
+	}
+	return oas.NewOptNilDateTime(v.UTC())
 }
 
 func nilString(v *string) oas.NilString {
@@ -689,13 +566,40 @@ func nilCheckStatus(v *string) oas.NilCheckStatus {
 	return oas.NewNilCheckStatus(oas.CheckStatus(*v))
 }
 
-func nilCheckContext(v *catalog.CheckContext) oas.NilCheckContext {
+func nilCustomerType(v *string) oas.NilCustomerType {
 	if v == nil {
-		return oas.NilCheckContext{Null: true}
+		return oas.NilCustomerType{Null: true}
 	}
-	return oas.NewNilCheckContext(oas.CheckContext{
-		CustomerType: optStringAs(v.CustomerType, oas.NewOptCustomerType),
-		Platform:     optStringAs(v.Platform, oas.NewOptPlatform),
+	return oas.NewNilCustomerType(oas.CustomerType(*v))
+}
+
+func nilPlatform(v *string) oas.NilPlatform {
+	if v == nil {
+		return oas.NilPlatform{Null: true}
+	}
+	return oas.NewNilPlatform(oas.Platform(*v))
+}
+
+func nilOfferCheckContext(v *catalog.CheckContext) oas.NilOfferCheckContext {
+	if v == nil {
+		return oas.NilOfferCheckContext{Null: true}
+	}
+	return oas.NewNilOfferCheckContext(oas.OfferCheckContext{
+		CustomerType: nilCustomerType(v.CustomerType),
+		Platform:     nilPlatform(v.Platform),
+	})
+}
+
+func nilOfferEligibility(v *catalog.OfferEligibility) oas.NilOfferEligibility {
+	if v == nil {
+		return oas.NilOfferEligibility{Null: true}
+	}
+	return oas.NewNilOfferEligibility(oas.OfferEligibility{
+		Region:           v.Region,
+		AccountType:      v.AccountType,
+		AccountRule:      v.AccountRule,
+		Duration:         v.Duration,
+		RequirementsNote: nilString(v.RequirementsNote),
 	})
 }
 

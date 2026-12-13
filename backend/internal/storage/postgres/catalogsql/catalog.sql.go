@@ -242,6 +242,7 @@ SELECT id, benefit_kind, COALESCE(benefit_value::text, '')::text AS benefit_valu
        include_products, exclude_products, valid_from, valid_until, terms_updated_at
 FROM promo_codes
 WHERE id = $1
+  AND offer_type = 'promo_code'
 FOR UPDATE
 `
 
@@ -341,6 +342,7 @@ SET benefit_kind = CASE WHEN $1::boolean THEN $2::text ELSE p.benefit_kind END,
         ELSE p.terms_updated_at
     END
 WHERE p.id = $18
+  AND p.offer_type = 'promo_code'
 RETURNING p.id, p.terms_updated_at
 `
 

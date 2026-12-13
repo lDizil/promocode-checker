@@ -35,7 +35,7 @@ func TestGooseAppliesAndRollsBackCoreSchema(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertAppliedVersions(t, got, 1, 2, 3)
-	assertDomainRelations(t, db, 9)
+	assertDomainRelations(t, db, 10)
 	assertCatalogForeignKeys(t, db, 3)
 	assertAdminMerchantsSchema(t, db, true)
 	assertOffersAndSearchSchema(t, db, true)
@@ -49,7 +49,7 @@ func TestGooseAppliesAndRollsBackCoreSchema(t *testing.T) {
 		t.Fatalf("second up applied %d migrations", len(got))
 	}
 
-	for _, view := range []string{"public_merchants", "public_promo_codes", "public_offers"} {
+	for _, view := range []string{"public_merchants", "public_promo_codes", "public_offers", "public_merchant_profiles"} {
 		t.Run(view+" missing", func(t *testing.T) {
 			name := pgx.Identifier{view}.Sanitize()
 			if _, execErr := db.ExecContext(t.Context(), "ALTER VIEW "+name+" RENAME TO missing_view"); execErr != nil {
@@ -115,7 +115,7 @@ func TestGooseAppliesAndRollsBackCoreSchema(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertAppliedVersions(t, got, 1, 2, 3)
-	assertDomainRelations(t, db, 9)
+	assertDomainRelations(t, db, 10)
 	assertAdminMerchantsSchema(t, db, true)
 	assertOffersAndSearchSchema(t, db, true)
 	assertReadiness(t, pool, true)
@@ -280,7 +280,7 @@ func assertDomainRelations(t *testing.T, db *sql.DB, want int) {
 		FROM information_schema.tables
 		WHERE table_schema = current_schema() AND table_name IN
 			('merchants', 'promo_codes', 'promo_checks', 'feature_flags', 'users', 'offer_history',
-			 'public_merchants', 'public_promo_codes', 'public_offers')
+			 'public_merchants', 'public_promo_codes', 'public_offers', 'public_merchant_profiles')
 	`).Scan(&got); err != nil {
 		t.Fatal(err)
 	}
@@ -309,12 +309,13 @@ func assertOffersAndSearchSchema(t *testing.T, db *sql.DB, wantPresent bool) {
 	t.Helper()
 
 	var (
-		hasOfferTypeCol     bool
-		hasLifecycleCol     bool
-		hasOfferHistoryTbl  bool
-		hasPublicOffersView bool
-		hasPhoneticFunc     bool
-		hasNormalizeFunc    bool
+		hasOfferTypeCol       bool
+		hasLifecycleCol       bool
+		hasOfferHistoryTbl    bool
+		hasPublicOffersView   bool
+		hasPublicProfilesView bool
+		hasPhoneticFunc       bool
+		hasNormalizeFunc      bool
 	)
 	if err := db.QueryRowContext(t.Context(), `
 		SELECT EXISTS (
@@ -334,6 +335,10 @@ func assertOffersAndSearchSchema(t *testing.T, db *sql.DB, wantPresent bool) {
 			WHERE table_schema = current_schema() AND table_name = 'public_offers'
 		),
 		EXISTS (
+			SELECT 1 FROM information_schema.views
+			WHERE table_schema = current_schema() AND table_name = 'public_merchant_profiles'
+		),
+		EXISTS (
 			SELECT 1 FROM pg_proc AS p
 			JOIN pg_namespace AS n ON n.oid = p.pronamespace
 			WHERE n.nspname = current_schema() AND p.proname = 'search_phonetic_text'
@@ -343,7 +348,7 @@ func assertOffersAndSearchSchema(t *testing.T, db *sql.DB, wantPresent bool) {
 			JOIN pg_namespace AS n ON n.oid = p.pronamespace
 			WHERE n.nspname = current_schema() AND p.proname = 'normalize_search_text'
 		)
-	`).Scan(&hasOfferTypeCol, &hasLifecycleCol, &hasOfferHistoryTbl, &hasPublicOffersView, &hasPhoneticFunc, &hasNormalizeFunc); err != nil {
+	`).Scan(&hasOfferTypeCol, &hasLifecycleCol, &hasOfferHistoryTbl, &hasPublicOffersView, &hasPublicProfilesView, &hasPhoneticFunc, &hasNormalizeFunc); err != nil {
 		t.Fatal(err)
 	}
 
@@ -351,11 +356,12 @@ func assertOffersAndSearchSchema(t *testing.T, db *sql.DB, wantPresent bool) {
 		hasLifecycleCol != wantPresent ||
 		hasOfferHistoryTbl != wantPresent ||
 		hasPublicOffersView != wantPresent ||
+		hasPublicProfilesView != wantPresent ||
 		hasPhoneticFunc != wantPresent ||
 		hasNormalizeFunc != wantPresent {
 		t.Fatalf(
-			"migration 000003 schema mismatch (wantPresent=%v): offer_type=%v lifecycle=%v offer_history=%v public_offers=%v phonetic=%v normalize=%v",
-			wantPresent, hasOfferTypeCol, hasLifecycleCol, hasOfferHistoryTbl, hasPublicOffersView, hasPhoneticFunc, hasNormalizeFunc,
+			"migration 000003 schema mismatch (wantPresent=%v): offer_type=%v lifecycle=%v offer_history=%v public_offers=%v public_merchant_profiles=%v phonetic=%v normalize=%v",
+			wantPresent, hasOfferTypeCol, hasLifecycleCol, hasOfferHistoryTbl, hasPublicOffersView, hasPublicProfilesView, hasPhoneticFunc, hasNormalizeFunc,
 		)
 	}
 }

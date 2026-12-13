@@ -57,7 +57,6 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	service := catalog.New(store)
 	editor := catalog.NewEditor(store)
 	offers := catalog.NewOfferService(store)
-	offerEditor := catalog.NewOfferEditor(store)
 	adminMerchants := catalog.NewAdminService(store)
 	authenticator, err := auth.NewAuthenticator(auth.Config{
 		StaticAdminToken: cfg.CatalogWriteToken,
@@ -72,7 +71,6 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		Catalog:        service,
 		Offers:         offers,
 		Writer:         editor,
-		OfferWriter:    offerEditor,
 		AdminMerchants: adminMerchants,
 		Auth:           authenticator,
 		CheckReady: func(ctx context.Context) error {

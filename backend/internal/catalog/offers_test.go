@@ -1,7 +1,6 @@
 package catalog
 
 import (
-	"context"
 	"strings"
 	"testing"
 	"time"
@@ -45,13 +44,35 @@ func TestOfferServiceListSearchAndSuggest(t *testing.T) {
 	merchantID := uuid.MustParse("33333333-3333-3333-3333-333333333333")
 	offerID := uuid.MustParse("44444444-4444-4444-4444-444444444444")
 
-	t.Run("list offers normalizes and calculates has_more", func(t *testing.T) {
+	t.Run("list merchant profiles returns total and has_more", func(t *testing.T) {
+		t.Parallel()
+		repo := NewMockOfferRepository(t)
+		svc := NewOfferService(repo)
+		repo.EXPECT().ListMerchantProfiles(t.Context(), mock.MatchedBy(func(f MerchantFilter) bool {
+			return f.Page.Limit == 1 && f.Category == "free/cloud" && f.Query == "cloud"
+		})).Return([]MerchantProfile{{MerchantSummary: MerchantSummary{ID: merchantID, Name: "Cloud"}}}, int64(3), nil).Once()
+
+		res, err := svc.ListMerchantProfiles(t.Context(), MerchantFilter{
+			Page:     Page{Limit: 1},
+			Category: " free/cloud ",
+			Query:    " cloud ",
+		})
+		require.NoError(t, err)
+		require.Len(t, res.Items, 1)
+		assert.Equal(t, int64(3), res.Total)
+		assert.True(t, res.HasMore)
+	})
+
+	t.Run("list offers normalizes free_shipping and calculates has_more", func(t *testing.T) {
 		t.Parallel()
 		repo := NewMockOfferRepository(t)
 		svc := NewOfferService(repo)
 		repo.EXPECT().ListOffers(t.Context(), mock.MatchedBy(func(f OfferFilter) bool {
 			return f.Page.Limit == 2 && f.Page.Offset == 1 && f.Category == "free/cloud" && f.Query == "vps"
-		})).Return([]Offer{{ID: offerID}, {ID: uuid.New()}}, int64(5), nil).Once()
+		})).Return([]Offer{
+			{ID: offerID, Value: OfferValue{Kind: "free_shipping"}},
+			{ID: uuid.New(), Value: OfferValue{Kind: "percent", Amount: 15}},
+		}, int64(5), nil).Once()
 
 		res, err := svc.ListOffers(t.Context(), OfferFilter{
 			Page:     Page{Limit: 2, Offset: 1},
@@ -60,6 +81,9 @@ func TestOfferServiceListSearchAndSuggest(t *testing.T) {
 		})
 		require.NoError(t, err)
 		require.Len(t, res.Items, 2)
+		assert.Equal(t, "fixed", res.Items[0].Value.Kind)
+		require.NotNil(t, res.Items[0].Value.Label)
+		assert.Equal(t, "Бесплатная доставка", *res.Items[0].Value.Label)
 		assert.Equal(t, int64(5), res.Total)
 		assert.True(t, res.HasMore)
 	})
@@ -81,15 +105,26 @@ func TestOfferServiceListSearchAndSuggest(t *testing.T) {
 		assert.False(t, res.HasMore)
 	})
 
-	t.Run("recent offers initializes non-nil slices", func(t *testing.T) {
+	t.Run("recent offers splits 2h window and caps buckets in domain service", func(t *testing.T) {
 		t.Parallel()
 		repo := NewMockOfferRepository(t)
-		repo.EXPECT().GetRecentOffers(t.Context()).Return(RecentOffersResult{VerifiedToday: 3, MerchantsCount: 2}, nil).Once()
+		now := time.Now().UTC()
+		recentTS := now.Add(-30 * time.Minute)
+		olderTS := now.Add(-4 * time.Hour)
+		repo.EXPECT().GetRecentOffersData(t.Context()).Return(RecentOffersData{
+			VerifiedToday:  3,
+			MerchantsCount: 2,
+			Candidates: []Offer{
+				{ID: offerID, Value: OfferValue{Kind: "free_shipping"}, Verification: OfferVerification{LastCheckedAt: &recentTS}},
+				{ID: uuid.New(), Verification: OfferVerification{LastCheckedAt: &olderTS}},
+			},
+		}, nil).Once()
 
 		res, err := NewOfferService(repo).GetRecentOffers(t.Context())
 		require.NoError(t, err)
-		assert.NotNil(t, res.JustNow)
-		assert.NotNil(t, res.EarlierToday)
+		require.Len(t, res.JustNow, 1)
+		assert.Equal(t, "fixed", res.JustNow[0].Value.Kind)
+		require.Len(t, res.EarlierToday, 1)
 	})
 
 	t.Run("suggest empty and typo fallback", func(t *testing.T) {
@@ -129,7 +164,10 @@ func TestOfferServiceListSearchAndSuggest(t *testing.T) {
 
 		repo.EXPECT().SearchCatalog(t.Context(), mock.MatchedBy(func(f OfferFilter) bool {
 			return f.Query == "облако" && len(f.MatchedCategories) > 0
-		})).Return(nil, int64(0), []Offer{{ID: offerID}}, int64(1), nil).Once()
+		})).Return(SearchCatalogData{
+			Offers:      []Offer{{ID: offerID}},
+			OffersTotal: 1,
+		}, nil).Once()
 		searchRes, err := svc.SearchCatalog(t.Context(), OfferFilter{Query: "облако"})
 		require.NoError(t, err)
 		assert.NotNil(t, searchRes.Merchants)
@@ -169,7 +207,7 @@ func TestOfferServiceRejectsInvalidFilters(t *testing.T) {
 		}},
 		{name: "invalid suggest limit", run: func() error { _, err := svc.SuggestSearch(t.Context(), "ok", maxSuggestLimit+1); return err }},
 		{name: "null merchant search", run: func() error {
-			_, err := svc.ListMerchantsFiltered(t.Context(), MerchantFilter{Query: "a\x00b"})
+			_, err := svc.ListMerchantProfiles(t.Context(), MerchantFilter{Query: "a\x00b"})
 			return err
 		}},
 	}
@@ -181,91 +219,4 @@ func TestOfferServiceRejectsInvalidFilters(t *testing.T) {
 			require.ErrorIs(t, err, ErrInvalidInput)
 		})
 	}
-}
-
-func TestOfferEditorValidation(t *testing.T) {
-	t.Parallel()
-
-	offerID := uuid.MustParse("55555555-5555-5555-5555-555555555555")
-	invalidURL := "ftp://bad.example"
-	badClock := "signup"
-	badLifecycle := "archived"
-	pctAmount := "101"
-	rub := "RUB"
-	creditAmount := "5000"
-	quotaLabel := "50 GB / месяц"
-	reason := "Требуется зарубежная карта"
-	goodSourceURL := "  https://cloud.example/free?a=1  "
-	seenAt := time.Date(2026, 5, 1, 10, 0, 0, 0, time.UTC)
-
-	t.Run("rejects invalid patches", func(t *testing.T) {
-		t.Parallel()
-		editor := NewOfferEditor(offerWriteStub{})
-		badTitle := "   "
-		badCases := []struct {
-			name  string
-			patch OfferPatch
-		}{
-			{name: "empty", patch: OfferPatch{}},
-			{name: "blank title", patch: OfferPatch{Title: Change[*string]{Set: true, Value: &badTitle}}},
-			{name: "bad clock_start", patch: OfferPatch{ClockStart: Change[*string]{Set: true, Value: &badClock}}},
-			{name: "bad lifecycle", patch: OfferPatch{Lifecycle: &badLifecycle}},
-			{name: "bad target url", patch: OfferPatch{TargetURL: Change[*string]{Set: true, Value: &invalidURL}}},
-			{name: "percent over 100", patch: OfferPatch{Value: &OfferValuePatch{Kind: "percent", Value: Change[*string]{Set: true, Value: &pctAmount}}}},
-			{name: "credit without currency", patch: OfferPatch{Value: &OfferValuePatch{Kind: "credit", Value: Change[*string]{Set: true, Value: &creditAmount}}}},
-			{name: "invalid availability status", patch: OfferPatch{Availability: Change[*OfferAvailabilityPatch]{Set: true, Value: &OfferAvailabilityPatch{Status: "maybe"}}}},
-			{name: "invalid ad_marking inn", patch: OfferPatch{AdMarking: Change[*AdMarking]{Set: true, Value: &AdMarking{Advertiser: "ООО Тест", INN: "123", ERID: "Latn123"}}}},
-			{name: "bad source url", patch: OfferPatch{Source: Change[*OfferSourcePatch]{Set: true, Value: &OfferSourcePatch{Kind: "official_page", URL: Change[*string]{Set: true, Value: &invalidURL}}}}},
-		}
-		for _, tc := range badCases {
-			t.Run(tc.name, func(t *testing.T) {
-				err := editor.UpdateOffer(t.Context(), offerID, tc.patch)
-				require.ErrorIs(t, err, ErrInvalidInput)
-			})
-		}
-	})
-
-	t.Run("accepts and normalizes valid offer patch", func(t *testing.T) {
-		t.Parallel()
-		var got OfferPatch
-		editor := NewOfferEditor(offerWriteStub{
-			update: func(patch OfferPatch) error {
-				got = patch
-				return nil
-			},
-		})
-		title := "  Бесплатный тариф  "
-		err := editor.UpdateOffer(t.Context(), offerID, OfferPatch{
-			Title:        Change[*string]{Set: true, Value: &title},
-			Value:        &OfferValuePatch{Kind: "quota", Label: Change[*string]{Set: true, Value: &quotaLabel}},
-			Availability: Change[*OfferAvailabilityPatch]{Set: true, Value: &OfferAvailabilityPatch{Status: "partial", Reason: Change[*string]{Set: true, Value: &reason}}},
-			Gotchas:      Change[[]string]{Set: true, Value: []string{"Нужна верификация"}},
-			Audience:     Change[[]string]{Set: true, Value: []string{"individual", "student"}},
-			Source:       Change[*OfferSourcePatch]{Set: true, Value: &OfferSourcePatch{Kind: "official_page", URL: Change[*string]{Set: true, Value: &goodSourceURL}, SeenAt: Change[*time.Time]{Set: true, Value: &seenAt}}},
-			AdMarking:    Change[*AdMarking]{Set: true, Value: &AdMarking{Advertiser: "ООО Облако", INN: "7701234567", ERID: "2SDnjd789"}},
-		})
-		require.NoError(t, err)
-		require.NotNil(t, got.Title.Value)
-		assert.Equal(t, "Бесплатный тариф", *got.Title.Value)
-		require.NotNil(t, got.Source.Value)
-		require.NotNil(t, got.Source.Value.URL.Value)
-		assert.Equal(t, "https://cloud.example/free?a=1", *got.Source.Value.URL.Value)
-
-		// Also accept credit patch with currency.
-		require.NoError(t, editor.UpdateOffer(t.Context(), offerID, OfferPatch{
-			Value: &OfferValuePatch{Kind: "credit", Value: Change[*string]{Set: true, Value: &creditAmount}, Currency: Change[*string]{Set: true, Value: &rub}},
-		}))
-	})
-}
-
-type offerWriteStub struct {
-	update func(OfferPatch) error
-}
-
-func (s offerWriteStub) UpdateOffer(_ context.Context, _ uuid.UUID, patch OfferPatch) error {
-	return s.update(patch)
-}
-
-func (s offerWriteStub) HideOffer(_ context.Context, _ uuid.UUID) error {
-	return nil
 }

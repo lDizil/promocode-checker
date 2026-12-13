@@ -10,8 +10,43 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
 )
+
+const countMerchantProfiles = `-- name: CountMerchantProfiles :one
+SELECT count(*)::bigint AS total
+FROM public_merchant_profiles AS mp
+WHERE (
+    $1::text = ''
+    OR $1::text = 'all'
+    OR mp.category_slug = $1::text
+    OR mp.category_slug LIKE (
+        replace(replace(replace($1::text, '\', '\\'), '%', '\%'), '_', '\_') || '/%'
+    ) ESCAPE '\'
+)
+  AND ($2::boolean IS NULL OR mp.featured = $2::boolean)
+  AND (
+      $3::text = ''
+      OR strpos(normalize_search_text(mp.name), normalize_search_text($3::text)) > 0
+      OR strpos(normalize_search_text(COALESCE(mp.description, '')), normalize_search_text($3::text)) > 0
+      OR (
+          search_phonetic_text($3::text) <> ''
+          AND strpos(search_phonetic_text(mp.name), search_phonetic_text($3::text)) > 0
+      )
+  )
+`
+
+type CountMerchantProfilesParams struct {
+	Category string
+	Featured *bool
+	Search   string
+}
+
+func (q *Queries) CountMerchantProfiles(ctx context.Context, arg CountMerchantProfilesParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countMerchantProfiles, arg.Category, arg.Featured, arg.Search)
+	var total int64
+	err := row.Scan(&total)
+	return total, err
+}
 
 const countOffers = `-- name: CountOffers :one
 SELECT count(*)::bigint AS total
@@ -50,7 +85,11 @@ WHERE ($1::uuid IS NULL OR o.merchant_id = $1::uuid)
   AND (NOT $10::boolean OR NOT ('kyc' = ANY(COALESCE(o.requirements, '{}'))))
   AND (NOT $11::boolean OR NOT ('phone' = ANY(COALESCE(o.requirements, '{}'))))
   AND (NOT $12::boolean OR (o.valid_until IS NULL AND o.benefit_duration_days IS NULL))
-  AND (NOT $13::boolean OR (o.verification_score IS NOT NULL AND o.verification_score >= 40) OR o.check_status = 'applied')
+  AND (
+      NOT $13::boolean
+      OR o.verification_score >= 40
+      OR (o.verification_score IS NULL AND o.check_status = 'applied')
+  )
   AND ($14::text[] IS NULL OR COALESCE(o.audience, ARRAY['individual']::text[]) && $14::text[])
   AND (
       ($15::text[] IS NOT NULL AND o.effective_lifecycle = ANY($15::text[]))
@@ -141,115 +180,17 @@ func (q *Queries) CountOffers(ctx context.Context, arg CountOffersParams) (int64
 	return total, err
 }
 
-const countSearchPublicMerchants = `-- name: CountSearchPublicMerchants :one
-WITH merchant_stats AS (
-    SELECT pm.id, pm.name, pm.description,
-           COALESCE(
-               m.category,
-               (SELECT po.category
-                FROM public_offers AS po
-                WHERE po.merchant_id = pm.id AND po.effective_lifecycle IN ('active', 'changed')
-                GROUP BY po.category
-                ORDER BY count(*) DESC, po.category ASC
-                LIMIT 1),
-               'other'
-           )::text AS category_slug
-    FROM public_merchants AS pm
-    JOIN merchants AS m ON m.id = pm.id
-)
-SELECT count(*)::bigint AS total
-FROM merchant_stats AS ms
-WHERE (
-    $1::text = ''
-    OR ($2::text[] IS NOT NULL AND (
-        ms.category_slug = ANY($2::text[])
-        OR EXISTS (
-            SELECT 1 FROM unnest($2::text[]) AS mc(slug)
-            WHERE ms.category_slug LIKE (replace(replace(replace(mc.slug, '\', '\\'), '%', '\%'), '_', '\_') || '/%') ESCAPE '\'
-        )
-    ))
-    OR strpos(normalize_search_text(ms.name), normalize_search_text($1::text)) > 0
-    OR strpos(normalize_search_text(COALESCE(ms.description, '')), normalize_search_text($1::text)) > 0
-    OR strpos(normalize_search_text(ms.category_slug), normalize_search_text($1::text)) > 0
-    OR (
-        search_phonetic_text($1::text) <> ''
-        AND strpos(search_phonetic_text(ms.name), search_phonetic_text($1::text)) > 0
-    )
-)
-`
-
-type CountSearchPublicMerchantsParams struct {
-	Search            string
-	MatchedCategories []string
-}
-
-func (q *Queries) CountSearchPublicMerchants(ctx context.Context, arg CountSearchPublicMerchantsParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countSearchPublicMerchants, arg.Search, arg.MatchedCategories)
-	var total int64
-	err := row.Scan(&total)
-	return total, err
-}
-
 const getMerchantProfile = `-- name: GetMerchantProfile :one
-SELECT pm.id, pm.name, pm.site_url, pm.description, pm.verification_enabled,
-       m.logo_url, m.featured, m.how_to_apply, m.faq,
-       COALESCE(
-           m.category,
-           (SELECT po.category
-            FROM public_offers AS po
-            WHERE po.merchant_id = pm.id AND po.effective_lifecycle IN ('active', 'changed')
-            GROUP BY po.category
-            ORDER BY count(*) DESC, po.category ASC
-            LIMIT 1),
-           'other'
-       )::text AS category_slug,
-       (SELECT count(*)
-        FROM public_offers AS po
-        WHERE po.merchant_id = pm.id AND po.effective_lifecycle IN ('active', 'changed'))::bigint AS offer_count,
-       latest_check.effective_last_checked_at AS updated_at,
-       last_working.effective_last_checked_at AS last_working_checked_at,
-       last_working.ended_at AS last_working_ended_at
-FROM public_merchants AS pm
-JOIN merchants AS m ON m.id = pm.id
-LEFT JOIN LATERAL (
-    SELECT po.effective_last_checked_at
-    FROM public_offers AS po
-    WHERE po.merchant_id = pm.id AND po.effective_last_checked_at IS NOT NULL
-    ORDER BY po.effective_last_checked_at DESC
-    LIMIT 1
-) AS latest_check ON true
-LEFT JOIN LATERAL (
-    SELECT po.effective_last_checked_at, po.ended_at
-    FROM public_offers AS po
-    WHERE po.merchant_id = pm.id
-      AND (po.check_status = 'applied' OR (po.verification_score IS NOT NULL AND po.verification_score >= 40))
-      AND COALESCE(po.effective_last_checked_at, po.ended_at) IS NOT NULL
-    ORDER BY COALESCE(po.effective_last_checked_at, po.ended_at) DESC
-    LIMIT 1
-) AS last_working ON true
-WHERE pm.id = $1
+SELECT id, name, site_url, description, verification_enabled,
+       logo_url, featured, how_to_apply, faq, category_slug, offer_count,
+       updated_at, last_working_code_at
+FROM public_merchant_profiles
+WHERE id = $1
 `
 
-type GetMerchantProfileRow struct {
-	ID                   uuid.UUID
-	Name                 string
-	SiteURL              string
-	Description          *string
-	VerificationEnabled  bool
-	LogoURL              *string
-	Featured             bool
-	HowToApply           []string
-	Faq                  []byte
-	CategorySlug         string
-	OfferCount           int64
-	UpdatedAt            *time.Time
-	LastWorkingCheckedAt *time.Time
-	LastWorkingEndedAt   *time.Time
-}
-
-func (q *Queries) GetMerchantProfile(ctx context.Context, id uuid.UUID) (GetMerchantProfileRow, error) {
+func (q *Queries) GetMerchantProfile(ctx context.Context, id uuid.UUID) (PublicMerchantProfile, error) {
 	row := q.db.QueryRow(ctx, getMerchantProfile, id)
-	var i GetMerchantProfileRow
+	var i PublicMerchantProfile
 	err := row.Scan(
 		&i.ID,
 		&i.Name,
@@ -263,14 +204,13 @@ func (q *Queries) GetMerchantProfile(ctx context.Context, id uuid.UUID) (GetMerc
 		&i.CategorySlug,
 		&i.OfferCount,
 		&i.UpdatedAt,
-		&i.LastWorkingCheckedAt,
-		&i.LastWorkingEndedAt,
+		&i.LastWorkingCodeAt,
 	)
 	return i, err
 }
 
 const getOffer = `-- name: GetOffer :one
-SELECT id, merchant_id, merchant_name, merchant_site_url, merchant_logo_url, offer_type, title, description_short, mechanic_text, code, category, benefit_kind, benefit_value, currency, benefit_duration_days, benefit_label, customer_type, platform, min_order_minor, min_order_currency, include_products, exclude_products, stackable_with, region_allow, region_deny, requirements, audience, available_in_rf, availability_reason, valid_from, valid_until, ended_at, clock_start, after_end, gotchas, source_kind, source_name, source_url, source_seen_at, target_url, ad_advertiser, ad_inn, ad_erid, verification_score, success_7d, fail_7d, fail_reasons, effective_last_checked_at, effective_verification_method, check_status, check_customer_type, check_platform, verification_enabled, effective_lifecycle, changed_note FROM public_offers WHERE id = $1
+SELECT id, merchant_id, merchant_name, merchant_site_url, merchant_logo_url, offer_type, title, description_short, mechanic_text, code, category, benefit_kind, benefit_value, currency, benefit_duration_days, benefit_label, customer_type, platform, min_order_minor, min_order_currency, include_products, exclude_products, stackable_with, region_allow, region_deny, requirements, audience, available_in_rf, availability_reason, valid_from, valid_until, ended_at, clock_start, after_end, gotchas, eligibility, how_to_get, source_kind, source_name, source_url, source_seen_at, target_url, ad_advertiser, ad_inn, ad_erid, verification_score, success_7d, fail_7d, fail_reasons, effective_last_checked_at, effective_verification_method, check_status, check_customer_type, check_platform, verification_enabled, effective_lifecycle, changed_note FROM public_offers WHERE id = $1
 `
 
 func (q *Queries) GetOffer(ctx context.Context, id uuid.UUID) (PublicOffer, error) {
@@ -312,6 +252,8 @@ func (q *Queries) GetOffer(ctx context.Context, id uuid.UUID) (PublicOffer, erro
 		&i.ClockStart,
 		&i.AfterEnd,
 		&i.Gotchas,
+		&i.Eligibility,
+		&i.HowToGet,
 		&i.SourceKind,
 		&i.SourceName,
 		&i.SourceURL,
@@ -429,48 +371,34 @@ func (q *Queries) ListCategoryOfferCounts(ctx context.Context) ([]ListCategoryOf
 	return items, nil
 }
 
-const listMerchantsFiltered = `-- name: ListMerchantsFiltered :many
-WITH enriched AS (
-    SELECT pm.id, pm.name, pm.site_url, pm.description, pm.verification_enabled,
-           m.featured,
-           COALESCE(
-               m.category,
-               (SELECT po.category
-                FROM public_offers AS po
-                WHERE po.merchant_id = pm.id AND po.effective_lifecycle IN ('active', 'changed')
-                GROUP BY po.category
-                ORDER BY count(*) DESC, po.category ASC
-                LIMIT 1),
-               'other'
-           )::text AS resolved_category
-    FROM public_merchants AS pm
-    JOIN merchants AS m ON m.id = pm.id
-)
-SELECT id, name, site_url, description, verification_enabled
-FROM enriched
+const listMerchantProfiles = `-- name: ListMerchantProfiles :many
+SELECT id, name, site_url, description, verification_enabled,
+       logo_url, featured, how_to_apply, faq, category_slug, offer_count,
+       updated_at, last_working_code_at
+FROM public_merchant_profiles AS mp
 WHERE (
     $1::text = ''
     OR $1::text = 'all'
-    OR resolved_category = $1::text
-    OR resolved_category LIKE (
+    OR mp.category_slug = $1::text
+    OR mp.category_slug LIKE (
         replace(replace(replace($1::text, '\', '\\'), '%', '\%'), '_', '\_') || '/%'
     ) ESCAPE '\'
 )
-  AND ($2::boolean IS NULL OR featured = $2::boolean)
+  AND ($2::boolean IS NULL OR mp.featured = $2::boolean)
   AND (
       $3::text = ''
-      OR strpos(normalize_search_text(name), normalize_search_text($3::text)) > 0
-      OR strpos(normalize_search_text(COALESCE(description, '')), normalize_search_text($3::text)) > 0
+      OR strpos(normalize_search_text(mp.name), normalize_search_text($3::text)) > 0
+      OR strpos(normalize_search_text(COALESCE(mp.description, '')), normalize_search_text($3::text)) > 0
       OR (
           search_phonetic_text($3::text) <> ''
-          AND strpos(search_phonetic_text(name), search_phonetic_text($3::text)) > 0
+          AND strpos(search_phonetic_text(mp.name), search_phonetic_text($3::text)) > 0
       )
   )
-ORDER BY name ASC, id ASC
+ORDER BY mp.name ASC, mp.id ASC
 LIMIT $5::bigint OFFSET $4::bigint
 `
 
-type ListMerchantsFilteredParams struct {
+type ListMerchantProfilesParams struct {
 	Category   string
 	Featured   *bool
 	Search     string
@@ -478,16 +406,8 @@ type ListMerchantsFilteredParams struct {
 	PageSize   int64
 }
 
-type ListMerchantsFilteredRow struct {
-	ID                  uuid.UUID
-	Name                string
-	SiteURL             string
-	Description         *string
-	VerificationEnabled bool
-}
-
-func (q *Queries) ListMerchantsFiltered(ctx context.Context, arg ListMerchantsFilteredParams) ([]ListMerchantsFilteredRow, error) {
-	rows, err := q.db.Query(ctx, listMerchantsFiltered,
+func (q *Queries) ListMerchantProfiles(ctx context.Context, arg ListMerchantProfilesParams) ([]PublicMerchantProfile, error) {
+	rows, err := q.db.Query(ctx, listMerchantProfiles,
 		arg.Category,
 		arg.Featured,
 		arg.Search,
@@ -498,15 +418,23 @@ func (q *Queries) ListMerchantsFiltered(ctx context.Context, arg ListMerchantsFi
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ListMerchantsFilteredRow
+	var items []PublicMerchantProfile
 	for rows.Next() {
-		var i ListMerchantsFilteredRow
+		var i PublicMerchantProfile
 		if err := rows.Scan(
 			&i.ID,
 			&i.Name,
 			&i.SiteURL,
 			&i.Description,
 			&i.VerificationEnabled,
+			&i.LogoURL,
+			&i.Featured,
+			&i.HowToApply,
+			&i.Faq,
+			&i.CategorySlug,
+			&i.OfferCount,
+			&i.UpdatedAt,
+			&i.LastWorkingCodeAt,
 		); err != nil {
 			return nil, err
 		}
@@ -556,7 +484,7 @@ func (q *Queries) ListOfferHistoryByOfferIDs(ctx context.Context, offerIds []uui
 }
 
 const listOffers = `-- name: ListOffers :many
-SELECT id, merchant_id, merchant_name, merchant_site_url, merchant_logo_url, offer_type, title, description_short, mechanic_text, code, category, benefit_kind, benefit_value, currency, benefit_duration_days, benefit_label, customer_type, platform, min_order_minor, min_order_currency, include_products, exclude_products, stackable_with, region_allow, region_deny, requirements, audience, available_in_rf, availability_reason, valid_from, valid_until, ended_at, clock_start, after_end, gotchas, source_kind, source_name, source_url, source_seen_at, target_url, ad_advertiser, ad_inn, ad_erid, verification_score, success_7d, fail_7d, fail_reasons, effective_last_checked_at, effective_verification_method, check_status, check_customer_type, check_platform, verification_enabled, effective_lifecycle, changed_note FROM public_offers AS o
+SELECT id, merchant_id, merchant_name, merchant_site_url, merchant_logo_url, offer_type, title, description_short, mechanic_text, code, category, benefit_kind, benefit_value, currency, benefit_duration_days, benefit_label, customer_type, platform, min_order_minor, min_order_currency, include_products, exclude_products, stackable_with, region_allow, region_deny, requirements, audience, available_in_rf, availability_reason, valid_from, valid_until, ended_at, clock_start, after_end, gotchas, eligibility, how_to_get, source_kind, source_name, source_url, source_seen_at, target_url, ad_advertiser, ad_inn, ad_erid, verification_score, success_7d, fail_7d, fail_reasons, effective_last_checked_at, effective_verification_method, check_status, check_customer_type, check_platform, verification_enabled, effective_lifecycle, changed_note FROM public_offers AS o
 WHERE ($1::uuid IS NULL OR o.merchant_id = $1::uuid)
   AND ($2::text[] IS NULL OR o.offer_type = ANY($2::text[]))
   AND (
@@ -591,7 +519,11 @@ WHERE ($1::uuid IS NULL OR o.merchant_id = $1::uuid)
   AND (NOT $10::boolean OR NOT ('kyc' = ANY(COALESCE(o.requirements, '{}'))))
   AND (NOT $11::boolean OR NOT ('phone' = ANY(COALESCE(o.requirements, '{}'))))
   AND (NOT $12::boolean OR (o.valid_until IS NULL AND o.benefit_duration_days IS NULL))
-  AND (NOT $13::boolean OR (o.verification_score IS NOT NULL AND o.verification_score >= 40) OR o.check_status = 'applied')
+  AND (
+      NOT $13::boolean
+      OR o.verification_score >= 40
+      OR (o.verification_score IS NULL AND o.check_status = 'applied')
+  )
   AND ($14::text[] IS NULL OR COALESCE(o.audience, ARRAY['individual']::text[]) && $14::text[])
   AND (
       ($15::text[] IS NOT NULL AND o.effective_lifecycle = ANY($15::text[]))
@@ -743,6 +675,8 @@ func (q *Queries) ListOffers(ctx context.Context, arg ListOffersParams) ([]Publi
 			&i.ClockStart,
 			&i.AfterEnd,
 			&i.Gotchas,
+			&i.Eligibility,
+			&i.HowToGet,
 			&i.SourceKind,
 			&i.SourceName,
 			&i.SourceURL,
@@ -806,7 +740,7 @@ func (q *Queries) ListPublicMerchantNames(ctx context.Context) ([]ListPublicMerc
 }
 
 const listRecentOffers = `-- name: ListRecentOffers :many
-SELECT id, merchant_id, merchant_name, merchant_site_url, merchant_logo_url, offer_type, title, description_short, mechanic_text, code, category, benefit_kind, benefit_value, currency, benefit_duration_days, benefit_label, customer_type, platform, min_order_minor, min_order_currency, include_products, exclude_products, stackable_with, region_allow, region_deny, requirements, audience, available_in_rf, availability_reason, valid_from, valid_until, ended_at, clock_start, after_end, gotchas, source_kind, source_name, source_url, source_seen_at, target_url, ad_advertiser, ad_inn, ad_erid, verification_score, success_7d, fail_7d, fail_reasons, effective_last_checked_at, effective_verification_method, check_status, check_customer_type, check_platform, verification_enabled, effective_lifecycle, changed_note FROM public_offers AS o
+SELECT id, merchant_id, merchant_name, merchant_site_url, merchant_logo_url, offer_type, title, description_short, mechanic_text, code, category, benefit_kind, benefit_value, currency, benefit_duration_days, benefit_label, customer_type, platform, min_order_minor, min_order_currency, include_products, exclude_products, stackable_with, region_allow, region_deny, requirements, audience, available_in_rf, availability_reason, valid_from, valid_until, ended_at, clock_start, after_end, gotchas, eligibility, how_to_get, source_kind, source_name, source_url, source_seen_at, target_url, ad_advertiser, ad_inn, ad_erid, verification_score, success_7d, fail_7d, fail_reasons, effective_last_checked_at, effective_verification_method, check_status, check_customer_type, check_platform, verification_enabled, effective_lifecycle, changed_note FROM public_offers AS o
 WHERE o.effective_lifecycle IN ('active', 'changed')
 ORDER BY (o.effective_last_checked_at IS NULL) ASC,
          o.effective_last_checked_at DESC NULLS LAST,
@@ -860,6 +794,8 @@ func (q *Queries) ListRecentOffers(ctx context.Context, pageSize int64) ([]Publi
 			&i.ClockStart,
 			&i.AfterEnd,
 			&i.Gotchas,
+			&i.Eligibility,
+			&i.HowToGet,
 			&i.SourceKind,
 			&i.SourceName,
 			&i.SourceURL,
@@ -891,160 +827,42 @@ func (q *Queries) ListRecentOffers(ctx context.Context, pageSize int64) ([]Publi
 	return items, nil
 }
 
-const lockOfferForUpdate = `-- name: LockOfferForUpdate :one
-SELECT p.id, p.merchant_id, p.offer_type, p.title, p.description_short, p.mechanic_text,
-       p.benefit_kind, COALESCE(p.benefit_value::text, '')::text AS benefit_value, p.currency, p.benefit_duration_days, p.benefit_label,
-       p.customer_type, p.platform, p.min_order_minor, p.min_order_currency,
-       p.include_products, p.exclude_products, p.stackable_with, p.region_allow, p.region_deny, p.requirements,
-       p.audience, p.available_in_rf, p.availability_reason,
-       p.valid_from, p.valid_until, p.ended_at, p.clock_start, p.after_end, p.gotchas,
-       p.target_url, p.source_kind, p.source_name, p.source_url, p.source_seen_at,
-       p.ad_advertiser, p.ad_inn, p.ad_erid, p.lifecycle, p.changed_note, p.change_hash,
-       p.terms_updated_at
-FROM promo_codes AS p
-WHERE p.id = $1
-FOR UPDATE
-`
-
-type LockOfferForUpdateRow struct {
-	ID                  uuid.UUID
-	MerchantID          *uuid.UUID
-	OfferType           string
-	Title               *string
-	DescriptionShort    *string
-	MechanicText        *string
-	BenefitKind         *string
-	BenefitValue        string
-	Currency            *string
-	BenefitDurationDays *int32
-	BenefitLabel        *string
-	CustomerType        string
-	Platform            string
-	MinOrderMinor       *int64
-	MinOrderCurrency    *string
-	IncludeProducts     []string
-	ExcludeProducts     []string
-	StackableWith       []string
-	RegionAllow         []string
-	RegionDeny          []string
-	Requirements        []string
-	Audience            []string
-	AvailableInRf       *string
-	AvailabilityReason  *string
-	ValidFrom           *time.Time
-	ValidUntil          *time.Time
-	EndedAt             *time.Time
-	ClockStart          *string
-	AfterEnd            *string
-	Gotchas             []string
-	TargetURL           *string
-	SourceKind          *string
-	SourceName          *string
-	SourceURL           *string
-	SourceSeenAt        *time.Time
-	AdAdvertiser        *string
-	AdInn               *string
-	AdErid              *string
-	Lifecycle           string
-	ChangedNote         *string
-	ChangeHash          *string
-	TermsUpdatedAt      time.Time
-}
-
-func (q *Queries) LockOfferForUpdate(ctx context.Context, id uuid.UUID) (LockOfferForUpdateRow, error) {
-	row := q.db.QueryRow(ctx, lockOfferForUpdate, id)
-	var i LockOfferForUpdateRow
-	err := row.Scan(
-		&i.ID,
-		&i.MerchantID,
-		&i.OfferType,
-		&i.Title,
-		&i.DescriptionShort,
-		&i.MechanicText,
-		&i.BenefitKind,
-		&i.BenefitValue,
-		&i.Currency,
-		&i.BenefitDurationDays,
-		&i.BenefitLabel,
-		&i.CustomerType,
-		&i.Platform,
-		&i.MinOrderMinor,
-		&i.MinOrderCurrency,
-		&i.IncludeProducts,
-		&i.ExcludeProducts,
-		&i.StackableWith,
-		&i.RegionAllow,
-		&i.RegionDeny,
-		&i.Requirements,
-		&i.Audience,
-		&i.AvailableInRf,
-		&i.AvailabilityReason,
-		&i.ValidFrom,
-		&i.ValidUntil,
-		&i.EndedAt,
-		&i.ClockStart,
-		&i.AfterEnd,
-		&i.Gotchas,
-		&i.TargetURL,
-		&i.SourceKind,
-		&i.SourceName,
-		&i.SourceURL,
-		&i.SourceSeenAt,
-		&i.AdAdvertiser,
-		&i.AdInn,
-		&i.AdErid,
-		&i.Lifecycle,
-		&i.ChangedNote,
-		&i.ChangeHash,
-		&i.TermsUpdatedAt,
-	)
-	return i, err
-}
-
 const searchPublicMerchants = `-- name: SearchPublicMerchants :many
-WITH merchant_stats AS (
-    SELECT pm.id, pm.name, pm.site_url, pm.description, pm.verification_enabled,
-           m.logo_url, m.featured,
-           COALESCE(
-               m.category,
-               (SELECT po.category
-                FROM public_offers AS po
-                WHERE po.merchant_id = pm.id AND po.effective_lifecycle IN ('active', 'changed')
-                GROUP BY po.category
-                ORDER BY count(*) DESC, po.category ASC
-                LIMIT 1),
-               'other'
-           )::text AS category_slug,
-           (SELECT count(*)
-            FROM public_offers AS po
-            WHERE po.merchant_id = pm.id AND po.effective_lifecycle IN ('active', 'changed'))::bigint AS offer_count
-    FROM public_merchants AS pm
-    JOIN merchants AS m ON m.id = pm.id
-)
-SELECT id, name, site_url, description, verification_enabled, logo_url, featured, category_slug, offer_count
-FROM merchant_stats AS ms
+SELECT mp.id, mp.name, mp.site_url, mp.description, mp.verification_enabled,
+       mp.logo_url, mp.featured, mp.category_slug, mp.offer_count,
+       count(*) OVER ()::bigint AS total_count
+FROM public_merchant_profiles AS mp
 WHERE (
     $1::text = ''
-    OR ($2::text[] IS NOT NULL AND (
-        ms.category_slug = ANY($2::text[])
-        OR EXISTS (
-            SELECT 1 FROM unnest($2::text[]) AS mc(slug)
-            WHERE ms.category_slug LIKE (replace(replace(replace(mc.slug, '\', '\\'), '%', '\%'), '_', '\_') || '/%') ESCAPE '\'
-        )
-    ))
-    OR strpos(normalize_search_text(ms.name), normalize_search_text($1::text)) > 0
-    OR strpos(normalize_search_text(COALESCE(ms.description, '')), normalize_search_text($1::text)) > 0
-    OR strpos(normalize_search_text(ms.category_slug), normalize_search_text($1::text)) > 0
-    OR (
-        search_phonetic_text($1::text) <> ''
-        AND strpos(search_phonetic_text(ms.name), search_phonetic_text($1::text)) > 0
-    )
+    OR $1::text = 'all'
+    OR mp.category_slug = $1::text
+    OR mp.category_slug LIKE (
+        replace(replace(replace($1::text, '\', '\\'), '%', '\%'), '_', '\_') || '/%'
+    ) ESCAPE '\'
 )
-ORDER BY ms.offer_count DESC, ms.name ASC, ms.id ASC
-LIMIT $3::bigint
+  AND (
+      $2::text = ''
+      OR ($3::text[] IS NOT NULL AND (
+          mp.category_slug = ANY($3::text[])
+          OR EXISTS (
+              SELECT 1 FROM unnest($3::text[]) AS mc(slug)
+              WHERE mp.category_slug LIKE (replace(replace(replace(mc.slug, '\', '\\'), '%', '\%'), '_', '\_') || '/%') ESCAPE '\'
+          )
+      ))
+      OR strpos(normalize_search_text(mp.name), normalize_search_text($2::text)) > 0
+      OR strpos(normalize_search_text(COALESCE(mp.description, '')), normalize_search_text($2::text)) > 0
+      OR strpos(normalize_search_text(mp.category_slug), normalize_search_text($2::text)) > 0
+      OR (
+          search_phonetic_text($2::text) <> ''
+          AND strpos(search_phonetic_text(mp.name), search_phonetic_text($2::text)) > 0
+      )
+  )
+ORDER BY mp.featured DESC, mp.offer_count DESC, mp.name ASC, mp.id ASC
+LIMIT $4::bigint
 `
 
 type SearchPublicMerchantsParams struct {
+	Category          string
 	Search            string
 	MatchedCategories []string
 	PageSize          int64
@@ -1060,10 +878,16 @@ type SearchPublicMerchantsRow struct {
 	Featured            bool
 	CategorySlug        string
 	OfferCount          int64
+	TotalCount          int64
 }
 
 func (q *Queries) SearchPublicMerchants(ctx context.Context, arg SearchPublicMerchantsParams) ([]SearchPublicMerchantsRow, error) {
-	rows, err := q.db.Query(ctx, searchPublicMerchants, arg.Search, arg.MatchedCategories, arg.PageSize)
+	rows, err := q.db.Query(ctx, searchPublicMerchants,
+		arg.Category,
+		arg.Search,
+		arg.MatchedCategories,
+		arg.PageSize,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -1081,6 +905,7 @@ func (q *Queries) SearchPublicMerchants(ctx context.Context, arg SearchPublicMer
 			&i.Featured,
 			&i.CategorySlug,
 			&i.OfferCount,
+			&i.TotalCount,
 		); err != nil {
 			return nil, err
 		}
@@ -1090,204 +915,4 @@ func (q *Queries) SearchPublicMerchants(ctx context.Context, arg SearchPublicMer
 		return nil, err
 	}
 	return items, nil
-}
-
-const updateOffer = `-- name: UpdateOffer :one
-UPDATE promo_codes AS p
-SET title = CASE WHEN $1::boolean THEN $2::text ELSE p.title END,
-    description_short = CASE WHEN $3::boolean THEN $4::text ELSE p.description_short END,
-    mechanic_text = CASE WHEN $5::boolean THEN $6::text ELSE p.mechanic_text END,
-    benefit_kind = CASE WHEN $7::boolean THEN $8::text ELSE p.benefit_kind END,
-    benefit_value = CASE WHEN $7::boolean THEN $9::numeric ELSE p.benefit_value END,
-    currency = CASE WHEN $7::boolean THEN $10::text ELSE p.currency END,
-    benefit_duration_days = CASE WHEN $7::boolean THEN $11::integer ELSE p.benefit_duration_days END,
-    benefit_label = CASE WHEN $7::boolean THEN $12::text ELSE p.benefit_label END,
-    customer_type = CASE WHEN $13::boolean THEN $14::text ELSE p.customer_type END,
-    platform = CASE WHEN $13::boolean THEN $15::text ELSE p.platform END,
-    min_order_minor = CASE WHEN $13::boolean THEN $16::bigint ELSE p.min_order_minor END,
-    min_order_currency = CASE WHEN $13::boolean THEN $17::text ELSE p.min_order_currency END,
-    include_products = CASE WHEN $13::boolean THEN $18::text[] ELSE p.include_products END,
-    exclude_products = CASE WHEN $13::boolean THEN $19::text[] ELSE p.exclude_products END,
-    stackable_with = CASE WHEN $13::boolean THEN $20::text[] ELSE p.stackable_with END,
-    region_allow = CASE WHEN $13::boolean THEN $21::text[] ELSE p.region_allow END,
-    region_deny = CASE WHEN $13::boolean THEN $22::text[] ELSE p.region_deny END,
-    requirements = CASE WHEN $13::boolean THEN $23::text[] ELSE p.requirements END,
-    available_in_rf = CASE WHEN $24::boolean THEN $25::text ELSE p.available_in_rf END,
-    availability_reason = CASE WHEN $24::boolean THEN $26::text ELSE p.availability_reason END,
-    valid_from = CASE WHEN $27::boolean THEN $28::timestamptz ELSE p.valid_from END,
-    valid_until = CASE WHEN $29::boolean THEN $30::timestamptz ELSE p.valid_until END,
-    ended_at = CASE
-        WHEN $31::boolean THEN $32::timestamptz
-        WHEN $33::boolean AND $34::text = 'ended' AND p.ended_at IS NULL THEN clock_timestamp()
-        ELSE p.ended_at
-    END,
-    clock_start = CASE WHEN $35::boolean THEN $36::text ELSE p.clock_start END,
-    after_end = CASE WHEN $37::boolean THEN $38::text ELSE p.after_end END,
-    gotchas = CASE WHEN $39::boolean THEN $40::text[] ELSE p.gotchas END,
-    audience = CASE WHEN $41::boolean THEN $42::text[] ELSE p.audience END,
-    target_url = CASE WHEN $43::boolean THEN $44::text ELSE p.target_url END,
-    source_kind = CASE WHEN $45::boolean THEN $46::text ELSE p.source_kind END,
-    source_name = CASE WHEN $45::boolean THEN $47::text ELSE p.source_name END,
-    source_url = CASE WHEN $45::boolean THEN $48::text ELSE p.source_url END,
-    source_seen_at = CASE WHEN $45::boolean THEN $49::timestamptz ELSE p.source_seen_at END,
-    ad_advertiser = CASE WHEN $50::boolean THEN $51::text ELSE p.ad_advertiser END,
-    ad_inn = CASE WHEN $50::boolean THEN $52::text ELSE p.ad_inn END,
-    ad_erid = CASE WHEN $50::boolean THEN $53::text ELSE p.ad_erid END,
-    lifecycle = CASE WHEN $33::boolean THEN $34::text ELSE p.lifecycle END,
-    changed_note = CASE WHEN $54::boolean THEN $55::text ELSE p.changed_note END,
-    change_hash = CASE WHEN $56::boolean THEN $57::text ELSE p.change_hash END,
-    terms_updated_at = CASE
-        WHEN ($7::boolean AND ROW(p.benefit_kind, p.benefit_value, p.currency, p.benefit_duration_days, p.benefit_label) IS DISTINCT FROM
-              ROW($8::text, $9::numeric, $10::text, $11::integer, $12::text))
-          OR ($13::boolean AND
-              ROW(p.customer_type, p.platform, p.min_order_minor, p.min_order_currency,
-                  COALESCE(p.include_products, '{}'), COALESCE(p.exclude_products, '{}'),
-                  p.stackable_with, COALESCE(p.region_allow, '{}'), COALESCE(p.region_deny, '{}'), COALESCE(p.requirements, '{}'))
-                  IS DISTINCT FROM ROW($14::text, $15::text, $16::bigint,
-                      $17::text, COALESCE($18::text[], '{}'),
-                      COALESCE($19::text[], '{}'),
-                      $20::text[], COALESCE($21::text[], '{}'),
-                      COALESCE($22::text[], '{}'), COALESCE($23::text[], '{}')))
-          OR ($24::boolean AND ROW(p.available_in_rf, p.availability_reason) IS DISTINCT FROM ROW($25::text, $26::text))
-          OR ($27::boolean AND p.valid_from IS DISTINCT FROM $28::timestamptz)
-          OR ($29::boolean AND p.valid_until IS DISTINCT FROM $30::timestamptz)
-          OR ($39::boolean AND COALESCE(p.gotchas, '{}') IS DISTINCT FROM COALESCE($40::text[], '{}'))
-        THEN GREATEST(clock_timestamp(), p.terms_updated_at + interval '1 microsecond')
-        ELSE p.terms_updated_at
-    END
-WHERE p.id = $58
-RETURNING p.id, p.terms_updated_at, p.lifecycle
-`
-
-type UpdateOfferParams struct {
-	SetTitle            bool
-	Title               *string
-	SetDescriptionShort bool
-	DescriptionShort    *string
-	SetMechanicText     bool
-	MechanicText        *string
-	SetValue            bool
-	BenefitKind         string
-	BenefitValue        pgtype.Numeric
-	Currency            *string
-	BenefitDurationDays *int32
-	BenefitLabel        *string
-	SetConditions       bool
-	CustomerType        string
-	Platform            string
-	MinOrderMinor       *int64
-	MinOrderCurrency    *string
-	IncludeProducts     []string
-	ExcludeProducts     []string
-	StackableWith       []string
-	RegionAllow         []string
-	RegionDeny          []string
-	Requirements        []string
-	SetAvailability     bool
-	AvailableInRf       *string
-	AvailabilityReason  *string
-	SetStartsAt         bool
-	ValidFrom           *time.Time
-	SetExpiresAt        bool
-	ValidUntil          *time.Time
-	SetEndedAt          bool
-	EndedAt             *time.Time
-	SetLifecycle        bool
-	Lifecycle           string
-	SetClockStart       bool
-	ClockStart          *string
-	SetAfterEnd         bool
-	AfterEnd            *string
-	SetGotchas          bool
-	Gotchas             []string
-	SetAudience         bool
-	Audience            []string
-	SetTargetURL        bool
-	TargetURL           *string
-	SetSource           bool
-	SourceKind          *string
-	SourceName          *string
-	SourceURL           *string
-	SourceSeenAt        *time.Time
-	SetAdMarking        bool
-	AdAdvertiser        *string
-	AdInn               *string
-	AdErid              *string
-	SetChangedNote      bool
-	ChangedNote         *string
-	SetChangeHash       bool
-	ChangeHash          *string
-	ID                  uuid.UUID
-}
-
-type UpdateOfferRow struct {
-	ID             uuid.UUID
-	TermsUpdatedAt time.Time
-	Lifecycle      string
-}
-
-func (q *Queries) UpdateOffer(ctx context.Context, arg UpdateOfferParams) (UpdateOfferRow, error) {
-	row := q.db.QueryRow(ctx, updateOffer,
-		arg.SetTitle,
-		arg.Title,
-		arg.SetDescriptionShort,
-		arg.DescriptionShort,
-		arg.SetMechanicText,
-		arg.MechanicText,
-		arg.SetValue,
-		arg.BenefitKind,
-		arg.BenefitValue,
-		arg.Currency,
-		arg.BenefitDurationDays,
-		arg.BenefitLabel,
-		arg.SetConditions,
-		arg.CustomerType,
-		arg.Platform,
-		arg.MinOrderMinor,
-		arg.MinOrderCurrency,
-		arg.IncludeProducts,
-		arg.ExcludeProducts,
-		arg.StackableWith,
-		arg.RegionAllow,
-		arg.RegionDeny,
-		arg.Requirements,
-		arg.SetAvailability,
-		arg.AvailableInRf,
-		arg.AvailabilityReason,
-		arg.SetStartsAt,
-		arg.ValidFrom,
-		arg.SetExpiresAt,
-		arg.ValidUntil,
-		arg.SetEndedAt,
-		arg.EndedAt,
-		arg.SetLifecycle,
-		arg.Lifecycle,
-		arg.SetClockStart,
-		arg.ClockStart,
-		arg.SetAfterEnd,
-		arg.AfterEnd,
-		arg.SetGotchas,
-		arg.Gotchas,
-		arg.SetAudience,
-		arg.Audience,
-		arg.SetTargetURL,
-		arg.TargetURL,
-		arg.SetSource,
-		arg.SourceKind,
-		arg.SourceName,
-		arg.SourceURL,
-		arg.SourceSeenAt,
-		arg.SetAdMarking,
-		arg.AdAdvertiser,
-		arg.AdInn,
-		arg.AdErid,
-		arg.SetChangedNote,
-		arg.ChangedNote,
-		arg.SetChangeHash,
-		arg.ChangeHash,
-		arg.ID,
-	)
-	var i UpdateOfferRow
-	err := row.Scan(&i.ID, &i.TermsUpdatedAt, &i.Lifecycle)
-	return i, err
 }

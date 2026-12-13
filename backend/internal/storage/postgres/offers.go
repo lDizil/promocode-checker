@@ -10,7 +10,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -20,44 +19,58 @@ import (
 )
 
 const (
-	historyFieldKind     = "kind"
-	historyFieldValue    = "value"
-	historyFieldCurrency = "currency"
-	recentJustNowWindow  = 2 * time.Hour
-	recentJustNowLimit   = 4
-	recentEarlierLimit   = 6
-	recentQueryLimit     = 20
-	searchMerchantLimit  = 20
-	suggestMerchantLim   = 4
+	recentQueryLimit    = 20
+	searchMerchantLimit = 20
+	suggestMerchantLim  = 4
 )
 
-var (
-	_ catalog.OfferRepository      = (*CatalogStore)(nil)
-	_ catalog.OfferWriteRepository = (*CatalogStore)(nil)
-)
+var _ catalog.OfferRepository = (*CatalogStore)(nil)
 
 var (
 	zeroDecimalCurrencies  = []string{"BIF", "CLP", "DJF", "GNF", "ISK", "JPY", "KMF", "KRW", "PYG", "RWF", "UGX", "VND", "VUV", "XAF", "XOF", "XPF"}
 	threeDecimalCurrencies = []string{"BHD", "IQD", "JOD", "KWD", "LYD", "OMR", "TND"}
 )
 
-func (s *CatalogStore) ListMerchantsFiltered(ctx context.Context, filter catalog.MerchantFilter) ([]catalog.Merchant, error) {
-	rows, err := s.queries.ListMerchantsFiltered(ctx, catalogsql.ListMerchantsFilteredParams{
-		Category:   filter.Category,
-		Featured:   filter.Featured,
-		Search:     filter.Query,
-		PageOffset: int64(filter.Page.Offset),
-		PageSize:   int64(filter.Page.Limit),
+func (s *CatalogStore) ListMerchantProfiles(ctx context.Context, filter catalog.MerchantFilter) ([]catalog.MerchantProfile, int64, error) {
+	var (
+		profiles []catalog.MerchantProfile
+		total    int64
+	)
+	err := s.withTx(ctx, func(q *catalogsql.Queries) error {
+		var txErr error
+		total, txErr = q.CountMerchantProfiles(ctx, catalogsql.CountMerchantProfilesParams{
+			Category: filter.Category,
+			Featured: filter.Featured,
+			Search:   filter.Query,
+		})
+		if txErr != nil {
+			return fmt.Errorf("count merchant profiles: %w", txErr)
+		}
+		if total == 0 {
+			profiles = []catalog.MerchantProfile{}
+			return nil
+		}
+
+		rows, txErr := q.ListMerchantProfiles(ctx, catalogsql.ListMerchantProfilesParams{
+			Category:   filter.Category,
+			Featured:   filter.Featured,
+			Search:     filter.Query,
+			PageOffset: int64(filter.Page.Offset),
+			PageSize:   int64(filter.Page.Limit),
+		})
+		if txErr != nil {
+			return fmt.Errorf("list merchant profiles: %w", txErr)
+		}
+		profiles = make([]catalog.MerchantProfile, len(rows))
+		for i := range rows {
+			profiles[i] = mapMerchantProfile(rows[i])
+		}
+		return nil
 	})
 	if err != nil {
-		return nil, fmt.Errorf("list filtered merchants: %w", err)
+		return nil, 0, err
 	}
-
-	merchants := make([]catalog.Merchant, 0, len(rows))
-	for _, row := range rows {
-		merchants = append(merchants, mapMerchant(catalogsql.PublicMerchant(row)))
-	}
-	return merchants, nil
+	return profiles, total, nil
 }
 
 func (s *CatalogStore) GetMerchantProfile(ctx context.Context, id uuid.UUID) (catalog.MerchantProfile, error) {
@@ -68,58 +81,19 @@ func (s *CatalogStore) GetMerchantProfile(ctx context.Context, id uuid.UUID) (ca
 	if err != nil {
 		return catalog.MerchantProfile{}, fmt.Errorf("get merchant profile: %w", err)
 	}
-
-	var faq []catalog.MerchantFAQItem
-	if len(row.Faq) > 0 {
-		_ = json.Unmarshal(row.Faq, &faq)
-	}
-	if faq == nil {
-		faq = []catalog.MerchantFAQItem{}
-	}
-	howToApply := nonNilStrings(row.HowToApply)
-
-	lastWorking := row.LastWorkingCheckedAt
-	if lastWorking == nil {
-		lastWorking = row.LastWorkingEndedAt
-	}
-
-	return catalog.MerchantProfile{
-		MerchantSummary: catalog.MerchantSummary{
-			ID:                  row.ID,
-			Slug:                row.ID.String(),
-			Name:                row.Name,
-			SiteURL:             safeHTTPURL(row.SiteURL),
-			LogoURL:             safeMediaURL(row.LogoURL),
-			Category:            catalog.CategoryTitle(row.CategorySlug),
-			CategorySlug:        row.CategorySlug,
-			OfferCount:          row.OfferCount,
-			Featured:            row.Featured,
-			VerificationEnabled: row.VerificationEnabled,
-		},
-		Description:       row.Description,
-		UpdatedAt:         utcTime(row.UpdatedAt),
-		HowToApply:        howToApply,
-		FAQ:               faq,
-		LastWorkingCodeAt: utcTime(lastWorking),
-	}, nil
+	return mapMerchantProfile(row), nil
 }
 
 func (s *CatalogStore) ListOffers(ctx context.Context, filter catalog.OfferFilter) ([]catalog.Offer, int64, error) {
-	listParams, countParams := buildOfferQueryParams(filter)
-
-	total, err := s.queries.CountOffers(ctx, countParams)
-	if err != nil {
-		return nil, 0, fmt.Errorf("count offers: %w", err)
-	}
-	if total == 0 {
-		return []catalog.Offer{}, 0, nil
-	}
-
-	rows, err := s.queries.ListOffers(ctx, listParams)
-	if err != nil {
-		return nil, 0, fmt.Errorf("list offers: %w", err)
-	}
-	offers, err := s.hydrateOffers(ctx, rows)
+	var (
+		offers []catalog.Offer
+		total  int64
+	)
+	err := s.withTx(ctx, func(q *catalogsql.Queries) error {
+		var txErr error
+		offers, total, txErr = listOffersWithQueries(ctx, q, filter)
+		return txErr
+	})
 	if err != nil {
 		return nil, 0, err
 	}
@@ -141,158 +115,157 @@ func (s *CatalogStore) GetOffer(ctx context.Context, id uuid.UUID) (catalog.Offe
 	return mapOffer(row, historyRows), nil
 }
 
-func (s *CatalogStore) GetRecentOffers(ctx context.Context) (catalog.RecentOffersResult, error) {
-	stats, err := s.queries.GetRecentOffersStats(ctx)
-	if err != nil {
-		return catalog.RecentOffersResult{}, fmt.Errorf("get recent offers stats: %w", err)
-	}
-	rows, err := s.queries.ListRecentOffers(ctx, recentQueryLimit)
-	if err != nil {
-		return catalog.RecentOffersResult{}, fmt.Errorf("list recent offers: %w", err)
-	}
-	offers, err := s.hydrateOffers(ctx, rows)
-	if err != nil {
-		return catalog.RecentOffersResult{}, err
-	}
-
-	now := time.Now().UTC()
-	justNow := make([]catalog.Offer, 0, recentJustNowLimit)
-	earlier := make([]catalog.Offer, 0, recentEarlierLimit)
-	for i := range offers {
-		checkedAt := offers[i].Verification.LastCheckedAt
-		withinTwoHours := checkedAt != nil && now.Sub(*checkedAt) <= recentJustNowWindow
-		if withinTwoHours && len(justNow) < recentJustNowLimit {
-			justNow = append(justNow, offers[i])
-		} else if len(earlier) < recentEarlierLimit {
-			earlier = append(earlier, offers[i])
+func (s *CatalogStore) GetRecentOffersData(ctx context.Context) (catalog.RecentOffersData, error) {
+	var data catalog.RecentOffersData
+	err := s.withTx(ctx, func(q *catalogsql.Queries) error {
+		stats, txErr := q.GetRecentOffersStats(ctx)
+		if txErr != nil {
+			return fmt.Errorf("get recent offers stats: %w", txErr)
 		}
+		rows, txErr := q.ListRecentOffers(ctx, recentQueryLimit)
+		if txErr != nil {
+			return fmt.Errorf("list recent offers: %w", txErr)
+		}
+		offers, txErr := hydrateOffersWithQueries(ctx, q, rows)
+		if txErr != nil {
+			return txErr
+		}
+		data = catalog.RecentOffersData{
+			VerifiedToday:  stats.VerifiedToday,
+			MerchantsCount: stats.MerchantsCount,
+			Candidates:     offers,
+		}
+		return nil
+	})
+	if err != nil {
+		return catalog.RecentOffersData{}, err
 	}
-
-	return catalog.RecentOffersResult{
-		VerifiedToday:  stats.VerifiedToday,
-		MerchantsCount: stats.MerchantsCount,
-		JustNow:        justNow,
-		EarlierToday:   earlier,
-	}, nil
+	return data, nil
 }
 
-func (s *CatalogStore) SearchCatalog(ctx context.Context, filter catalog.OfferFilter) (merchants []catalog.MerchantSummary, merchantsTotal int64, offers []catalog.Offer, offersTotal int64, err error) {
-	merchantsTotal, err = s.queries.CountSearchPublicMerchants(ctx, catalogsql.CountSearchPublicMerchantsParams{
-		Search:            filter.Query,
-		MatchedCategories: filter.MatchedCategories,
+func (s *CatalogStore) SearchCatalog(ctx context.Context, filter catalog.OfferFilter) (catalog.SearchCatalogData, error) {
+	var result catalog.SearchCatalogData
+	err := s.withTx(ctx, func(q *catalogsql.Queries) error {
+		merchantRows, txErr := q.SearchPublicMerchants(ctx, catalogsql.SearchPublicMerchantsParams{
+			Category:          filter.Category,
+			Search:            filter.Query,
+			MatchedCategories: filter.MatchedCategories,
+			PageSize:          searchMerchantLimit,
+		})
+		if txErr != nil {
+			return fmt.Errorf("search merchants: %w", txErr)
+		}
+		merchants := make([]catalog.MerchantSummary, 0, len(merchantRows))
+		var merchantsTotal int64
+		for i := range merchantRows {
+			if i == 0 {
+				merchantsTotal = merchantRows[i].TotalCount
+			}
+			merchants = append(merchants, mapMerchantSummary(merchantRows[i]))
+		}
+
+		offers, offersTotal, txErr := listOffersWithQueries(ctx, q, filter)
+		if txErr != nil {
+			return txErr
+		}
+		result = catalog.SearchCatalogData{
+			Merchants:      merchants,
+			MerchantsTotal: merchantsTotal,
+			Offers:         offers,
+			OffersTotal:    offersTotal,
+		}
+		return nil
 	})
 	if err != nil {
-		return nil, 0, nil, 0, fmt.Errorf("count search merchants: %w", err)
+		return catalog.SearchCatalogData{}, err
 	}
-
-	merchantRows, err := s.queries.SearchPublicMerchants(ctx, catalogsql.SearchPublicMerchantsParams{
-		Search:            filter.Query,
-		MatchedCategories: filter.MatchedCategories,
-		PageSize:          searchMerchantLimit,
-	})
-	if err != nil {
-		return nil, 0, nil, 0, fmt.Errorf("search merchants: %w", err)
-	}
-	merchants = make([]catalog.MerchantSummary, 0, len(merchantRows))
-	for _, row := range merchantRows {
-		merchants = append(merchants, mapMerchantSummary(row))
-	}
-
-	offers, offersTotal, err = s.ListOffers(ctx, filter)
-	if err != nil {
-		return nil, 0, nil, 0, err
-	}
-	return merchants, merchantsTotal, offers, offersTotal, nil
+	return result, nil
 }
 
 func (s *CatalogStore) SuggestCatalog(ctx context.Context, query string, matchedCategories []string) (catalog.SuggestCatalogData, error) {
-	merchantRows, err := s.queries.SearchPublicMerchants(ctx, catalogsql.SearchPublicMerchantsParams{
-		Search:            query,
-		MatchedCategories: matchedCategories,
-		PageSize:          suggestMerchantLim,
-	})
-	if err != nil {
-		return catalog.SuggestCatalogData{}, fmt.Errorf("suggest merchants: %w", err)
-	}
-	merchants := make([]catalog.MerchantSummary, 0, len(merchantRows))
-	for _, row := range merchantRows {
-		merchants = append(merchants, mapMerchantSummary(row))
-	}
-
-	catRows, err := s.queries.ListCategoryOfferCounts(ctx)
-	if err != nil {
-		return catalog.SuggestCatalogData{}, fmt.Errorf("suggest category counts: %w", err)
-	}
-	catCounts := make(map[string]int64, len(catRows))
-	for _, row := range catRows {
-		catCounts[row.Category] = row.OfferCount
-	}
-
-	_, countParams := buildOfferQueryParams(catalog.OfferFilter{
-		Query:             query,
-		MatchedCategories: matchedCategories,
-		IncludeEnded:      false,
-	})
-	offersTotal, err := s.queries.CountOffers(ctx, countParams)
-	if err != nil {
-		return catalog.SuggestCatalogData{}, fmt.Errorf("suggest offer count: %w", err)
-	}
-
-	var merchantNames []catalog.MerchantNameID
-	if len(merchants) == 0 && len(matchedCategories) == 0 && offersTotal == 0 {
-		nameRows, nameErr := s.queries.ListPublicMerchantNames(ctx)
-		if nameErr != nil {
-			return catalog.SuggestCatalogData{}, fmt.Errorf("list merchant names for typo suggestion: %w", nameErr)
+	var data catalog.SuggestCatalogData
+	err := s.withTx(ctx, func(q *catalogsql.Queries) error {
+		merchantRows, txErr := q.SearchPublicMerchants(ctx, catalogsql.SearchPublicMerchantsParams{
+			Search:            query,
+			MatchedCategories: matchedCategories,
+			PageSize:          suggestMerchantLim,
+		})
+		if txErr != nil {
+			return fmt.Errorf("suggest merchants: %w", txErr)
 		}
-		merchantNames = make([]catalog.MerchantNameID, 0, len(nameRows))
-		for _, r := range nameRows {
-			merchantNames = append(merchantNames, catalog.MerchantNameID{ID: r.ID, Name: r.Name})
+		merchants := make([]catalog.MerchantSummary, 0, len(merchantRows))
+		for i := range merchantRows {
+			merchants = append(merchants, mapMerchantSummary(merchantRows[i]))
 		}
-	}
 
-	return catalog.SuggestCatalogData{
-		Merchants:      merchants,
-		CategoryCounts: catCounts,
-		OffersTotal:    offersTotal,
-		MerchantNames:  merchantNames,
-	}, nil
-}
+		catRows, txErr := q.ListCategoryOfferCounts(ctx)
+		if txErr != nil {
+			return fmt.Errorf("suggest category counts: %w", txErr)
+		}
+		catCounts := make(map[string]int64, len(catRows))
+		for _, row := range catRows {
+			catCounts[row.Category] = row.OfferCount
+		}
 
-func (s *CatalogStore) UpdateOffer(ctx context.Context, id uuid.UUID, patch catalog.OfferPatch) error {
-	return s.withTx(ctx, func(q *catalogsql.Queries) error {
-		prev, err := q.LockOfferForUpdate(ctx, id)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return catalog.ErrNotFound
+		_, countParams := buildOfferQueryParams(catalog.OfferFilter{
+			Query:             query,
+			MatchedCategories: matchedCategories,
+			IncludeEnded:      true,
+		})
+		offersTotal, txErr := q.CountOffers(ctx, countParams)
+		if txErr != nil {
+			return fmt.Errorf("suggest offer count: %w", txErr)
 		}
-		if err != nil {
-			return fmt.Errorf("lock offer: %w", err)
-		}
-		if prev.MerchantID != nil {
-			if lockErr := lockActiveMerchant(ctx, q, *prev.MerchantID, "update offer"); lockErr != nil {
-				return lockErr
+
+		var merchantNames []catalog.MerchantNameID
+		if len(merchants) == 0 && len(matchedCategories) == 0 && offersTotal == 0 {
+			nameRows, nameErr := q.ListPublicMerchantNames(ctx)
+			if nameErr != nil {
+				return fmt.Errorf("list merchant names for typo suggestion: %w", nameErr)
+			}
+			merchantNames = make([]catalog.MerchantNameID, 0, len(nameRows))
+			for _, r := range nameRows {
+				merchantNames = append(merchantNames, catalog.MerchantNameID{ID: r.ID, Name: r.Name})
 			}
 		}
 
-		params, err := buildUpdateOfferParams(id, patch)
-		if err != nil {
-			return err
+		data = catalog.SuggestCatalogData{
+			Merchants:      merchants,
+			CategoryCounts: catCounts,
+			OffersTotal:    offersTotal,
+			MerchantNames:  merchantNames,
 		}
-		updated, err := q.UpdateOffer(ctx, params)
-		if err != nil {
-			if mapped := mapPostgresError(err); mapped != nil {
-				return mapped
-			}
-			return fmt.Errorf("update offer: %w", err)
-		}
-		return recordOfferPatchHistory(ctx, q, prev, patch, updated)
+		return nil
 	})
+	if err != nil {
+		return catalog.SuggestCatalogData{}, err
+	}
+	return data, nil
 }
 
-func (s *CatalogStore) HideOffer(ctx context.Context, id uuid.UUID) error {
-	return s.HidePromoCode(ctx, id)
+func listOffersWithQueries(ctx context.Context, q *catalogsql.Queries, filter catalog.OfferFilter) ([]catalog.Offer, int64, error) {
+	listParams, countParams := buildOfferQueryParams(filter)
+
+	total, err := q.CountOffers(ctx, countParams)
+	if err != nil {
+		return nil, 0, fmt.Errorf("count offers: %w", err)
+	}
+	if total == 0 {
+		return []catalog.Offer{}, 0, nil
+	}
+
+	rows, err := q.ListOffers(ctx, listParams)
+	if err != nil {
+		return nil, 0, fmt.Errorf("list offers: %w", err)
+	}
+	offers, err := hydrateOffersWithQueries(ctx, q, rows)
+	if err != nil {
+		return nil, 0, err
+	}
+	return offers, total, nil
 }
 
-func (s *CatalogStore) hydrateOffers(ctx context.Context, rows []catalogsql.PublicOffer) ([]catalog.Offer, error) {
+func hydrateOffersWithQueries(ctx context.Context, q *catalogsql.Queries, rows []catalogsql.PublicOffer) ([]catalog.Offer, error) {
 	if len(rows) == 0 {
 		return []catalog.Offer{}, nil
 	}
@@ -300,7 +273,7 @@ func (s *CatalogStore) hydrateOffers(ctx context.Context, rows []catalogsql.Publ
 	for i := range rows {
 		ids[i] = rows[i].ID
 	}
-	historyRows, err := s.queries.ListOfferHistoryByOfferIDs(ctx, ids)
+	historyRows, err := q.ListOfferHistoryByOfferIDs(ctx, ids)
 	if err != nil {
 		return nil, fmt.Errorf("list offer history: %w", err)
 	}
@@ -368,193 +341,33 @@ func buildOfferQueryParams(filter catalog.OfferFilter) (catalogsql.ListOffersPar
 	return list, count
 }
 
-func buildUpdateOfferParams(id uuid.UUID, patch catalog.OfferPatch) (catalogsql.UpdateOfferParams, error) {
-	params := catalogsql.UpdateOfferParams{
-		ID:                  id,
-		SetTitle:            patch.Title.Set,
-		Title:               patch.Title.Value,
-		SetDescriptionShort: patch.DescriptionShort.Set,
-		DescriptionShort:    patch.DescriptionShort.Value,
-		SetMechanicText:     patch.MechanicText.Set,
-		MechanicText:        patch.MechanicText.Value,
-		SetStartsAt:         patch.StartsAt.Set,
-		ValidFrom:           patch.StartsAt.Value,
-		SetExpiresAt:        patch.ExpiresAt.Set,
-		ValidUntil:          patch.ExpiresAt.Value,
-		SetEndedAt:          patch.EndedAt.Set,
-		EndedAt:             patch.EndedAt.Value,
-		SetClockStart:       patch.ClockStart.Set,
-		ClockStart:          patch.ClockStart.Value,
-		SetAfterEnd:         patch.AfterEnd.Set,
-		AfterEnd:            patch.AfterEnd.Value,
-		SetGotchas:          patch.Gotchas.Set,
-		Gotchas:             patch.Gotchas.Value,
-		SetAudience:         patch.Audience.Set,
-		Audience:            patch.Audience.Value,
-		SetTargetURL:        patch.TargetURL.Set,
-		TargetURL:           patch.TargetURL.Value,
-		SetChangedNote:      patch.ChangedNote.Set,
-		ChangedNote:         patch.ChangedNote.Value,
-		SetChangeHash:       patch.ChangeHash.Set,
-		ChangeHash:          patch.ChangeHash.Value,
+func mapMerchantProfile(row catalogsql.PublicMerchantProfile) catalog.MerchantProfile {
+	var faq []catalog.MerchantFAQItem
+	if len(row.Faq) > 0 {
+		_ = json.Unmarshal(row.Faq, &faq)
 	}
-	if err := applyOfferValuePatch(&params, patch.Value); err != nil {
-		return catalogsql.UpdateOfferParams{}, err
+	if faq == nil {
+		faq = []catalog.MerchantFAQItem{}
 	}
-	applyOfferConditionsPatch(&params, patch.Conditions)
-	applyOfferMetaPatch(&params, patch)
-	return params, nil
-}
-
-func applyOfferValuePatch(params *catalogsql.UpdateOfferParams, v *catalog.OfferValuePatch) error {
-	if v == nil {
-		return nil
+	return catalog.MerchantProfile{
+		MerchantSummary: catalog.MerchantSummary{
+			ID:                  row.ID,
+			Slug:                row.ID.String(),
+			Name:                row.Name,
+			SiteURL:             safeHTTPURL(row.SiteURL),
+			LogoURL:             safeMediaURL(row.LogoURL),
+			Category:            catalog.CategoryTitle(row.CategorySlug),
+			CategorySlug:        row.CategorySlug,
+			OfferCount:          row.OfferCount,
+			Featured:            row.Featured,
+			VerificationEnabled: row.VerificationEnabled,
+		},
+		Description:       row.Description,
+		UpdatedAt:         utcTime(row.UpdatedAt),
+		HowToApply:        nonNilStrings(row.HowToApply),
+		FAQ:               faq,
+		LastWorkingCodeAt: utcTime(row.LastWorkingCodeAt),
 	}
-	params.SetValue = true
-	params.BenefitKind = v.Kind
-	params.Currency = v.Currency.Value
-	params.BenefitDurationDays = v.DurationDays.Value
-	params.BenefitLabel = v.Label.Value
-	if v.Value.Value != nil {
-		if err := params.BenefitValue.Scan(*v.Value.Value); err != nil {
-			return fmt.Errorf("%w: invalid numeric benefit value", catalog.ErrInvalidInput)
-		}
-	}
-	return nil
-}
-
-func applyOfferConditionsPatch(params *catalogsql.UpdateOfferParams, c *catalog.OfferConditionsPatch) {
-	if c == nil {
-		return
-	}
-	params.SetConditions = true
-	params.CustomerType = c.CustomerType
-	params.Platform = c.Platform
-	params.MinOrderMinor = c.MinOrderMinor.Value
-	params.MinOrderCurrency = c.MinOrderCurrency.Value
-	params.IncludeProducts = c.IncludeProducts
-	params.ExcludeProducts = c.ExcludeProducts
-	if c.StackableWith.Set {
-		params.StackableWith = c.StackableWith.Value
-	}
-	params.RegionAllow = c.RegionAllow
-	params.RegionDeny = c.RegionDeny
-	params.Requirements = c.Requirements
-}
-
-func applyOfferMetaPatch(params *catalogsql.UpdateOfferParams, patch catalog.OfferPatch) {
-	if patch.Availability.Set {
-		params.SetAvailability = true
-		if patch.Availability.Value != nil {
-			params.AvailableInRf = &patch.Availability.Value.Status
-			params.AvailabilityReason = patch.Availability.Value.Reason.Value
-		}
-	}
-	if patch.Source.Set {
-		params.SetSource = true
-		if patch.Source.Value != nil {
-			params.SourceKind = &patch.Source.Value.Kind
-			params.SourceName = patch.Source.Value.Name.Value
-			params.SourceURL = patch.Source.Value.URL.Value
-			params.SourceSeenAt = patch.Source.Value.SeenAt.Value
-		}
-	}
-	if patch.AdMarking.Set {
-		params.SetAdMarking = true
-		if patch.AdMarking.Value != nil {
-			params.AdAdvertiser = &patch.AdMarking.Value.Advertiser
-			params.AdInn = &patch.AdMarking.Value.INN
-			params.AdErid = &patch.AdMarking.Value.ERID
-		}
-	}
-	if patch.Lifecycle != nil {
-		params.SetLifecycle = true
-		params.Lifecycle = *patch.Lifecycle
-	}
-}
-
-func recordOfferPatchHistory(
-	ctx context.Context,
-	q *catalogsql.Queries,
-	prev catalogsql.LockOfferForUpdateRow,
-	patch catalog.OfferPatch,
-	updated catalogsql.UpdateOfferRow,
-) error {
-	termsChanged := updated.TermsUpdatedAt.After(prev.TermsUpdatedAt)
-	lifecycleChanged := updated.Lifecycle != prev.Lifecycle
-	if !termsChanged && !lifecycleChanged && patch.HistoryTitle == nil {
-		return nil
-	}
-
-	eventType, title := resolveHistoryEvent(prev.Lifecycle, updated.Lifecycle, termsChanged, patch.HistoryTitle)
-	oldMap := map[string]any{}
-	newMap := map[string]any{}
-	if lifecycleChanged {
-		oldMap["lifecycle"] = prev.Lifecycle
-		newMap["lifecycle"] = updated.Lifecycle
-	}
-	if patch.Value != nil {
-		oldMap[historyFieldValue] = map[string]any{historyFieldKind: prev.BenefitKind, historyFieldValue: optionalNonEmpty(prev.BenefitValue), historyFieldCurrency: prev.Currency}
-		newMap[historyFieldValue] = map[string]any{historyFieldKind: patch.Value.Kind, historyFieldValue: patch.Value.Value.Value, historyFieldCurrency: patch.Value.Currency.Value}
-	}
-	if patch.Conditions != nil {
-		oldMap["customer_type"] = prev.CustomerType
-		newMap["customer_type"] = patch.Conditions.CustomerType
-		oldMap["min_order_minor"] = prev.MinOrderMinor
-		newMap["min_order_minor"] = patch.Conditions.MinOrderMinor.Value
-	}
-	if patch.Availability.Set {
-		oldMap["available_in_rf"] = prev.AvailableInRf
-		var newStatus *string
-		if patch.Availability.Value != nil {
-			newStatus = &patch.Availability.Value.Status
-		}
-		newMap["available_in_rf"] = newStatus
-	}
-
-	oldJSON, newJSON, err := marshalHistoryDiff(oldMap, newMap)
-	if err != nil {
-		return err
-	}
-	var desc *string
-	if patch.HistoryDescription.Set {
-		desc = patch.HistoryDescription.Value
-	} else if patch.ChangedNote.Set {
-		desc = patch.ChangedNote.Value
-	}
-	return q.InsertOfferHistory(ctx, catalogsql.InsertOfferHistoryParams{
-		OfferID:     prev.ID,
-		EventType:   eventType,
-		Title:       title,
-		Description: desc,
-		OldValues:   oldJSON,
-		NewValues:   newJSON,
-		ChangeHash:  patch.ChangeHash.Value,
-	})
-}
-
-func resolveHistoryEvent(prevLifecycle, newLifecycle string, termsChanged bool, customTitle *string) (eventType, title string) {
-	switch {
-	case newLifecycle != prevLifecycle && newLifecycle == "ended":
-		eventType = "ended"
-		title = "Оффер завершён"
-	case newLifecycle != prevLifecycle && newLifecycle == "expired":
-		eventType = "expired"
-		title = "Срок действия истёк"
-	case newLifecycle != prevLifecycle && (prevLifecycle == "ended" || prevLifecycle == "expired"):
-		eventType = "reactivated"
-		title = "Оффер возобновлён"
-	case termsChanged:
-		eventType = "terms_changed"
-		title = "Обновлены условия оффера"
-	default:
-		eventType = "terms_changed"
-		title = "Запись истории"
-	}
-	if customTitle != nil {
-		title = *customTitle
-	}
-	return eventType, title
 }
 
 func mapMerchantSummary(row catalogsql.SearchPublicMerchantsRow) catalog.MerchantSummary {
@@ -573,15 +386,14 @@ func mapMerchantSummary(row catalogsql.SearchPublicMerchantsRow) catalog.Merchan
 }
 
 func mapOffer(row catalogsql.PublicOffer, historyRows []catalogsql.OfferHistory) catalog.Offer {
-	applyURL := ""
-	if row.TargetURL != nil {
-		applyURL = safeHTTPURL(*row.TargetURL)
-	}
-	if applyURL == "" {
-		applyURL = safeHTTPURL(row.MerchantSiteURL)
+	applyURL := selectApplyURL(row.TargetURL, row.MerchantSiteURL)
+	title := resolveOfferTitle(row)
+	audience := row.Audience
+	if len(audience) == 0 {
+		audience = []string{"individual"}
 	}
 
-	offer := catalog.Offer{
+	return catalog.Offer{
 		ID:         row.ID,
 		Type:       row.OfferType,
 		MerchantID: row.MerchantID,
@@ -592,7 +404,7 @@ func mapOffer(row catalogsql.PublicOffer, historyRows []catalogsql.OfferHistory)
 			SiteURL: safeHTTPURL(row.MerchantSiteURL),
 			LogoURL: safeMediaURL(row.MerchantLogoURL),
 		},
-		Title:               resolveOfferTitle(row),
+		Title:               title,
 		DescriptionShort:    row.DescriptionShort,
 		MechanicText:        row.MechanicText,
 		Code:                row.Code,
@@ -607,7 +419,10 @@ func mapOffer(row catalogsql.PublicOffer, historyRows []catalogsql.OfferHistory)
 		ClockStart:          row.ClockStart,
 		AfterEnd:            row.AfterEnd,
 		Gotchas:             nonNilStrings(row.Gotchas),
-		Audience:            resolveAudience(row.Audience),
+		Eligibility:         parseEligibility(row.Eligibility),
+		HowToGet:            parseHowToGet(row.HowToGet),
+		FailReasons:         parseFailReasons(row.FailReasons),
+		Audience:            audience,
 		Source:              mapOfferSource(row),
 		ApplyURL:            applyURL,
 		TargetURL:           applyURL,
@@ -618,36 +433,34 @@ func mapOffer(row catalogsql.PublicOffer, historyRows []catalogsql.OfferHistory)
 		ChangedNote:         row.ChangedNote,
 		History:             mapOfferHistory(historyRows),
 	}
-	return offer
 }
 
 func resolveOfferTitle(row catalogsql.PublicOffer) string {
 	if row.Title != nil && strings.TrimSpace(*row.Title) != "" {
 		return *row.Title
 	}
-	if row.BenefitKind == "free_shipping" {
-		return "Бесплатная доставка"
+	if row.BenefitLabel != nil && strings.TrimSpace(*row.BenefitLabel) != "" {
+		return *row.BenefitLabel
+	}
+	switch row.BenefitKind {
+	case "percent":
+		if row.BenefitValue != nil {
+			return fmt.Sprintf("Скидка %s%% в %s", *row.BenefitValue, row.MerchantName)
+		}
+	case "fixed", "credit":
+		if row.BenefitValue != nil && row.Currency != nil {
+			return fmt.Sprintf("%s %s в %s", *row.BenefitValue, *row.Currency, row.MerchantName)
+		}
+	case "free_shipping":
+		return "Бесплатная доставка в " + row.MerchantName
 	}
 	if row.Code != nil && *row.Code != "" {
-		return "Промокод " + *row.Code
+		return fmt.Sprintf("Промокод %s для %s", *row.Code, row.MerchantName)
 	}
-	return row.OfferType
+	return "Предложение " + row.MerchantName
 }
 
 func mapOfferValue(row catalogsql.PublicOffer) catalog.OfferValue {
-	if row.BenefitKind == "free_shipping" {
-		label := "Бесплатная доставка"
-		if row.BenefitLabel != nil {
-			label = *row.BenefitLabel
-		}
-		return catalog.OfferValue{
-			Kind:         "fixed",
-			Amount:       0,
-			DurationDays: row.BenefitDurationDays,
-			Label:        &label,
-		}
-	}
-
 	var amount float64
 	if row.BenefitValue != nil {
 		if parsed, err := strconv.ParseFloat(*row.BenefitValue, 64); err == nil {
@@ -752,17 +565,59 @@ func mapOfferVerification(row catalogsql.PublicOffer) catalog.OfferVerification 
 		}
 	}
 
-	failReasons := parseFailReasons(row.FailReasons)
 	return catalog.OfferVerification{
 		LastCheckedAt: utcTime(row.EffectiveLastCheckedAt),
 		Method:        row.EffectiveVerificationMethod,
 		Score:         row.VerificationScore,
 		Success7d:     row.Success7d,
 		Fail7d:        row.Fail7d,
-		FailReasons:   failReasons,
 		CheckStatus:   row.CheckStatus,
 		CheckContext:  checkCtx,
 	}
+}
+
+func parseEligibility(raw []byte) *catalog.OfferEligibility {
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil
+	}
+	var dto struct {
+		Region           string  `json:"region"`
+		AccountType      string  `json:"account_type"`
+		AccountRule      string  `json:"account_rule"`
+		Duration         string  `json:"duration"`
+		RequirementsNote *string `json:"requirements_note"`
+	}
+	if err := json.Unmarshal(raw, &dto); err != nil {
+		return nil
+	}
+	return &catalog.OfferEligibility{
+		Region:           dto.Region,
+		AccountType:      dto.AccountType,
+		AccountRule:      dto.AccountRule,
+		Duration:         dto.Duration,
+		RequirementsNote: dto.RequirementsNote,
+	}
+}
+
+func parseHowToGet(raw []byte) []catalog.OfferHowToGetStep {
+	if len(raw) == 0 {
+		return []catalog.OfferHowToGetStep{}
+	}
+	var items []struct {
+		Title       string  `json:"title"`
+		Description *string `json:"description"`
+	}
+	if err := json.Unmarshal(raw, &items); err != nil || len(items) == 0 {
+		return []catalog.OfferHowToGetStep{}
+	}
+	steps := make([]catalog.OfferHowToGetStep, len(items))
+	for i, item := range items {
+		steps[i] = catalog.OfferHowToGetStep{
+			Title:       item.Title,
+			Description: item.Description,
+		}
+	}
+	return steps
 }
 
 func parseFailReasons(raw []byte) []catalog.FailReasonStat {
@@ -822,11 +677,13 @@ func minorToMajor(minor int64, currency string) float64 {
 	return float64(minor) / 100
 }
 
-func optionalNonEmpty(s string) *string {
-	if s == "" {
-		return nil
+func selectApplyURL(targetURL *string, siteURL string) string {
+	if targetURL != nil {
+		if cleaned := safeHTTPURL(*targetURL); cleaned != "" {
+			return cleaned
+		}
 	}
-	return &s
+	return safeHTTPURL(siteURL)
 }
 
 func safeMediaURL(raw *string) *string {
@@ -837,51 +694,34 @@ func safeMediaURL(raw *string) *string {
 	if trimmed == "" {
 		return nil
 	}
-	if strings.HasPrefix(trimmed, "/") && !strings.HasPrefix(trimmed, "//") && !strings.Contains(trimmed, "\\") {
+	if strings.HasPrefix(trimmed, "/") && !strings.HasPrefix(trimmed, "//") {
 		return &trimmed
 	}
-	if safe := safeHTTPURL(trimmed); safe != "" {
-		return &safe
+	if cleaned := safeHTTPURL(trimmed); cleaned != "" {
+		return &cleaned
 	}
 	return nil
 }
 
-func hostOf(rawURL string) *string {
-	parsed, err := url.Parse(rawURL)
-	if err != nil || parsed.Hostname() == "" {
+func hostOf(raw string) *string {
+	u, err := url.Parse(raw)
+	if err != nil || u.Hostname() == "" {
 		return nil
 	}
-	host := strings.TrimPrefix(parsed.Hostname(), "www.")
-	if host == "" {
-		return nil
-	}
+	host := u.Hostname()
 	return &host
 }
 
-func resolveAudience(items []string) []string {
-	if len(items) == 0 {
-		return []string{"individual"}
-	}
-	return append([]string{}, items...)
-}
-
-func nonNilStrings(items []string) []string {
-	if len(items) == 0 {
+func nonNilStrings(in []string) []string {
+	if in == nil {
 		return []string{}
 	}
-	return append([]string{}, items...)
+	return append([]string{}, in...)
 }
 
-func nilIfEmptySlice(items []string) []string {
-	if len(items) == 0 {
+func nilIfEmptySlice(in []string) []string {
+	if len(in) == 0 {
 		return nil
 	}
-	return items
-}
-
-func timesEqual(a, b *time.Time) bool {
-	if a == nil || b == nil {
-		return a == b
-	}
-	return a.Equal(*b)
+	return in
 }

@@ -31,7 +31,8 @@ type Catalog interface {
 var _ Catalog = (*catalog.Service)(nil)
 
 type Offers interface {
-	ListMerchantsFiltered(ctx context.Context, filter catalog.MerchantFilter) (catalog.PageResult[catalog.Merchant], error)
+	ListMerchantProfiles(ctx context.Context, filter catalog.MerchantFilter) (catalog.MerchantProfilePageResult, error)
+	GetMerchantProfile(ctx context.Context, id uuid.UUID) (catalog.MerchantProfile, error)
 	ListOffers(ctx context.Context, filter catalog.OfferFilter) (catalog.OfferPageResult, error)
 	ListMerchantOffers(ctx context.Context, merchantID uuid.UUID, filter catalog.OfferFilter) (catalog.MerchantOffersResult, error)
 	GetOffer(ctx context.Context, id uuid.UUID) (catalog.Offer, error)
@@ -56,7 +57,6 @@ type Dependencies struct {
 	Catalog        Catalog
 	Offers         Offers
 	Writer         catalog.WriteRepository
-	OfferWriter    catalog.OfferWriteRepository
 	AdminMerchants AdminMerchants
 	Auth           *auth.Authenticator
 	CheckReady     func(context.Context) error
@@ -67,7 +67,6 @@ type handler struct {
 	catalog        Catalog
 	offers         Offers
 	writer         catalog.WriteRepository
-	offerWriter    catalog.OfferWriteRepository
 	adminMerchants AdminMerchants
 	checkReady     func(context.Context) error
 	logger         *slog.Logger
@@ -96,7 +95,6 @@ func New(deps Dependencies) (http.Handler, error) {
 		catalog:        deps.Catalog,
 		offers:         deps.Offers,
 		writer:         deps.Writer,
-		offerWriter:    deps.OfferWriter,
 		adminMerchants: deps.AdminMerchants,
 		checkReady:     deps.CheckReady,
 		logger:         logger,

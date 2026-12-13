@@ -160,7 +160,7 @@ func TestCatalogDetails(t *testing.T) {
 
 	h := mustHandler(t, service, nil, nil)
 	wantMerchant := oas.Merchant{ID: merchantID, Name: "Example Shop", VerificationEnabled: true}
-	if got := getJSON[oas.Merchant](t, h, "/api/v1/merchants/"+strings.ToUpper(merchantID.String()), http.StatusOK); got != wantMerchant {
+	if got := getJSON[oas.Merchant](t, h, "/api/v1/merchants/"+strings.ToUpper(merchantID.String()), http.StatusOK); !reflect.DeepEqual(got, wantMerchant) {
 		t.Errorf("merchant response = %+v, want %+v", got, wantMerchant)
 	}
 	wantPromo := oas.PromoCode{

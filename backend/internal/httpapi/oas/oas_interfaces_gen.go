@@ -29,10 +29,6 @@ type HideMerchantRes interface {
 	hideMerchantRes()
 }
 
-type HideOfferRes interface {
-	hideOfferRes()
-}
-
 type HidePromoCodeRes interface {
 	hidePromoCodeRes()
 }
@@ -75,10 +71,6 @@ type SuggestSearchRes interface {
 
 type UpdateMerchantRes interface {
 	updateMerchantRes()
-}
-
-type UpdateOfferRes interface {
-	updateOfferRes()
 }
 
 type UpdatePromoCodeRes interface {

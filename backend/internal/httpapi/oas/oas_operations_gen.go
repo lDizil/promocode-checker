@@ -13,7 +13,6 @@ const (
 	GetPromoCodeOperation                 OperationName = "GetPromoCode"
 	GetRecentOffersOperation              OperationName = "GetRecentOffers"
 	HideMerchantOperation                 OperationName = "HideMerchant"
-	HideOfferOperation                    OperationName = "HideOffer"
 	HidePromoCodeOperation                OperationName = "HidePromoCode"
 	ListAdminMerchantsOperation           OperationName = "ListAdminMerchants"
 	ListMerchantOffersOperation           OperationName = "ListMerchantOffers"
@@ -25,6 +24,5 @@ const (
 	SetAdminMerchantVisibilityOperation   OperationName = "SetAdminMerchantVisibility"
 	SuggestSearchOperation                OperationName = "SuggestSearch"
 	UpdateMerchantOperation               OperationName = "UpdateMerchant"
-	UpdateOfferOperation                  OperationName = "UpdateOffer"
 	UpdatePromoCodeOperation              OperationName = "UpdatePromoCode"
 )

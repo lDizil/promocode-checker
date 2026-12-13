@@ -21,28 +21,36 @@ var _ oas.Handler = (*handler)(nil)
 
 func (h *handler) ListMerchants(ctx context.Context, params oas.ListMerchantsParams) (oas.ListMerchantsRes, error) {
 	page := catalog.Page{Limit: params.Limit.Value, Offset: params.Offset.Value}
-	var (
-		result catalog.PageResult[catalog.Merchant]
-		err    error
-	)
-	if params.Category.Set || params.Featured.Set || params.Search.Set {
-		offers, ok := h.requireOffers()
-		if !ok {
-			return nil, errors.New(errOffersNotConfigured)
-		}
-		result, err = offers.ListMerchantsFiltered(ctx, catalog.MerchantFilter{
+	if h.offers != nil {
+		result, err := h.offers.ListMerchantProfiles(ctx, catalog.MerchantFilter{
 			Page:     page,
 			Category: params.Category.Value,
 			Featured: optionalValue(params.Featured.Get()),
 			Query:    params.Search.Value,
 		})
-	} else {
-		result, err = h.catalog.ListMerchants(ctx, page)
+		if err != nil {
+			return nil, err
+		}
+		items := make([]oas.Merchant, len(result.Items))
+		for i := range result.Items {
+			items[i] = merchantFromProfileDTO(result.Items[i])
+		}
+		return &oas.MerchantPage{
+			Items:   items,
+			Limit:   result.Limit,
+			Offset:  result.Offset,
+			HasMore: result.HasMore,
+			Total:   oas.NewOptInt64(result.Total),
+		}, nil
 	}
+	if params.Category.Set || params.Featured.Set || params.Search.Set {
+		return nil, errors.New(errOffersNotConfigured)
+	}
+
+	result, err := h.catalog.ListMerchants(ctx, page)
 	if err != nil {
 		return nil, err
 	}
-
 	items := make([]oas.Merchant, len(result.Items))
 	for i, merchant := range result.Items {
 		items[i] = merchantDTO(merchant)
@@ -51,6 +59,15 @@ func (h *handler) ListMerchants(ctx context.Context, params oas.ListMerchantsPar
 }
 
 func (h *handler) GetMerchant(ctx context.Context, params oas.GetMerchantParams) (oas.GetMerchantRes, error) {
+	if h.offers != nil {
+		profile, err := h.offers.GetMerchantProfile(ctx, params.ID)
+		if err != nil {
+			return nil, err
+		}
+		dto := merchantFromProfileDTO(profile)
+		return &dto, nil
+	}
+
 	result, err := h.catalog.GetMerchant(ctx, params.ID)
 	if err != nil {
 		return nil, err
@@ -141,33 +158,17 @@ func invalidBodyMessage(err error) string {
 	var fields []string
 	for _, field := range invalid.Fields {
 		switch field.Name {
-		case "name", "site_url", "description", "valid_from", "valid_until", "target_url", "visible", "enabled",
-			"title", "description_short", "mechanic_text", "starts_at", "expires_at", "ended_at",
-			"clock_start", "after_end", "gotchas", "audience", "lifecycle", "changed_note", "change_hash",
-			"history_title", "history_description":
+		case "name", "site_url", "description", "valid_from", "valid_until", "target_url", "visible", "enabled":
 			fields = append(fields, field.Name)
 		case "benefit":
 			fields = appendInvalidFields(fields, field, "kind", "value", "currency")
-		case "value":
-			fields = appendInvalidFields(fields, field, "kind", "value", "currency", "duration_days", "label")
 		case "conditions":
-			fields = appendInvalidFields(fields, field, "customer_type", "platform", "min_order_minor", "min_order_currency",
-				"include_products", "exclude_products", "stackable_with", "region_allow", "region_deny", "requirements")
-		case "availability":
-			fields = appendInvalidFields(fields, field, "status", "reason")
-		case "source":
-			fields = appendInvalidFields(fields, field, "kind", "name", "url", "seen_at")
-		case "ad_marking":
-			fields = appendInvalidFields(fields, field, "advertiser", "inn", "erid")
+			fields = appendInvalidFields(fields, field, "customer_type", "platform", "min_order_minor", "min_order_currency", "include_products", "exclude_products")
 		// Required nested fields may be reported by the decoder without their parent.
 		case "kind":
 			fields = append(fields, "benefit.kind")
 		case "customer_type", "platform":
 			fields = append(fields, "conditions."+field.Name)
-		case "status":
-			fields = append(fields, "availability.status")
-		case "advertiser", "inn", "erid":
-			fields = append(fields, "ad_marking."+field.Name)
 		}
 	}
 	if len(fields) == 0 {
@@ -236,7 +237,7 @@ func invalidIDParamMessage(op string) string {
 		return "merchant ID must be a UUID"
 	case oas.GetPromoCodeOperation, oas.UpdatePromoCodeOperation, oas.HidePromoCodeOperation:
 		return "promo code ID must be a UUID"
-	case oas.GetOfferOperation, oas.UpdateOfferOperation, oas.HideOfferOperation:
+	case oas.GetOfferOperation:
 		return "offer ID must be a UUID"
 	}
 	return "invalid request"

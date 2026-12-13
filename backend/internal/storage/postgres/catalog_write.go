@@ -98,8 +98,8 @@ func recordPromoTermsHistory(
 	oldMap := map[string]any{}
 	newMap := map[string]any{}
 	if patch.Benefit != nil {
-		oldMap["benefit"] = map[string]any{historyFieldKind: prev.BenefitKind, historyFieldValue: optionalNonEmpty(prev.BenefitValue), historyFieldCurrency: prev.Currency}
-		newMap["benefit"] = map[string]any{historyFieldKind: patch.Benefit.Kind, historyFieldValue: patch.Benefit.Value, historyFieldCurrency: patch.Benefit.Currency}
+		oldMap["benefit"] = map[string]any{"kind": prev.BenefitKind, "value": optionalNonEmpty(prev.BenefitValue), "currency": prev.Currency}
+		newMap["benefit"] = map[string]any{"kind": patch.Benefit.Kind, "value": patch.Benefit.Value, "currency": patch.Benefit.Currency}
 	}
 	if patch.Conditions != nil {
 		oldMap["conditions"] = map[string]any{
@@ -155,6 +155,20 @@ func marshalHistoryDiff(oldMap, newMap map[string]any) (oldJSON, newJSON []byte,
 		}
 	}
 	return oldJSON, newJSON, nil
+}
+
+func optionalNonEmpty(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}
+
+func timesEqual(a, b *time.Time) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.Equal(*b)
 }
 
 func (s *CatalogStore) HideMerchant(ctx context.Context, id uuid.UUID) error {

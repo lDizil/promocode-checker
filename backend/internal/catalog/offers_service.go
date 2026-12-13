@@ -3,11 +3,9 @@ package catalog
 import (
 	"context"
 	"fmt"
-	"math/big"
-	"regexp"
 	"slices"
 	"strings"
-	"unicode/utf8"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -15,27 +13,18 @@ import (
 const (
 	defaultSuggestLimit = 6
 	maxSuggestLimit     = 20
-	maxOfferTitleLen    = 300
-	maxShortDescLen     = 1000
-	maxShortNoteLen     = 500
-	maxLabelLen         = 200
-	maxChangeHashLen    = 128
-	maxRegionLen        = 32
+	recentJustNowWindow = 2 * time.Hour
+	recentJustNowLimit  = 4
+	recentEarlierLimit  = 6
 )
 
 var (
-	innPattern            = regexp.MustCompile(`^\d{10}(\d{2})?$`)
-	validOfferTypes       = []string{"promo_code", "sale", "cashback", "free_credit", "free_tier", "trial", "student", "startup"}
-	validOfferKinds       = []string{"code", "sale", "cashback", "free"}
-	validOfferAudiences   = []string{"individual", "student", "business"}
-	validOfferLifecycles  = []string{"active", "changed", "expired", "ended"}
-	validOfferReqs        = []string{"card", "foreign_card", "phone", "kyc", "corporate_domain", "student_status"}
-	validOfferSorts       = []string{"reliable", "value", "fresh", "expiring"}
-	validCustomerTypes    = []string{customerTypeUnknown, "all", "new", "existing"}
-	validPlatforms        = []string{customerTypeUnknown, "both", "web", "app"}
-	validAvailabilityStat = []string{"yes", "partial", "no"}
-	validClockStarts      = []string{"registration", "activation"}
-	validSourceKinds      = []string{"partner_api", "official_page", "partner_channel", "user_submission", "user_forward"}
+	validOfferTypes      = []string{"promo_code", "sale", "cashback", "free_credit", "free_tier", "trial", "student", "startup"}
+	validOfferKinds      = []string{"code", "sale", "cashback", "free"}
+	validOfferAudiences  = []string{"individual", "student", "business"}
+	validOfferLifecycles = []string{"active", "changed", "expired", "ended"}
+	validOfferSorts      = []string{"reliable", "value", "fresh", "expiring"}
+	validCustomerTypes   = []string{conditionValueUnknown, "all", "new", "existing"}
 )
 
 type SuggestCatalogData struct {
@@ -46,18 +35,13 @@ type SuggestCatalogData struct {
 }
 
 type OfferRepository interface {
-	ListMerchantsFiltered(ctx context.Context, filter MerchantFilter) ([]Merchant, error)
+	ListMerchantProfiles(ctx context.Context, filter MerchantFilter) ([]MerchantProfile, int64, error)
 	GetMerchantProfile(ctx context.Context, id uuid.UUID) (MerchantProfile, error)
 	ListOffers(ctx context.Context, filter OfferFilter) ([]Offer, int64, error)
 	GetOffer(ctx context.Context, id uuid.UUID) (Offer, error)
-	GetRecentOffers(ctx context.Context) (RecentOffersResult, error)
-	SearchCatalog(ctx context.Context, filter OfferFilter) ([]MerchantSummary, int64, []Offer, int64, error)
+	GetRecentOffersData(ctx context.Context) (RecentOffersData, error)
+	SearchCatalog(ctx context.Context, filter OfferFilter) (SearchCatalogData, error)
 	SuggestCatalog(ctx context.Context, query string, matchedCategories []string) (SuggestCatalogData, error)
-}
-
-type OfferWriteRepository interface {
-	UpdateOffer(ctx context.Context, id uuid.UUID, patch OfferPatch) error
-	HideOffer(ctx context.Context, id uuid.UUID) error
 }
 
 type OfferService struct {
@@ -68,26 +52,39 @@ func NewOfferService(repo OfferRepository) *OfferService {
 	return &OfferService{repo: repo}
 }
 
-func (s *OfferService) ListMerchantsFiltered(ctx context.Context, filter MerchantFilter) (PageResult[Merchant], error) {
+func (s *OfferService) ListMerchantProfiles(ctx context.Context, filter MerchantFilter) (MerchantProfilePageResult, error) {
 	page, err := normalizePage(filter.Page)
 	if err != nil {
-		return PageResult[Merchant]{}, err
+		return MerchantProfilePageResult{}, err
 	}
 	filter.Category = strings.TrimSpace(filter.Category)
 	filter.Query = strings.TrimSpace(filter.Query)
 	if !validTextFilter(filter.Category, maxCategoryLen) {
-		return PageResult[Merchant]{}, validationError(fmt.Sprintf("category must be valid UTF-8 with no NUL bytes and at most %d characters", maxCategoryLen))
+		return MerchantProfilePageResult{}, validationError(fmt.Sprintf("category must be valid UTF-8 with no NUL bytes and at most %d characters", maxCategoryLen))
 	}
 	if !validTextFilter(filter.Query, maxQueryLen) {
-		return PageResult[Merchant]{}, validationError(fmt.Sprintf("search must be valid UTF-8 with no NUL bytes and at most %d characters", maxQueryLen))
+		return MerchantProfilePageResult{}, validationError(fmt.Sprintf("search must be valid UTF-8 with no NUL bytes and at most %d characters", maxQueryLen))
 	}
 
-	filter.Page = Page{Limit: page.Limit + 1, Offset: page.Offset}
-	rows, err := s.repo.ListMerchantsFiltered(ctx, filter)
+	filter.Page = page
+	items, total, err := s.repo.ListMerchantProfiles(ctx, filter)
 	if err != nil {
-		return PageResult[Merchant]{}, err
+		return MerchantProfilePageResult{}, err
 	}
-	return asPage(rows, page), nil
+	if items == nil {
+		items = []MerchantProfile{}
+	}
+	return MerchantProfilePageResult{
+		Items:   items,
+		Total:   total,
+		Limit:   page.Limit,
+		Offset:  page.Offset,
+		HasMore: int64(page.Offset)+int64(len(items)) < total,
+	}, nil
+}
+
+func (s *OfferService) GetMerchantProfile(ctx context.Context, id uuid.UUID) (MerchantProfile, error) {
+	return s.repo.GetMerchantProfile(ctx, id)
 }
 
 func (s *OfferService) ListOffers(ctx context.Context, filter OfferFilter) (OfferPageResult, error) {
@@ -101,11 +98,8 @@ func (s *OfferService) ListOffers(ctx context.Context, filter OfferFilter) (Offe
 	if err != nil {
 		return OfferPageResult{}, err
 	}
-	if items == nil {
-		items = []Offer{}
-	}
 	return OfferPageResult{
-		Items:   items,
+		Items:   normalizeOffers(items),
 		Total:   total,
 		Limit:   page.Limit,
 		Offset:  page.Offset,
@@ -136,21 +130,39 @@ func (s *OfferService) ListMerchantOffers(ctx context.Context, merchantID uuid.U
 }
 
 func (s *OfferService) GetOffer(ctx context.Context, id uuid.UUID) (Offer, error) {
-	return s.repo.GetOffer(ctx, id)
+	offer, err := s.repo.GetOffer(ctx, id)
+	if err != nil {
+		return Offer{}, err
+	}
+	return normalizeOffer(offer), nil
 }
 
 func (s *OfferService) GetRecentOffers(ctx context.Context) (RecentOffersResult, error) {
-	res, err := s.repo.GetRecentOffers(ctx)
+	data, err := s.repo.GetRecentOffersData(ctx)
 	if err != nil {
 		return RecentOffersResult{}, err
 	}
-	if res.JustNow == nil {
-		res.JustNow = []Offer{}
+
+	now := time.Now().UTC()
+	justNow := make([]Offer, 0, recentJustNowLimit)
+	earlier := make([]Offer, 0, recentEarlierLimit)
+	for i := range data.Candidates {
+		offer := normalizeOffer(data.Candidates[i])
+		checkedAt := offer.Verification.LastCheckedAt
+		withinWindow := checkedAt != nil && now.Sub(*checkedAt) <= recentJustNowWindow
+		if withinWindow && len(justNow) < recentJustNowLimit {
+			justNow = append(justNow, offer)
+		} else if len(earlier) < recentEarlierLimit {
+			earlier = append(earlier, offer)
+		}
 	}
-	if res.EarlierToday == nil {
-		res.EarlierToday = []Offer{}
-	}
-	return res, nil
+
+	return RecentOffersResult{
+		VerifiedToday:  data.VerifiedToday,
+		MerchantsCount: data.MerchantsCount,
+		JustNow:        justNow,
+		EarlierToday:   earlier,
+	}, nil
 }
 
 func (s *OfferService) SearchCatalog(ctx context.Context, filter OfferFilter) (SearchResult, error) {
@@ -160,25 +172,24 @@ func (s *OfferService) SearchCatalog(ctx context.Context, filter OfferFilter) (S
 	}
 	normalized.Page = page
 
-	merchants, merchantsTotal, offers, offersTotal, err := s.repo.SearchCatalog(ctx, normalized)
+	data, err := s.repo.SearchCatalog(ctx, normalized)
 	if err != nil {
 		return SearchResult{}, err
 	}
+	merchants := data.Merchants
 	if merchants == nil {
 		merchants = []MerchantSummary{}
 	}
-	if offers == nil {
-		offers = []Offer{}
-	}
+	offers := normalizeOffers(data.Offers)
 	return SearchResult{
 		Query:          normalized.Query,
 		Merchants:      merchants,
 		Offers:         offers,
-		MerchantsTotal: merchantsTotal,
-		OffersTotal:    offersTotal,
+		MerchantsTotal: data.MerchantsTotal,
+		OffersTotal:    data.OffersTotal,
 		Limit:          page.Limit,
 		Offset:         page.Offset,
-		HasMore:        int64(page.Offset)+int64(len(offers)) < offersTotal,
+		HasMore:        int64(page.Offset)+int64(len(offers)) < data.OffersTotal,
 	}, nil
 }
 
@@ -218,6 +229,33 @@ func (s *OfferService) SuggestSearch(ctx context.Context, rawQuery string, limit
 
 	items := buildSuggestItems(query, data, matchedCats, limit)
 	return SearchSuggestResult{Items: items}, nil
+}
+
+func normalizeOffers(items []Offer) []Offer {
+	if len(items) == 0 {
+		return []Offer{}
+	}
+	out := make([]Offer, len(items))
+	for i := range items {
+		out[i] = normalizeOffer(items[i])
+	}
+	return out
+}
+
+func normalizeOffer(o Offer) Offer {
+	if o.Value.Kind == "free_shipping" {
+		label := "Бесплатная доставка"
+		if o.Value.Label != nil && strings.TrimSpace(*o.Value.Label) != "" {
+			label = *o.Value.Label
+		}
+		o.Value = OfferValue{
+			Kind:         "fixed",
+			Amount:       0,
+			DurationDays: o.Value.DurationDays,
+			Label:        &label,
+		}
+	}
+	return o
 }
 
 func buildSuggestItems(query string, data SuggestCatalogData, matchedCats []CategoryEntry, limit int) []SearchSuggestItem {
@@ -342,348 +380,6 @@ func validateOptionalCustomerType(value string) error {
 func validateOptionalSort(value string) error {
 	if value != "" && !slices.Contains(validOfferSorts, value) {
 		return validationError("sort must be reliable, value, fresh, or expiring")
-	}
-	return nil
-}
-
-type OfferEditor struct {
-	repo OfferWriteRepository
-}
-
-var _ OfferWriteRepository = (*OfferEditor)(nil)
-
-func NewOfferEditor(repo OfferWriteRepository) *OfferEditor {
-	return &OfferEditor{repo: repo}
-}
-
-func (e *OfferEditor) UpdateOffer(ctx context.Context, id uuid.UUID, patch OfferPatch) error {
-	if isEmptyOfferPatch(patch) {
-		return validationError("offer patch must contain at least one field")
-	}
-	if err := validateOfferPatchScalars(&patch); err != nil {
-		return err
-	}
-	if err := validatePromoCodeValidity(patch.StartsAt, patch.ExpiresAt); err != nil {
-		return err
-	}
-	if patch.EndedAt.Set && !validPatchDate(patch.EndedAt.Value) {
-		return validationError("ended_at must be between years 1 and 9999")
-	}
-	if err := normalizePromoCodeTargetURL(&patch.TargetURL); err != nil {
-		return err
-	}
-	if err := validateOfferPatchStructured(patch); err != nil {
-		return err
-	}
-	return e.repo.UpdateOffer(ctx, id, patch)
-}
-
-func (e *OfferEditor) HideOffer(ctx context.Context, id uuid.UUID) error {
-	return e.repo.HideOffer(ctx, id)
-}
-
-func isEmptyOfferPatch(patch OfferPatch) bool {
-	flags := []bool{
-		patch.Title.Set,
-		patch.DescriptionShort.Set,
-		patch.MechanicText.Set,
-		patch.Value != nil,
-		patch.Conditions != nil,
-		patch.Availability.Set,
-		patch.StartsAt.Set,
-		patch.ExpiresAt.Set,
-		patch.EndedAt.Set,
-		patch.ClockStart.Set,
-		patch.AfterEnd.Set,
-		patch.Gotchas.Set,
-		patch.Audience.Set,
-		patch.TargetURL.Set,
-		patch.Source.Set,
-		patch.AdMarking.Set,
-		patch.Lifecycle != nil,
-		patch.ChangedNote.Set,
-		patch.ChangeHash.Set,
-		patch.HistoryTitle != nil,
-		patch.HistoryDescription.Set,
-	}
-	return !slices.Contains(flags, true)
-}
-
-func validateOfferPatchScalars(patch *OfferPatch) error {
-	if err := normalizeOptionalNonBlank(&patch.Title, "title", maxOfferTitleLen); err != nil {
-		return err
-	}
-	textChecks := []struct {
-		field  Change[*string]
-		name   string
-		maxLen int
-	}{
-		{patch.DescriptionShort, "description_short", maxShortDescLen},
-		{patch.MechanicText, "mechanic_text", maxShortNoteLen},
-		{patch.AfterEnd, "after_end", maxShortNoteLen},
-		{patch.ChangedNote, "changed_note", maxShortNoteLen},
-		{patch.ChangeHash, "change_hash", maxChangeHashLen},
-		{patch.HistoryDescription, "history_description", maxShortDescLen},
-	}
-	for _, item := range textChecks {
-		if err := validateOptionalPatchString(item.field, item.name, item.maxLen); err != nil {
-			return err
-		}
-	}
-	return validateOfferPatchEnums(patch)
-}
-
-func validateOfferPatchEnums(patch *OfferPatch) error {
-	if patch.HistoryTitle != nil {
-		trimmed := strings.TrimSpace(*patch.HistoryTitle)
-		if trimmed == "" || !validPatchText(trimmed, maxOfferTitleLen) {
-			return validationError("history_title must be non-empty UTF-8 text without NUL bytes and at most 300 characters")
-		}
-		patch.HistoryTitle = &trimmed
-	}
-	if patch.ClockStart.Set && patch.ClockStart.Value != nil && !slices.Contains(validClockStarts, *patch.ClockStart.Value) {
-		return validationError("clock_start must be registration or activation")
-	}
-	if patch.Lifecycle != nil && !slices.Contains(validOfferLifecycles, *patch.Lifecycle) {
-		return validationError("lifecycle must be active, changed, expired, or ended")
-	}
-	return nil
-}
-
-func normalizeOptionalNonBlank(field *Change[*string], name string, maxLen int) error {
-	if !field.Set || field.Value == nil {
-		return nil
-	}
-	trimmed := strings.TrimSpace(*field.Value)
-	if trimmed == "" || !validPatchText(*field.Value, maxLen) {
-		return validationError(fmt.Sprintf("%s must be non-empty UTF-8 text without NUL bytes and at most %d characters", name, maxLen))
-	}
-	field.Value = &trimmed
-	return nil
-}
-
-func validateOptionalPatchString(field Change[*string], name string, maxLen int) error {
-	if !field.Set || field.Value == nil {
-		return nil
-	}
-	if !validPatchText(*field.Value, maxLen) {
-		return validationError(fmt.Sprintf("%s must be valid UTF-8 text without NUL bytes and at most %d characters", name, maxLen))
-	}
-	return nil
-}
-
-func validateOfferPatchStructured(patch OfferPatch) error {
-	if patch.Value != nil {
-		if err := validateOfferValuePatch(*patch.Value); err != nil {
-			return err
-		}
-	}
-	if patch.Conditions != nil {
-		if err := validateOfferConditionsPatch(*patch.Conditions); err != nil {
-			return err
-		}
-	}
-	if patch.Availability.Set && patch.Availability.Value != nil {
-		if err := validateOfferAvailabilityPatch(*patch.Availability.Value); err != nil {
-			return err
-		}
-	}
-	return validateOfferPatchMetadata(patch)
-}
-
-func validateOfferPatchMetadata(patch OfferPatch) error {
-	if patch.Gotchas.Set {
-		if err := validateStringSlice(patch.Gotchas.Value, 50, maxShortNoteLen, "gotchas"); err != nil {
-			return err
-		}
-	}
-	if patch.Audience.Set {
-		if len(patch.Audience.Value) > 10 {
-			return validationError("audience list must contain at most 10 entries")
-		}
-		if err := validateEnumSlice(patch.Audience.Value, validOfferAudiences, "audience"); err != nil {
-			return err
-		}
-	}
-	if patch.Source.Set && patch.Source.Value != nil {
-		if err := validateOfferSourcePatch(patch.Source.Value); err != nil {
-			return err
-		}
-	}
-	if patch.AdMarking.Set && patch.AdMarking.Value != nil {
-		return validateAdMarking(*patch.AdMarking.Value)
-	}
-	return nil
-}
-
-func validateOfferValuePatch(v OfferValuePatch) error {
-	switch v.Kind {
-	case "free_shipping":
-		if (v.Value.Set && v.Value.Value != nil) || (v.Currency.Set && v.Currency.Value != nil) {
-			return validationError("free_shipping value must not include amount or currency")
-		}
-		return nil
-	case benefitKindPercent, "fixed", "credit", "quota":
-	default:
-		return validationError("value kind must be percent, fixed, free_shipping, credit, or quota")
-	}
-
-	if v.DurationDays.Set && v.DurationDays.Value != nil && *v.DurationDays.Value <= 0 {
-		return validationError("value duration_days must be positive")
-	}
-	if v.Label.Set && v.Label.Value != nil {
-		if strings.TrimSpace(*v.Label.Value) == "" || !validPatchText(*v.Label.Value, maxLabelLen) {
-			return validationError("value label must be non-empty UTF-8 text at most 200 characters")
-		}
-	}
-
-	return validateOfferValueAmount(v)
-}
-
-func validateOfferValueAmount(v OfferValuePatch) error {
-	parsed, present, err := parseOfferAmount(v.Value.Value)
-	if err != nil {
-		return err
-	}
-	if v.Currency.Value != nil && !currencyPattern.MatchString(*v.Currency.Value) {
-		return validationError("value currency must be three uppercase letters")
-	}
-	return validateOfferValueByKind(v, parsed, present)
-}
-
-func parseOfferAmount(rawValue *string) (rat *big.Rat, present bool, err error) {
-	if rawValue == nil {
-		return nil, false, nil
-	}
-	raw := *rawValue
-	if len(raw) > maxBenefitValueLen || !decimalPattern.MatchString(raw) {
-		return nil, false, validationError("value amount must be a decimal of at most 64 characters")
-	}
-	parsed, ok := new(big.Rat).SetString(raw)
-	if !ok {
-		return nil, false, validationError("value amount must be a valid decimal")
-	}
-	return parsed, true, nil
-}
-
-func validateOfferValueByKind(v OfferValuePatch, parsed *big.Rat, hasAmount bool) error {
-	positive := hasAmount && parsed.Sign() > 0
-	switch v.Kind {
-	case benefitKindPercent:
-		return validatePercentOfferValue(v, parsed, positive)
-	case "fixed":
-		if v.Label.Value == nil && (!positive || v.Currency.Value == nil) {
-			return validationError("fixed value requires positive amount and currency")
-		}
-	case "credit":
-		if !positive || v.Currency.Value == nil {
-			return validationError("credit value requires positive amount and currency")
-		}
-	case "quota":
-		if !hasAmount && v.Label.Value == nil {
-			return validationError("quota value requires amount or label")
-		}
-	}
-	return nil
-}
-
-func validatePercentOfferValue(v OfferValuePatch, parsed *big.Rat, positive bool) error {
-	if !positive || parsed.Cmp(big.NewRat(100, 1)) > 0 {
-		return validationError("percent value must be between 0 and 100")
-	}
-	if v.Currency.Value != nil {
-		return validationError("percent value must not include a currency")
-	}
-	return nil
-}
-
-func validateOfferConditionsPatch(c OfferConditionsPatch) error {
-	if !slices.Contains(validCustomerTypes, c.CustomerType) {
-		return validationError("customer_type must be unknown, all, new, or existing")
-	}
-	if !slices.Contains(validPlatforms, c.Platform) {
-		return validationError("platform must be unknown, both, web, or app")
-	}
-	if (c.MinOrderMinor.Value == nil) != (c.MinOrderCurrency.Value == nil) {
-		return validationError("min_order_minor and min_order_currency must be set together")
-	}
-	if c.MinOrderMinor.Value != nil {
-		if *c.MinOrderMinor.Value < 0 {
-			return validationError("min_order_minor must be nonnegative")
-		}
-		if !currencyPattern.MatchString(*c.MinOrderCurrency.Value) {
-			return validationError("min_order_currency must be three uppercase letters")
-		}
-	}
-	for _, list := range [][]string{c.IncludeProducts, c.ExcludeProducts} {
-		if err := validateStringSlice(list, maxProducts, maxProductNameLen, "product"); err != nil {
-			return err
-		}
-	}
-	if err := validateStringSlice(c.StackableWith.Value, 50, 100, "stackable_with"); err != nil {
-		return err
-	}
-	for _, regions := range [][]string{c.RegionAllow, c.RegionDeny} {
-		if err := validateStringSlice(regions, 50, maxRegionLen, "region"); err != nil {
-			return err
-		}
-	}
-	return validateEnumSlice(c.Requirements, validOfferReqs, "requirements")
-}
-
-func validateStringSlice(items []string, maxCount, maxLen int, label string) error {
-	if len(items) > maxCount {
-		return validationError(fmt.Sprintf("%s list must contain at most %d entries", label, maxCount))
-	}
-	for _, item := range items {
-		if strings.TrimSpace(item) == "" || !validPatchText(item, maxLen) {
-			return validationError(fmt.Sprintf("%s entries must be non-empty UTF-8 text at most %d characters", label, maxLen))
-		}
-	}
-	return nil
-}
-
-func validateOfferAvailabilityPatch(a OfferAvailabilityPatch) error {
-	if !slices.Contains(validAvailabilityStat, a.Status) {
-		return validationError("availability status must be yes, partial, or no")
-	}
-	if a.Reason.Set && a.Reason.Value != nil {
-		if strings.TrimSpace(*a.Reason.Value) == "" || !validPatchText(*a.Reason.Value, maxShortNoteLen) {
-			return validationError("availability reason must be non-empty UTF-8 text at most 500 characters")
-		}
-	}
-	return nil
-}
-
-func validateOfferSourcePatch(s *OfferSourcePatch) error {
-	if !slices.Contains(validSourceKinds, s.Kind) {
-		return validationError("source kind is invalid")
-	}
-	if s.Name.Set && s.Name.Value != nil && (strings.TrimSpace(*s.Name.Value) == "" || !validPatchText(*s.Name.Value, maxLabelLen)) {
-		return validationError("source name must be non-empty UTF-8 text at most 200 characters")
-	}
-	if s.URL.Set && s.URL.Value != nil {
-		normalized, ok := normalizePatchURL(*s.URL.Value)
-		if !ok {
-			return validationError("source url must be an absolute HTTP(S) URL without credentials")
-		}
-		s.URL.Value = &normalized
-	}
-	if s.SeenAt.Set && !validPatchDate(s.SeenAt.Value) {
-		return validationError("source seen_at must be between years 1 and 9999")
-	}
-	return nil
-}
-
-func validateAdMarking(m AdMarking) error {
-	if strings.TrimSpace(m.Advertiser) == "" || !validPatchText(m.Advertiser, maxOfferTitleLen) {
-		return validationError("ad_marking advertiser must be non-empty UTF-8 text")
-	}
-	if !innPattern.MatchString(m.INN) {
-		return validationError("ad_marking inn must be 10 or 12 digits")
-	}
-	if strings.TrimSpace(m.ERID) == "" || !validPatchText(m.ERID, 100) || utf8.RuneCountInString(m.ERID) < 1 {
-		return validationError("ad_marking erid must be non-empty UTF-8 text")
 	}
 	return nil
 }

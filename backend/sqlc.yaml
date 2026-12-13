@@ -85,3 +85,16 @@ sql:
             go_type: "string"
           - column: "public_offers.category"
             go_type: "string"
+          # public_merchant_profiles view overrides.
+          - column: "public_merchant_profiles.verification_enabled"
+            go_type: "bool"
+          - column: "public_merchant_profiles.logo_url"
+            go_type: {type: "string", pointer: true}
+          - column: "public_merchant_profiles.category_slug"
+            go_type: "string"
+          - column: "public_merchant_profiles.offer_count"
+            go_type: "int64"
+          - column: "public_merchant_profiles.updated_at"
+            go_type: {import: "time", type: "Time", pointer: true}
+          - column: "public_merchant_profiles.last_working_code_at"
+            go_type: {import: "time", type: "Time", pointer: true}
