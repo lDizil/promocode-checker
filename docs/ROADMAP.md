@@ -49,7 +49,7 @@
   - `GET /api/v1/merchants` (`?category=&featured=&search=`), `GET /api/v1/merchants/{id}`, `GET /api/v1/merchants/{id}/offers`
   - `GET /api/v1/offers` (`?category=&kind=&type=&customer_type=&min_order_max=&available_in_rf=&sort=&search=`), `GET /api/v1/offers/recent`, `GET /api/v1/offers/{id}`
   - `GET /api/v1/search?q=`, `GET /api/v1/search/suggest?q=` (+ совместимые `/api/v1/promocodes*`)
-- [ ] **Реализовать гостевые сессии и rate-limiting API** (`BR-815`) — миграция `000004_guest_sessions.sql`, `POST /api/v1/guest/session` (`pc_guest` `HttpOnly; SameSite=Lax; Secure`), `http.CrossOriginProtection`, многоуровневый GCRA rate-limiter с контрактом `429` и проброс `pc_guest` в `api-proxy.ts` ([спецификация BR-810](backend/specs/BR-810-guest-access.md))
+- [x] **Реализовать гостевые сессии и rate-limiting API** (`BR-815`) — миграция `000004_guest_sessions.sql`, `POST /api/v1/guest/session` (`pc_guest` `HttpOnly; SameSite=Lax; Secure`), `http.CrossOriginProtection`, многоуровневый GCRA rate-limiter с контрактом `429` и проброс `pc_guest` в `api-proxy.ts` ([спецификация BR-810](backend/specs/BR-810-guest-access.md))
 - [ ] **Реализовать API отзывов и движок расчёта `Score`** — `POST /api/v1/offers/{id}/feedback`, привязка к гостевой сессии, rate-limit, пересчёт `score` (0–100), экспоненциальное затухание свежести, агрегация `fail_reasons`
 - [ ] **Реализовать приём присланных кодов (`Submission`) и проверку дублей** — `POST /api/v1/submissions`, `GET /api/v1/offers/check-duplicate`, очередь модерации
 - [~] **Реализовать админку каталога и управления магазинами** (`BR-814`):

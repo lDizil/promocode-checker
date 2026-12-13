@@ -29,29 +29,41 @@ backend/
 │   │   ├── editor.go               # Валидация PATCH/DELETE каталога
 │   │   ├── admin.go                # AdminService и AdminMerchantRepository для админки магазинов
 │   │   └── *_test.go
+│   ├── guest/
+│   │   ├── session.go              # Домен гостевых сессий pc_guest, SHA-256, touch/renew/rotate, GC
+│   │   └── session_test.go
+│   ├── ratelimit/
+│   │   ├── limiter.go              # Интерфейс Limiter, политики BR-815 и NoopLimiter
+│   │   ├── memory.go               # 64-шардовый GCRA MemoryLimiter с HMAC-ключами и min-tat eviction
+│   │   ├── client_ip.go            # ExtractClientIP (XFF справа налево, fail-closed), нормализация IPv4/IPv6
+│   │   └── *_test.go
 │   ├── storage/postgres/
 │   │   ├── catalog.go              # DB/withTx и чтение публичного каталога
 │   │   ├── catalog_write.go        # Запись каталога под FOR UPDATE и маппинг constraint-ошибок
 │   │   ├── offers.go               # OfferRepository, чтение профилей/офферов, поиск и offer_history
 │   │   ├── admin.go                # Репозиторий админки магазинов и EnqueuePromoCheck
+│   │   ├── guest.go                # Репозиторий гостевых сессий (маппинг ErrNoRows -> ErrSessionNotFound)
 │   │   ├── users.go                # Адаптер auth.UserStore к таблице users
 │   │   ├── catalog.sql             # Запросы публичного каталога и редактирования
 │   │   ├── offers.sql              # Запросы public_offers, поиска, suggest и offer_history
 │   │   ├── admin.sql               # Запросы админки магазинов, блокировок, проверок и users
+│   │   ├── guest.sql               # Запросы guest_sessions (CRUD, touch, rotate, batch GC)
 │   │   ├── catalogsql/             # Код, сгенерированный sqlc
 │   │   └── *_test.go               # Интеграционные тесты, триггеры и конкурентные блокировки на PostgreSQL
 │   └── httpapi/
-│       ├── httpapi.go              # Сборка HTTP, health/ready, лимиты тела и middleware
+│       ├── httpapi.go              # Сборка HTTP, health/ready, rate-limit, CSRF и маршрутизация
 │       ├── catalog.go              # Связывает HTTP с доменом, NewError и публичные DTO
 │       ├── catalog_write.go        # SecurityHandler (StaffBearer / AdminBearer) и PATCH/DELETE каталога
 │       ├── offers.go               # Ручки /api/v1/offers*, /api/v1/search* и Offer DTO
 │       ├── admin_merchants.go      # Ручки /api/v1/admin/merchants* и AdminMerchant DTO
+│       ├── guest.go                # POST /api/v1/guest/session, разбор pc_guest и 429 TooManyRequests
 │       ├── oas/                    # Сервер и DTO, сгенерированные ogen
 │       └── *_test.go
 ├── migrations/
 │   ├── 000001_core_schema.sql      # Таблицы, связи и публичные представления
 │   ├── 000002_admin_merchants.sql  # archived_at, verification_enabled и триггеры promo_checks
-│   └── 000003_offers_and_search.sql # Типы офферов ARD, free-поля, ad_marking, offer_history и поиск
+│   ├── 000003_offers_and_search.sql # Типы офферов ARD, free-поля, ad_marking, offer_history и поиск
+│   └── 000004_guest_sessions.sql   # guest_sessions и привязка к promo_codes / promo_checks
 ├── testdata/demo_catalog.sql       # Вымышленные данные, загружаются вручную
 ├── config.yaml                     # Настройки без секретов
 ├── .golangci.yml                   # Конфигурация golangci-lint v2
@@ -66,10 +78,15 @@ flowchart LR
     Entry["cmd/api"] --> Config["config"]
     Entry --> Pool["database · pgxpool"]
     Entry --> Auth["auth.Authenticator"]
+    Entry --> Guest["guest.Service"]
+    Entry --> RL["ratelimit.MemoryLimiter"]
     Entry --> Handler["httpapi"]
     Handler --> Auth
+    Handler --> Guest
+    Handler --> RL
     Handler --> Catalog["catalog.Service · Editor · AdminService"]
     Auth --> Store["postgres.CatalogStore"]
+    Guest --> Store
     Catalog --> Store
     Store --> DB[("PostgreSQL")]
     Migrate["cmd/migrate · Goose"] --> DB
@@ -79,7 +96,7 @@ flowchart LR
 2. Сервер, сгенерированный `ogen` из [OpenAPI](../../backend/api/openapi.yaml), разбирает запрос, а каталог проверяет значения. Например, `merchant_id` должен быть UUID, поиск не длиннее 100 символов, `limit` не больше 100. Ошибочные данные не доходят до SQL.
 3. Репозиторий читает PostgreSQL параметризованными запросами через `sqlc`. Фильтр видимости один и тот же для выдачи по ID и для списков. Скрытый ресурс недоступен и по прямому адресу API.
 4. Для `/api/v1/promocodes*` сервис запрашивает на один элемент больше (`limit+1`), чтобы посчитать `has_more` без отдельного `COUNT`; для расширенных ручек `/api/v1/merchants`, `/api/v1/offers*` и `/api/v1/search`, возвращающих `total`/`offers_total`/`merchants_total`, подсчёт и выборка выполняются в одной транзакции чтения PostgreSQL. HTTP преобразует результат в публичный DTO или возвращает понятный код ошибки.
-5. При остановке HTTP завершает запросы в пределах таймаута, затем закрывается пул.
+5. При остановке HTTP завершает запросы в пределах таймаута, затем останавливаются фоновый GC гостевых сессий и cleaner rate-limiter, после чего закрывается пул БД.
 
 Когда добавляем новый фильтр, HTTP только разбирает параметр, валидация живёт в `catalog`, а условие запроса — в репозитории. Так выборка из БД и контракт ручки проверяются отдельно.
 
@@ -108,6 +125,15 @@ flowchart LR
 | `PROMOCODE_SHUTDOWN_TIMEOUT` | Сколько ждём завершения HTTP-запросов | `10s` |
 | `PROMOCODE_MIGRATION_TIMEOUT` | Таймаут отдельной команды миграций | `2m` |
 | `PROMOCODE_MIGRATIONS_DIR` | Папка с SQL. Относительный путь — от каталога YAML-файла | `migrations` |
+| `PROMOCODE_GUEST_COOKIE_SECURE` | Флаг `Secure` для cookie `pc_guest` (`true`/`false`) | `true` |
+| `PROMOCODE_GUEST_SESSION_TTL` | Полный срок жизни гостевой сессии (`>= 1m`) | `2160h` (90д) |
+| `PROMOCODE_GUEST_TOUCH_INTERVAL` | Debounce обновления `last_seen_at` (`<= guest_renew_after`) | `1h` |
+| `PROMOCODE_GUEST_RENEW_AFTER` | Порог скользящего продления (`< guest_rotate_after`) | `360h` (15д) |
+| `PROMOCODE_GUEST_ROTATE_AFTER` | Порог ротации токена (`< guest_session_ttl`) | `720h` (30д) |
+| `PROMOCODE_GUEST_ROTATE_GRACE` | Grace-окно прежнего токена при параллельных запросах (`< guest_rotate_after`) | `60s` |
+| `PROMOCODE_TRUSTED_PROXIES` | Доверенные CIDR прокси для `X-Forwarded-For`/`X-Real-IP` (пустое значение отключает доверие) | `127.0.0.1/32,::1/128` |
+| `PROMOCODE_RATELIMIT_ENABLED` | Включение in-memory GCRA rate-limiter (`true`/`false`) | `true` |
+| `PROMOCODE_RATELIMIT_MAX_KEYS` | Лимит активных ключей rate-limiter (`1..1000000`) | `100000` |
 
 Без DSN надо явно задать цель подключения через `PGHOST`, `PGPORT`, `PGDATABASE` или `PGSERVICE`. Одних настроек пользователя или TLS недостаточно.
 
@@ -121,12 +147,14 @@ Compose пробрасывает порт API только на loopback. `API_P
 
 ## HTTP
 
-Маршруты, схемы безопасности (`StaffBearer` для `editor`/`admin`, `AdminBearer` только для `admin`) и форматы запросов — в [OpenAPI](../../backend/api/openapi.yaml). `DELETE` скрывает запись через `visible=false`, а `/api/v1/admin/merchants*` управляет видимостью, доступностью проверок и переводом магазина в архив без удаления истории проверок (`409 Conflict` при попытке изменить архивный магазин).
+Маршруты, схемы безопасности (`StaffBearer` для `editor`/`admin`, `AdminBearer` только для `admin`) и форматы запросов — в [OpenAPI](../../backend/api/openapi.yaml). `DELETE` скрывает запись через `visible=false`, `/api/v1/admin/merchants*` управляет видимостью, доступностью проверок и переводом магазина в архив без удаления истории проверок (`409 Conflict` при попытке изменить архивный магазин), а `POST /api/v1/guest/session` (защищённый `http.NewCrossOriginProtection()`) инициализирует, продлевает или ротирует анонимную cookie `pc_guest`. Многоуровневый GCRA rate-limiter ограничивает чтение, поиск, создание гостевых сессий и ошибки авторизации (`429 Too Many Requests` с заголовками `Retry-After` и `RateLimit-*`).
 
 ## Проверки
 
 - `auth`: строгая проверка HS256 JWT, статический токен и RBAC (`401`/`403`/проброс ошибок БД).
+- `guest`: формат и хеширование токена `pc_guest`, `touch`/`renew`/`rotate`, конкурентный fallback по `prev_token_hash` и очистка истёкшего grace-токена.
+- `ratelimit`: `ExtractClientIP` (недоверенный RemoteAddr, цепочка `X-Forwarded-For`, fail-closed), нормализация IPv4/IPv6, GCRA, атомарность `AllowAll` и min-`tat` eviction.
 - `catalog`: валидация входных данных, фильтров админки и пагинация без БД.
-- `httpapi`: вызов публичных и админских ручек, RBAC-матрица, JSON, HTTP-ошибки (`401`/`403`/`409`/`413`/`415`/`500`) и readiness.
-- `postgres`: реальные запросы, фильтры, скрытие, отключение проверок, архив, триггеры `promo_checks` и сериализация блокировок `FOR UPDATE` / `FOR KEY SHARE` на тестовой PostgreSQL.
-- `migrations`: отдельная тестовая схема для проверки применения (`Up`) и отката (`DownTo(1)`, `DownTo(0)`) миграций Goose.
+- `httpapi`: вызов публичных, гостевых и админских ручек, RBAC-матрица, CSRF `403`, лимиты `429`, JSON, HTTP-ошибки (`401`/`403`/`409`/`413`/`415`/`429`/`500`) и readiness.
+- `postgres`: реальные запросы, фильтры, скрытие, отключение проверок, архив, триггеры `promo_checks`, гостевые сессии (включая конкурентную ротацию и batch GC с `ON DELETE SET NULL`) и сериализация блокировок `FOR UPDATE` / `FOR KEY SHARE` на тестовой PostgreSQL.
+- `migrations`: отдельная тестовая схема для проверки применения (`Up`) и отката (`DownTo(3)`, `DownTo(2)`, `DownTo(1)`, `DownTo(0)`) миграций Goose.
