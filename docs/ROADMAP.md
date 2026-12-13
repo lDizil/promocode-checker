@@ -49,8 +49,9 @@
   - `GET /api/v1/merchants` (`?category=&featured=&search=`), `GET /api/v1/merchants/{id}`, `GET /api/v1/merchants/{id}/offers`
   - `GET /api/v1/offers` (`?category=&kind=&type=&customer_type=&min_order_max=&available_in_rf=&sort=&search=`), `GET /api/v1/offers/recent`, `GET /api/v1/offers/{id}`
   - `GET /api/v1/search?q=`, `GET /api/v1/search/suggest?q=` (+ совместимые `/api/v1/promocodes*`)
-- [ ] **Реализовать API отзывов и движок расчёта `Score`** — `POST /api/offers/:id/feedback`, привязка к гостевой сессии, rate-limit, пересчёт `score` (0–100), экспоненциальное затухание свежести, агрегация `fail_reasons`
-- [ ] **Реализовать приём присланных кодов (`Submission`) и проверку дублей** — `POST /api/submissions`, `GET /api/offers/check-duplicate`, очередь модерации
+- [ ] **Реализовать гостевые сессии и rate-limiting API** (`BR-815`) — миграция `000004_guest_sessions.sql`, `POST /api/v1/guest/session` (`pc_guest` `HttpOnly; SameSite=Lax; Secure`), `http.CrossOriginProtection`, многоуровневый GCRA rate-limiter с контрактом `429` и проброс `pc_guest` в `api-proxy.ts` ([спецификация BR-810](backend/specs/BR-810-guest-access.md))
+- [ ] **Реализовать API отзывов и движок расчёта `Score`** — `POST /api/v1/offers/{id}/feedback`, привязка к гостевой сессии, rate-limit, пересчёт `score` (0–100), экспоненциальное затухание свежести, агрегация `fail_reasons`
+- [ ] **Реализовать приём присланных кодов (`Submission`) и проверку дублей** — `POST /api/v1/submissions`, `GET /api/v1/offers/check-duplicate`, очередь модерации
 - [~] **Реализовать админку каталога и управления магазинами** (`BR-814`):
   - [x] управление магазинами и DB-backed RBAC (`BR-814`): список/деталь `/api/v1/admin/merchants*` только для `admin`, видимость (`visible / hidden / archived`, при скрытии фон может продолжать проверки, возврат вручную), `verification_enabled` (kill-switch — отключает новые `api`-проверки триггером БД и отдаёт «Проверка временно недоступна» в каталоге) и архивирование с сохранением истории проверок (`000002_admin_merchants.sql`);
   - [ ] модерация `submissions` (опубликовать / отклонить);
@@ -82,7 +83,7 @@
 
 Цель фазы: открыть проверку промокода пользователям (по магазинам с доступной проверкой) и закрыть акции «только в мобильном приложении».
 
-- [ ] **Реализовать публичный API on-demand проверки в `Core Service`** — `POST /api/checks`, `GET /api/checks/:id`; выбор магазина ограничен списком с доступной проверкой (`capabilities` + `verification_enabled`); публикация проверенного кода в каталог вынесена отдельным действием (`submissions`)
+- [ ] **Реализовать публичный API on-demand проверки в `Core Service`** — `POST /api/v1/checks`, `GET /api/v1/checks/{id}`; выбор магазина ограничен списком с доступной проверкой (`capabilities` + `verification_enabled`); публикация проверенного кода в каталог вынесена отдельным действием (`submissions`)
 - [ ] **Добавить UI-сценарий «Проверить код» на фронтенде** — выбор магазина из доступных, ввод кода, отображение статусов («На проверке», «Применился + скидка», «Не подошёл по условиям», «Не удалось проверить», «Проверка временно недоступна»), обновление страницы «Как мы проверяем» (`verification.tsx`)
 - [ ] **Запустить фоновые перепроверки каталога по расписанию** — cron-планировщик для поддержания `last_checked_at < 24ч` у топ-магазинов (с учётом лимитов фермы)
 - [ ] **Реализовать `Android Runner Node` (`gRPC Agent + ADB + UiAutomator2`)** — работа на Android-эмуляторах (для разработки и CI) и на реальных Android-телефонах по USB (`is_physical = true`, отключение автообновлений Google Play, мониторинг батареи/heartbeat и watchdog на отвал ADB)

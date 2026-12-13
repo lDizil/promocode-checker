@@ -14,6 +14,7 @@
 - [ROADMAP](ROADMAP.md) — поэтапный план реализации и декомпозиция задач
 - [backend/ARCHITECTURE.md](backend/ARCHITECTURE.md) — верхнеуровневая архитектура бэкенда и фермы проверок
 - [backend/specs/BR-810-guest-access.md](backend/specs/BR-810-guest-access.md) — спецификация гостевого доступа, rate-limiting и входа по почте (P1+)
-- [DESIGN_SPEC](DESIGN_SPEC.md) — спецификация дизайна
+- [backend/specs/BR-814-admin-merchants.md](backend/specs/BR-814-admin-merchants.md) — спецификация админки магазинов и DB-backed RBAC
+- [DESIGN_SPEC](design/DESIGN_SPEC.md) — спецификация дизайна
 - [research/](research/) — исследования
   - [research/05-merchant-apis.md](research/05-merchant-apis.md) — API партнёрских сетей и магазинов (BR-811)

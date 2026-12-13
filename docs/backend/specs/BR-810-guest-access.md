@@ -1,9 +1,9 @@
 # Техническая спецификация: BR-810 — Гостевой доступ, rate-limiting и вход
 
-- **YouTrack:** [BR-810](https://goddev.myjetbrains.com/youtrack/issue/BR-810) («Спроектировать гостевой доступ и вход»)
+- **YouTrack:** [BR-810](https://goddev.myjetbrains.com/youtrack/issue/BR-810) («Спроектировать гостевой доступ и вход») · реализация MVP-части: [BR-815](https://goddev.myjetbrains.com/youtrack/issue/BR-815)
 - **GitHub Issue:** [#24](https://github.com/lDizil/promocode-checker/issues/24)
 - **Ветка:** `BR-810-guest-access-design`
-- **Статус:** спроектировано (готово к реализации гостевых сессий и rate-limiting в `BR-815`; контур входа по почте — для Post-MVP Фазы 6)
+- **Статус:** спроектировано (готово к прямой реализации гостевых сессий и rate-limiting в `BR-815`; контур входа по почте — для Post-MVP Фазы 6)
 - **Связанные документы:** [ARD](../../ARD.md) · [ROADMAP](../../ROADMAP.md) · [ARCHITECTURE](../ARCHITECTURE.md) · [DATABASE](../DATABASE.md) · [STRUCTURE](../STRUCTURE.md) · [DESIGN_SPEC](../../design/DESIGN_SPEC.md) · [GLOSSARY](../../../GLOSSARY.md) · [BR-814](BR-814-admin-merchants.md)
 
 ---
@@ -20,131 +20,139 @@
 
 | Источник | Требование | Решение в спецификации |
 |---|---|---|
-| **ARD** ADR-05, L-03, §8.1.3 | MVP без аккаунтов и персональных данных (152-ФЗ); «10 секунд до кода. Без регистрации» | Анонимная `HttpOnly; SameSite=Lax; Secure` cookie `pc_guest` с непрозрачным случайным 256-битным токеном; в БД `guest_sessions` хранится только `SHA-256` хеш токена без email, телефона, User-Agent и открытого IP. |
-| **ARD** §11, **BR-810** | Защита от накрутки отзывов (`Feedback`), спама присланными кодами (`Submission`) и злоупотребления проверками (`promo_checks`) | Таблица `guest_sessions` с привязкой к `promo_feedback` (`UNIQUE (promo_code_id, guest_session_id)` с upsert при «Изменить»), `promo_codes.submitted_by_guest_session_id` / `promo_submissions`, `promo_checks.guest_session_id` + `check_requests`. |
-| **BR-810**, **DESIGN_SPEC** §4.9 | Ограничение частоты запросов к API и корректная обработка `429` | Многоуровневый rate-limiting (`guest_session`, IP `/32`·`/64`, подсеть `/24`·`/48`, глобальные квоты); контракт `429 Too Many Requests` с `Retry-After`, `RateLimit-*` и OpenAPI-схемой `RateLimitError`; гибридное хранение (In-Memory GCRA + доменные инварианты в PostgreSQL) с интерфейсом под Redis. |
-| **ARCHITECTURE** §2.1, §3.1 | `Guard & Scoring Engine` в `Core Service`, отсутствие синхронной зависимости от `Checker Farm` | Rate-limit работает в `Core Service` до парсинга тяжёлого тела и до постановки заданий в `Checker Farm`; cache-hit не расходует глобальную квоту фермы. |
-| **ARD** L-03, **ROADMAP** Фаза 6 | Вход по одноразовой ссылке на почту (P1+ / Post-MVP) | Чёткий продуктовый/правовой/технический триггер запуска; чек-лист 152-ФЗ (РКН, локализация в РФ, отдельное согласие, изоляция от админского RBAC `users`); защищённая схема `magic_link_tokens` (POST-подтверждение против link-prefetchers, anti-enumeration, слияние `guest_session`). |
+| **ARD** ADR-05, L-03, §8.1.3 | MVP без аккаунтов и персональных данных (152-ФЗ); «10 секунд до кода. Без регистрации» | Анонимная host-only cookie `pc_guest` (`HttpOnly; SameSite=Lax; Path=/; Secure`) с непрозрачным случайным 256-битным токеном; в БД `guest_sessions` хранится только `SHA-256` хеш токена без email, телефона, User-Agent и открытого IP. |
+| **ARD** §11, **BR-810** | Защита от накрутки отзывов (`Feedback`), спама присланными кодами (`Submission`) и злоупотребления проверками (`promo_checks`) | Таблица `guest_sessions` с привязкой к `promo_feedback` (`UNIQUE (promo_code_id, guest_session_id)` с upsert для «Изменить»), `promo_codes.submitted_by_guest_session_id` / `promo_submissions`, `promo_checks.guest_session_id` + `check_requests`. |
+| **BR-810**, **DESIGN_SPEC** §4.9 | Ограничение частоты запросов к API и корректная обработка `429` | Многоуровневый rate-limiting (`guest_session`, IP `/32`·`/64`, подсеть `/24`·`/48`, глобальные квоты) с атомарной проверкой `AllowAll` (без сжигания чужих квот на отказах); контракт `429 Too Many Requests` (`Retry-After`, `RateLimit-*`, `RateLimitError`); гибрид In-Memory GCRA + PostgreSQL с интерфейсом `ratelimit.Limiter` под Redis. |
+| **ARCHITECTURE** §2.1, §3.1 | `Guard & Scoring Engine` в `Core Service`, изоляция `Checker Farm` | Rate-limiting и `CrossOriginProtection` работают в `Core Service` до чтения тяжёлого тела и до постановки заданий в `Checker Farm`; cache-hit не расходует глобальную квоту фермы. |
+| **ARD** L-03, **ROADMAP** Фаза 6 | Вход по одноразовой ссылке на почту (P1+ / Post-MVP) | Продуктовый, количественный и правовой триггер запуска; чек-лист 152-ФЗ (РКН, локализация в РФ, аудит раздельного согласия, изоляция от админской `users`); защищённая схема `magic_link_tokens` (POST-подтверждение через `#token` против link-prefetchers, anti-enumeration, `logout`, безопасная привязка `guest_session`). |
 | **BR-810** | Синхронизация с продуктом (Викой) по личным функциям Post-MVP | Зафиксированный перечень открытых продуктовых развилок (§8) с рекомендованным вариантом по умолчанию. |
 
 ### 1.3. Проверка противоречий с существующей архитектурой и кодом
 
-Критических противоречий с `docs/ARD.md`, `docs/backend/ARCHITECTURE.md` и `docs/backend/DATABASE.md`, требующих остановки (`To be discussed`), не обнаружено. Выявлены **5 технических расхождений/деталей интеграции**, которые явно разрешаются этой спецификацией для `BR-815`:
+Критических противоречий с `docs/ARD.md`, `docs/backend/ARCHITECTURE.md` и `docs/backend/DATABASE.md`, требующих остановки (`To be discussed`), не обнаружено. Зафиксированы **5 точек интеграции с живым кодом**, которые обязательно учитываются при реализации `BR-815`:
 
 1. **`frontend/src/app/api-proxy.ts` (локальный SSR/Vite proxy):**
-   - Сейчас `api-proxy.ts` пропускает только `GET` и `HEAD` (`405` для `POST`), а `SAFE_REQUEST_HEADERS` / `SAFE_RESPONSE_HEADERS` вырезают `cookie` и `set-cookie` (это закреплено в `api-proxy.test.ts`).
-   - В `BR-815` прокси необходимо расширить строго по whitelist: пропускать `POST` для публичных клиентских маршрутов, передавать **только** cookie `pc_guest` в upstream, возвращать `Set-Cookie` **только** для `pc_guest` и пробрасывать `Retry-After` / `RateLimit-*`, **не** открывая админские маршруты и **не** передавая `Authorization` или посторонние cookie.
-2. **Префикс публичных путей (`/api/v1/*` vs `/api/*` в старых моках):**
-   - В `ROADMAP.md` и фронтенд-моках `BR-786` (`feedback.mutations.ts`, `submission.mutations.ts`) фигурируют пути `/api/offers/:id/feedback`, `/api/submissions`, `/api/checks`.
-   - После `BR-782`, `BR-787` и `BR-814` реальный `Core Service` и `backend/api/openapi.yaml` используют версионированный префикс **`/api/v1/*`**. Все новые эндпоинты (`POST /api/v1/guest/session`, отзывы, отправка кодов, проверки) проектируются под `/api/v1/...`.
-3. **Разделение контуров аутентификации (`users` vs `guest_sessions` vs будущий `accounts`):**
-   - Таблица `users` в `000001_core_schema.sql` предназначена исключительно для команды (`editor`, `admin`) и аутентификации `StaffBearer`/`AdminBearer` (`BR-814`).
-   - Гостевые сессии (`guest_sessions`) и будущие публичные аккаунты P1+ (`accounts`) **полностью изолированы** от таблицы `users`, чтобы ни одна ошибка в публичном контуре не могла привести к эскалации прав в админке.
-4. **Локализация при будущем переходе к P1+ (152-ФЗ):**
-   - Текущий `test`-стенд (`BR-812`) развёрнут без ПД на внешнем VPS (`exit-1`). При вводе email-аккаунтов (P1+) база с ПД обязана находиться в РФ (ч. 5 ст. 18 152-ФЗ) — это зафиксировано как жёсткий pre-launch gate для Фазы 6.
+   - Сейчас `api-proxy.ts` пропускает только `GET` и `HEAD` (`405` для остальных методов), не передаёт `body` и вырезает `cookie`, `set-cookie`, `retry-after`, `ratelimit-*` (закреплено в `api-proxy.test.ts`).
+   - В `BR-815` прокси расширяется строго по whitelist: добавляется `POST /api/v1/guest/session` (а в Фазах 3/5 — остальные публичные `POST`), проверка same-origin, проброс только cookie `pc_guest` и `Set-Cookie` для `pc_guest`, а также `Retry-After` / `RateLimit-*`. `x-forwarded-for` и `Authorization` **не пробрасываются** (защита от IP-спуфинга).
+2. **Единый префикс публичных путей (`/api/v1/*`):**
+   - В ранних MSW-моках (`BR-786`: `feedback.mutations.ts`, `submission.mutations.ts`, `submission.queries.ts`) использовались пути `/api/offers/:id/feedback`, `/api/offers/check-duplicate`, `/api/submissions`.
+   - После `BR-782`, `BR-787` и `BR-814` реальный `Core Service` и `backend/api/openapi.yaml` работают под версионированным префиксом `/api/v1/*` с ресурсами `merchants` и `promocodes`. Все новые ручки фиксируются под `/api/v1/`: `POST /api/v1/guest/session` (`BR-815`), а в Фазах 3/5 — `POST /api/v1/promocodes/{id}/feedback`, `GET /api/v1/promocodes/check-duplicate`, `POST /api/v1/submissions`, `POST /api/v1/checks`, `GET /api/v1/checks/{id}`.
+3. **Разделение контуров аутентификации (`users` vs `guest_sessions` vs будущая `accounts`):**
+   - Таблица `users` (`000001_core_schema.sql`) предназначена исключительно для команды (`editor`, `admin`) и Bearer-аутентификации (`StaffBearer`/`AdminBearer`, `BR-814`).
+   - Гостевые сессии (`guest_sessions`) и будущие пользовательские аккаунты P1+ (`accounts`) полностью изолированы от `users`, чтобы ни одна ошибка в публичном контуре не могла выдать права `editor`/`admin`.
+4. **Локализация БД при будущем переходе к P1+ (152-ФЗ):**
+   - Текущий `test`-стенд (`BR-812`) развёрнут без ПД на внешнем VPS (`exit-1`). При вводе email-аккаунтов (Фаза 6) БД с ПД должна находиться на территории РФ (ч. 5 ст. 18 152-ФЗ) — это обязательный pre-launch gate.
 5. **Политика конфиденциальности (`frontend/src/pages/privacy.tsx`):**
-   - В текущей `privacy.tsx` указано, что используется только cookie `theme`. При активации гостевых cookie в `BR-815` / Фазе 3 текст `privacy.tsx` дополняется описанием технической cookie `pc_guest` (без ПД и рекламного трекинга).
+   - Сейчас `privacy.tsx` сообщает, что используется только cookie `theme`. В `BR-815` страница дополняется описанием технической cookie `pc_guest` (без ПД и рекламного трекинга).
 
 ---
 
 ## 2. Модель гостевых сессий (MVP без ПД, ADR-05 / 152-ФЗ)
 
-### 2.1. Формат и атрибуты cookie `pc_guest`
-
-Для идентификации гостя используется непрозрачный (opaque) случайный токен в host-only HTTP cookie:
+### 2.1. Формат, атрибуты cookie `pc_guest` и защита от CSRF
 
 | Параметр | Значение | Обоснование |
 |---|---|---|
-| **Имя cookie** | `pc_guest` | Единое имя для HTTPS (`prod`/`test`) и локального HTTP (`vite dev`), без ветвления в `api-proxy.ts`. Префикс `__Host-` не используется из-за работы без TLS в локальном dev, но эквивалентная изоляция достигается отсутствием атрибута `Domain` и `Path=/`. |
-| **Значение (токен)** | `base64.RawURLEncoding` от **32 криптографически случайных байт** (`crypto/rand.Read`) | Ровно **43 символа** строго из алфавита `^[A-Za-z0-9_-]{43}$` (256 бит энтропии). Не содержит UUID, timestamp, подписи или метаданных; не требует URL-экранирования. |
-| **Хранение на сервере** | `SHA-256([]byte(rawToken))` (32 байта, `bytea` в PostgreSQL) | В БД и памяти хранится только односторонний хеш; утечка дампа БД не позволяет выдать себя за активного гостя. |
-| **`HttpOnly`** | `true` (всегда) | Блокирует чтение токена через `document.cookie` при XSS. |
-| **`SameSite`** | `Lax` (всегда) | Защищает `POST`-мутации от CSRF со сторонних сайтов, но сохраняет cookie при переходе по внешним ссылкам на наш сайт (поисковики, Telegram, в будущем magic-link). |
-| **`Secure`** | `true` по умолчанию (`PROMOCODE_GUEST_COOKIE_SECURE=true`) | В `prod` и `test` за Nginx/Caddy передаётся строго по HTTPS. В локальной HTTP-разработке без TLS отключается явно через `PROMOCODE_GUEST_COOKIE_SECURE=false`. |
-| **`Path`** | `/` | Доступна для `/api/v1/*` и SSR-страниц (если потребуется в будущем). |
-| **`Domain`** | Не задаётся (host-only) | Cookie не утекает на соседние или посторонние поддомены. |
-| **`Max-Age`** | `7776000` (90 дней) | Согласуется с TTL сессии в БД (`PROMOCODE_GUEST_SESSION_TTL=2160h`). |
+| **Имя cookie** | `pc_guest` | Единое имя для HTTPS (`prod`/`test`) и локального HTTP (`vite dev`), без ветвления имени в `api-proxy.ts`. Префикс `__Host-` не используется из-за локальной работы без TLS, но эквивалентная изоляция достигается отсутствием `Domain` и `Path=/`. |
+| **Значение (токен)** | `base64.RawURLEncoding` от **32 криптографически случайных байт** (`crypto/rand.Read`) | Ровно **43 символа** строго из алфавита `^[A-Za-z0-9_-]{43}$` (256 бит энтропии). Непрозрачный (opaque) токен без UUID, timestamp и подписи. |
+| **Хранение на сервере** | `SHA-256([]byte(rawToken))` (32 байта, `bytea`) | Односторонний хеш в PostgreSQL; утечка дампа БД не позволяет выдать себя за активного гостя. |
+| **`HttpOnly`** | `true` (всегда) | Запрещает чтение токена из JS (`document.cookie`) при XSS. |
+| **`SameSite`** | `Lax` (всегда) | Базовая защита от CSRF при сохранении cookie на верхнеуровневых переходах с внешних ссылок (поисковики, Telegram, будущий magic-link). |
+| **`Secure`** | `true` по умолчанию (`PROMOCODE_GUEST_COOKIE_SECURE=true`) | В `prod` и `test` за Nginx/Caddy передаётся строго по HTTPS. В локальной HTTP-разработке (`compose.yaml`, `vite dev`) явно задаётся `false`. |
+| **`Path`** | `/` | Доступна для `/api/v1/*` и SSR-страниц. |
+| **`Domain`** | Не задаётся (host-only) | Не передаётся на соседние и посторонние поддомены. |
+| **`Max-Age`** | `int(cfg.Guest.SessionTTL / time.Second)` (по умолчанию `7776000` = 90 дней) | Всегда вычисляется из `PROMOCODE_GUEST_SESSION_TTL`, без расхождения с БД. |
 
-**Быстрая валидация формата до БД:** любой заголовок `Cookie: pc_guest=<val>`, который содержит более одного значения `pc_guest`, имеет длину `!= 43`, содержит символы вне `[A-Za-z0-9_-]` или не декодируется через `base64.RawURLEncoding.Strict().DecodeString` в ровно 32 байта, немедленно отвергается в Go-процессе **без обращения к PostgreSQL**.
+**Защита от CSRF и sibling-поддоменов (`http.NewCrossOriginProtection`):**
+- Одного `SameSite=Lax` недостаточно: соседние поддомены того же eTLD+1 (например `*.graypier.xyz` на тестовом стенде) считаются same-site, а `POST /api/v1/guest/session` без JSON-тела допускает cross-site `<form method="POST">` / `fetch(..., {mode: 'no-cors'})`, способный выжигать IP-квоту пользователя.
+- В Go 1.26 (`backend/go.mod`) на уровне `catalogRoutes` подключается стандартный `http.NewCrossOriginProtection()` для всех state-changing публичных маршрутов (`POST` в `BR-815` и Фазах 3/5/6). Запросы без браузерных `Origin`/`Sec-Fetch-Site` (curl, smoke-скрипты, Go-тесты) пропускаются, а любые cross-origin браузерные `POST` (включая sibling-поддомены) отклоняются с `403 {"error":"cross-origin request rejected"}` и `Cache-Control: no-store`.
+
+**Быстрая валидация входящей cookie до БД:**
+- HTTP-слой читает все экземпляры cookie через `r.CookiesNamed("pc_guest")`:
+  - `0` значений → состояние `CookieAbsent`;
+  - `> 1` значения → состояние `CookieDuplicate` (мгновенный отказ от поиска в БД, защита от cookie-tossing);
+  - `1` значение → проверка `len(v) == 43`, строгого алфавита `[A-Za-z0-9_-]` и `base64.RawURLEncoding.Strict().DecodeString(v)` → ровно 32 байта; при нарушении → состояние `CookieMalformed` (без запроса в PostgreSQL), иначе → `CookieValid(rawToken)`.
 
 ### 2.2. Жизненный цикл, TTL, продление и ротация
 
 1. **Когда сессия НЕ создаётся:**
-   - На `GET /health`, `GET /ready`, статике и на публичных read-only маршрутах каталога (`GET /api/v1/merchants*`, `GET /api/v1/promocodes*`, `GET /api/v1/offers/check-duplicate`).
-   - Причина: read-запросы каталога вызываются в том числе SSR-рендером (`frontend` → `http://api:8080`), краулерами и prefetch-запросами; массовое создание `guest_sessions` на чтении переполнит БД и нарушит принцип минимальности cookie (152-ФЗ).
+   - На `GET /health`, `GET /ready`, статике и на публичных read-only маршрутах каталога (`GET /api/v1/merchants*`, `GET /api/v1/promocodes*`, `GET /api/v1/promocodes/check-duplicate`).
+   - Причина: публичный каталог читается SSR-рендером, краулерами и prefetch-запросами; отсутствие выдачи cookie на чтении предотвращает раздувание `guest_sessions` и сохраняет минимальность cookie (152-ФЗ).
 2. **Когда сессия создаётся:**
-   - **Лениво (auto-issue)** при первом успешном state-changing запросе от клиента без валидной cookie (`POST /api/v1/promocodes/{id}/feedback`, `POST /api/v1/submissions`, `POST /api/v1/checks`). Новая запись `guest_sessions` вставляется **в той же транзакции БД**, что и полезная запись, **после** прохождения rate-limiting и валидации запроса (`400`/`404`/`409`/`413`/`415`/`429` никогда не плодят пустые сессии!).
-   - **Явно (bootstrap)** через `POST /api/v1/guest/session` — идемпотентный эндпоинт для клиентской инициализации/проверки поддержки cookies до отправки формы (например, перед `POST /api/v1/checks`). Если валидная cookie уже есть — возвращает `200 OK`, если нет — создаёт сессию и возвращает `201 Created` с `Set-Cookie`.
-3. **Скользящее продление (Sliding Renewal) и debounce:**
-   - TTL сессии = **90 дней** (`90 * 24h`).
-   - Чтобы избежать записи в PostgreSQL на каждый запрос (например, поллинг `GET /api/v1/checks/{id}`), `last_seen_at` обновляется не чаще **1 раза в 1 час** (`touch_interval = 1h`).
-   - Если при обновлении `last_seen_at` до `expires_at` осталось **меньше 60 дней**, сервер сдвигает `expires_at = now + 90d` и повторно отправляет `Set-Cookie: pc_guest=<token>; ...; Max-Age=7776000`.
-4. **Безопасная ротация токена без гонок (`prev_token_hash` + grace-окно):**
-   - Чтобы долгоживущий токен в cookie периодически обновлялся без потери привязки к `guest_sessions.id`, если возраст текущего токена (`now - token_rotated_at`) **≥ 30 дней** (`rotate_after = 720h`):
-     - сервер генерирует новый `new_raw_token` и атомарно обновляет строку `guest_sessions` (`WHERE id = $1 AND token_hash = $current_hash`):
-       - `prev_token_hash = token_hash`
-       - `prev_token_expires_at = now + 60s`
-       - `token_hash = sha256(new_raw_token)`
-       - `token_rotated_at = now`
-       - `last_seen_at = now`
-       - `expires_at = now + 90d`
-     - в ответ добавляется `Set-Cookie: pc_guest=<new_raw_token>; ...`.
-   - **Защита от параллельных запросов:** если браузер одновременно отправил два запроса со старым токеном, второй запрос в течение **60 секунд** (`prev_token_expires_at > clock_timestamp()`) успешно распознаётся по `prev_token_hash` (без повторной ротации!). При обычном запросе с новым токеном после истечения 60 секунд `prev_token_hash` и `prev_token_expires_at` очищаются в `NULL`.
-   - **Инвариант:** `guest_sessions.id` при ротации токена не меняется; все связанные отзывы, отправки и проверки остаются привязаны к той же сессии.
+   - **Явно (bootstrap, реализуется в `BR-815`):** `POST /api/v1/guest/session` — идемпотентный эндпоинт без тела запроса. При валидной активной cookie возвращает `200 OK` (при необходимости продлевает/ротирует cookie); при отсутствии, битой или истёкшей cookie проверяет квоту `guest_session_create`, создаёт новую запись в `guest_sessions` и возвращает `201 Created` с `Set-Cookie: pc_guest=...`.
+   - **Лениво (auto-issue, Фазы 3/5):** при первом успешном write-запросе (`POST /api/v1/promocodes/{id}/feedback`, `POST /api/v1/submissions`, `POST /api/v1/checks`) без валидной cookie новая запись `guest_sessions` создаётся **в той же транзакции БД** (`withTx`), что и полезная запись, **после** прохождения rate-limiting, проверки `guest_session_create` и валидации payload. Ошибочные запросы (`400`/`403`/`404`/`409`/`413`/`415`/`429`) не создают сиротских записей в `guest_sessions`.
+3. **Упорядоченные пороги жизни сессии (`0 < TouchInterval <= RenewAfter < RotateAfter < SessionTTL`):**
+   - `SessionTTL = 2160h` (**90 дней**): полный срок жизни сессии.
+   - `TouchInterval = 1h` (**1 час**): debounce обновления `last_seen_at`, чтобы частые запросы (например, поллинг `GET /api/v1/checks/{id}`) не создавали лишней write-нагрузки на PostgreSQL.
+   - `RenewAfter = 360h` (**15 дней**): скользящее продление без смены токена — если совпало по текущему `token_hash` (НЕ `prev_token_hash`), `now - token_rotated_at < RotateAfter` (30 дней) и до `expires_at` осталось `<= SessionTTL - RenewAfter` (`<= 75 дней`), сервер обновляет `last_seen_at = now`, `expires_at = now + SessionTTL` и перевыставляет `Set-Cookie` с текущим токеном и новым `Max-Age`.
+   - `RotateAfter = 720h` (**30 дней**): криптографическая ротация токена без разрыва `guest_sessions.id` — если совпало по текущему `token_hash` и `now - token_rotated_at >= RotateAfter`, сервер генерирует новый 32-байтовый `new_raw_token` и выполняет условный `UPDATE`:
+     - `prev_token_hash = token_hash`
+     - `prev_token_expires_at = now + RotateGrace` (**60 секунд**)
+     - `token_hash = sha256(new_raw_token)`
+     - `token_rotated_at = now`
+     - `last_seen_at = now`
+     - `expires_at = now + SessionTTL`
+     - `WHERE id = $1 AND token_hash = $current_hash AND expires_at > $now`
+     и отправляет `Set-Cookie: pc_guest=<new_raw_token>; ...`.
+   - **Обработка конкурентной ротации (гонка параллельных запросов):** если браузер одновременно отправил два запроса `R1` и `R2` со старым токеном `H0`, оба прочитают `token_hash = H0`; победитель `R1` обновит строку и получит новый `Set-Cookie`, а проигравший `R2` получит `pgx.ErrNoRows` от условного `UPDATE`. В ветке `pgx.ErrNoRows` `guest.Service` выполняет повторный поиск `GetGuestSessionByTokenHash(ctx, H0, now)`: находит ту же запись `guest_sessions.id` через `prev_token_hash` (`matched_prev = true`, в пределах 60-секундного `RotateGrace`) и продолжает запрос **без ошибки `500`, без повторной ротации и без перезаписи `Set-Cookie`**.
+   - **Очистка истёкшего `prev_token_hash`:** при любом последующем запросе, совпавшем по новому `token_hash` (`!matched_prev`), если `prev_token_expires_at != nil && !prev_token_expires_at.After(now)`, выполняется обновление (независимо от `TouchInterval`), которое сбрасывает `prev_token_hash = NULL, prev_token_expires_at = NULL` и обновляет `last_seen_at = now`.
+   - **Инвариант:** при скользящем продлении и при ротации `guest_sessions.id` никогда не меняется; все связанные отзывы, присланные коды и проверки сохраняются.
 
 ### 2.3. Матрица поведения в граничных сценариях
 
-| Сценарий | Read-эндпоинты каталога (`GET /merchants*`, `/promocodes*`) | Write-эндпоинты (`POST feedback / submissions / checks`, `POST /guest/session`) | Приватное чтение (`GET /api/v1/checks/{id}`) |
+| Сценарий | Read каталога (`GET /merchants*`, `/promocodes*`) | Write (`POST /guest/session`, `POST feedback / submissions / checks`) | Приватное чтение (`GET /api/v1/checks/{id}`, Фаза 5) |
 |---|---|---|---|
-| **Первый запрос (нет cookie)** | `200`, cookie не создаётся и не требуется | Проверяется IP/Subnet rate-limit + квота `guest_session_create`; создаётся `guest_sessions`, выставляется `Set-Cookie: pc_guest=...` | `404 Not Found` (новая сессия не создаётся) |
-| **Валидная активная cookie** | `200`, БД `guest_sessions` не опрашивается | Используется найденный `guest_session_id`; при необходимости срабатывает touch/sliding renewal/rotation | Проверка принадлежности `guest_session_id`; если чужой или не найден — `404` |
-| **Битая / подделанная / истекшая cookie** | Игнорируется (или не читается), каталог работает | Трактуется как отсутствие сессии: при прохождении IP-лимита создаётся новая `guest_session` и перезаписывается `Set-Cookie` | `404 Not Found` + сброс битой cookie (`Set-Cookie: pc_guest=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax; ...`) |
-| **Пользователь очистил cookies** | Каталог работает без изменений | Создаётся новая `guest_session`; защита от накруток обеспечивается IP/Subnet лимитами (см. §4.2). Прошлые агрегаты `promo_feedback` сохраняются в БД | `404 Not Found` (при повторной проверке пользователь попадает в TTL-кеш без повторной нагрузки на ферму) |
+| **Первый запрос (`CookieAbsent`)** | `200`, cookie не требуется и не выдаётся | Проверка endpoint IP/Subnet лимитов + `guest_session_create`; создание `guest_sessions`, `Set-Cookie: pc_guest=...` | `404 Not Found` (новая сессия не создаётся) |
+| **Валидная активная cookie** | `200`, таблица `guest_sessions` не опрашивается | Используется `guest_session_id`; при выполнении порогов срабатывает `touch` / `renew` / `rotate` | Проверка принадлежности `guest_session_id`; чужой или несуществующий ID → `404` |
+| **Битая / дублирующаяся / истёкшая cookie** | Игнорируется, каталог работает | Трактуется как отсутствие сессии: при прохождении `guest_session_create` создаётся новая сессия и перезаписывается `Set-Cookie` | `404 Not Found` + очистка битой cookie (`Set-Cookie: pc_guest=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax[; Secure]`) |
+| **Пользователь очистил cookies** | Каталог работает без изменений | Создаётся новая `guest_session`; накрутка ограничивается IP/Subnet лимитами (§4.2). Исторические агрегаты `promo_feedback` сохраняются в БД | `404 Not Found` (повторная проверка попадает в TTL-кеш без лишней нагрузки на ферму) |
 
-### 2.4. Совместимость с Nginx/Caddy, SSR и локальным Vite/Nitro proxy
+### 2.4. Совместимость с Nginx/Caddy, Docker Compose, SSR и `api-proxy.ts`
 
 ```mermaid
 flowchart LR
     B["Браузер\n(Cookie: pc_guest=...)"]
     subgraph Prod["Prod / Test (один origin HTTPS)"]
-        RP["Nginx / Caddy"]
-        RP -->|"/api/*"| GoAPI["Go Core Service\n(:18080)"]
-        RP -->|"/* (HTML/SSR)"| SSR["TanStack Start SSR\n(:13000)"]
-        SSR -->|"SSR GET /api/v1/*\n(без cookie, trusted proxy)"| GoAPI
+        RP["Nginx / Caddy\n(X-Forwarded-For, Host)"]
+        RP -->|"/api/*"| GoAPI["Go Core Service\n(Docker net, trusted proxy)"]
+        RP -->|"/* (HTML/SSR)"| SSR["TanStack Start SSR"]
+        SSR -->|"SSR GET /api/v1/*\n(проброс клиентского XFF)"| GoAPI
     end
     subgraph Local["Local Dev (pnpm dev)"]
         Vite["TanStack Start / Vite\n(:3000)"]
-        Proxy["api-proxy.ts\n(whitelist POST + pc_guest)"]
+        Proxy["api-proxy.ts\n(same-origin POST + pc_guest)"]
         Vite --> Proxy -->|"http://127.0.0.1:8080"| GoLocal["Go API (:8080)"]
     end
     B -->|"HTTPS"| RP
     B -->|"HTTP dev"| Vite
 ```
 
-1. **Prod и Test (`deploy/proxy/nginx.test.conf.example`, `caddy.test.conf.example`):**
-   - Фронтенд и `/api/` работают на одном origin: браузер автоматически прикрепляет `pc_guest` ко всем `fetch('/api/v1/...')`.
-   - `nginx.test.conf.example` уже передаёт `X-Real-IP` и `X-Forwarded-For` и не кеширует `/api/`. `Core Service` на всех ответах выставляет `Cache-Control: no-store` (`httpapi.go:103`).
+1. **Prod и Test (`deploy/compose.yaml`, `deploy/proxy/nginx.test.conf.example`, `caddy.test.conf.example`):**
+   - Фронтенд и `/api/` работают на одном HTTPS-origin: браузер автоматически прикрепляет `pc_guest` ко всем `fetch('/api/v1/...')`.
+   - **Обязательное правило для Docker-деплоя:** в `deploy/compose.yaml` (и локальном `compose.yaml`) трафик от хостового Nginx/Caddy (через `127.0.0.1:18080:8080`) и от контейнера `frontend` приходит в контейнер `api` с IP-адреса шлюза Docker bridge-сети (например, `172.28.0.1`), а не с `127.0.0.1`. Поэтому в `deploy/compose.yaml` задаётся явная сеть с фиксированным CIDR (например `172.28.0.0/24`) и этот CIDR **обязательно** добавляется в `PROMOCODE_TRUSTED_PROXIES` (`127.0.0.1/32,::1/128,172.28.0.0/24`). Без этого все внешние пользователи за Nginx попадут в один IP-бакет шлюза Docker!
+   - `nginx.test.conf.example` уже передаёт `X-Real-IP` и `X-Forwarded-For` и не кеширует `/api/`. `Core Service` на всех ответах ставит `Cache-Control: no-store`.
 2. **SSR-лоадеры (`frontend/src/common/http.ts`, `import.meta.env.SSR`):**
-   - В MVP SSR запрашивает только публичные read-only ручки (`GET /api/v1/merchants*`, `GET /api/v1/promocodes*`), которые не читают и не выдают `pc_guest`.
-   - Чтобы трафик SSR от контейнера `frontend` к `http://api:8080` не считался одним общим клиентом в IP rate-limiter'е:
-     - В `Core Service` настраивается `PROMOCODE_TRUSTED_PROXIES` (в Docker Compose добавляется loopback + подсеть Docker/хоста или явный CIDR прокси).
-     - В `frontend/src/common/http.ts` при SSR-запросе каталога следует пробрасывать `X-Forwarded-For` исходного HTTP-запроса (через серверный request context TanStack Start); до добавления этого проброса запросы от trusted proxy без клиентского `X-Forwarded-For` используют отдельный сервисный `read`-бюджет, чтобы SSR не заблокировал каталог.
-3. **Локальный dev-proxy (`frontend/src/app/api-proxy.ts` — обязательная доработка в `BR-815`):**
-   - Текущий `api-proxy.ts` режет `POST`, `cookie`, `set-cookie` и `Retry-After` / `RateLimit-*`.
-   - Для локальной разработки (`pnpm dev`) в `api-proxy.ts` (и `api-proxy.test.ts`) вносится точечное расширение при сохранении прежней изоляции:
-     - Разрешить `POST` **только** для явного списка публичных клиентских путей (`/api/v1/guest/session`, `/api/v1/promocodes/{id}/feedback`, `/api/v1/submissions`, `/api/v1/checks`). `PATCH`, `PUT`, `DELETE` и `/api/v1/admin/*` остаются заблокированными (`405`).
-     - Из входящего `Cookie` извлекать и передавать в upstream **исключительно** cookie с именем `pc_guest` (валидируя базовые символы); `theme`, `Authorization` и прочие cookie по-прежнему отбрасываются.
-     - Пробрасывать заголовок `content-type` (только для `POST`) и `x-forwarded-for`.
+   - В MVP SSR обращается только к read-only каталогу (`GET /api/v1/merchants*`, `GET /api/v1/promocodes*`), который не читает и не выдаёт `pc_guest`.
+   - При SSR-рендере для браузера `http.ts` передаёт клиентский `X-Forwarded-For` из входящего серверного запроса (`getRequestHeader('x-forwarded-for')` в TanStack Start), благодаря чему SSR-запросы учитываются в IP-бакете конечного пользователя, а не общего контейнера `frontend`. Внутренний Docker healthcheck (`1` запрос раз в 5 с = `12 req/min`) свободно укладывается в базовый `read`-лимит (`120 req/min`).
+3. **Локальный dev-proxy (`frontend/src/app/api-proxy.ts` — точный контракт для `BR-815`):**
+   - **Методы и whitelist путей в `BR-815`:**
+     - `GET` и `HEAD` — как сейчас для всех `/api/v1/*` (кроме path traversal);
+     - `POST` — **только** для точного пути `/api/v1/guest/session` в `BR-815` (в Фазах 3/5 whitelist расширяется на `^/api/v1/promocodes/[0-9a-fA-F-]{36}/feedback$`, `/api/v1/submissions`, `/api/v1/checks`). `PUT`, `PATCH`, `DELETE` и `/api/v1/admin/*` остаются заблокированными (`405`).
+     - Заголовок `Allow` при `405` зависит от пути: `POST` для `/api/v1/guest/session`, `GET, HEAD` для остальных `/api/v1/*`.
+   - **Same-origin защита на `POST` в `api-proxy.ts`:** проверять `Sec-Fetch-Site` (если задан, допускать только `same-origin` или `none`) и `Origin` (если задан, обязан строго совпадать с `url.origin`); при несовпадении возвращать `403 {"error":"cross-origin request rejected"}` без обращения к upstream. Заголовки `origin`, `sec-fetch-site`, `authorization` и **`x-forwarded-for` НЕ пробрасываются** в upstream (исключает IP-спуфинг в dev и production SSR-образе!).
+   - **Тело `POST`:** для будущих `POST` с телом (и для защищённости `POST /api/v1/guest/session`) читать тело в `Uint8Array` с жёстким лимитом `64 KiB` (`65536` байт; при превышении возвращать `413 {"error":"request body exceeds 64 KiB"}` без обращения к upstream), передавать буфер `body` в `fetch()` (не поток `ReadableStream`, чтобы не зависеть от Node/Undici `duplex: 'half'`), и пробрасывать `content-type` только при непустом теле.
+   - **Cookie `pc_guest` (запрос → upstream):** разбирать входящий `Cookie` на пары `name=value`; отбирать **все** пары с точным именем `pc_guest` (не теряя дубликаты и не обрезая невалидное значение, фильтруя только управляющие символы `\r`/`\n` — чтобы Go-валидатор корректно детектировал дубль/битую cookie и мог выполнить сброс `Max-Age=0`). Все остальные cookie (`theme` и т.п.) отбрасываются.
+   - **Ответ upstream → браузер:**
      - В `SAFE_RESPONSE_HEADERS` добавить `retry-after`, `ratelimit-limit`, `ratelimit-remaining`, `ratelimit-reset`, `ratelimit-policy`.
-     - Из `upstream.headers.getSetCookie()` передавать клиенту **только** `Set-Cookie` с именем `pc_guest=...`.
+     - Из `upstream.headers.getSetCookie()` отбирать только заголовки, начинающиеся строго с `pc_guest=` (точный префикс с `=`, чтобы не пропустить `pc_guest_other=`), и добавлять через `responseHeaders.append('set-cookie', header)`.
 4. **Статический демо-режим / MSW (`VITE_API_MOCKS=on`):**
-   - Работает полностью в браузерном Service Worker без Go-бэкенда; эмуляция `429` сохраняется на уровне MSW-хендлеров (`LIMIT429` в `submission.mocks.ts`).
+   - Работает в браузерном Service Worker без Go-бэкенда; эмуляция `429` сохраняется в MSW (`LIMIT429` в `submission.mocks.ts`).
 
 ### 2.5. Соответствие ADR-05 и 152-ФЗ (исключение ПД)
 
-- **Что НЕ хранится в `guest_sessions` и `Core DB`:** email, телефон, имя, ФИО, открытый или длительно хешированный IP-адрес, `User-Agent`, `Accept-Language`, браузерный fingerprint.
-- **Логирование (`slog`):** `raw_token`, `token_hash`, заголовок `Cookie`, `Set-Cookie` и клиентский IP **запрещено** записывать в структурированные логи приложения. Допускается логирование только обобщённых событий (`route`, `error_type`, `sqlstate`, счётчики rate-limit по policy-типу без идентификаторов).
-- **Сборка мусора (GC):** периодическая (например, 1 раз в час фоновой горутиной или задачей планировщика) пакетная очистка истёкших записей старше 30 дней после `expires_at` (`LIMIT 1000` за батч). Благодаря `ON DELETE SET NULL` на всех внешних ключах история отзывов, кодов и проверок сохраняется без «сиротских» блокировок.
+- **Что НЕ хранится в `guest_sessions` и `Core DB`:** email, телефон, ФИО, открытый или постоянно хешированный IP, `User-Agent`, `Accept-Language`, браузерный fingerprint.
+- **Логирование (`slog`):** `raw_token`, `token_hash`, `Cookie`, `Set-Cookie` и клиентский IP запрещено записывать в логи. Логируются только безопасные метаданные (`route`, `error_type`, `sqlstate`, имя сработавшей policy без ключей/IP).
+- **Фоновая сборка мусора (GC):** раз в `1h` (`guestGCInterval`) фоновый воркер удаляет батчами по `1000` (`guestGCBatchSize`) записи с `expires_at < now - 30d` (`guestGCRetention`), используя `FOR UPDATE SKIP LOCKED` (§5.3). Благодаря `ON DELETE SET NULL` история отзывов, присланных кодов и проверок сохраняется.
 
 ---
 
@@ -152,28 +160,11 @@ flowchart LR
 
 ### 3.1. Изменения в `Core DB` для `BR-815`
 
-Существующие миграции `000001_core_schema.sql` и `000002_admin_merchants.sql` не изменяются. В `BR-815` добавляется обратно совместимая (`expand`) Goose-миграция **`backend/migrations/000003_guest_sessions.sql`**:
+Существующие миграции `000001_core_schema.sql` и `000002_admin_merchants.sql` не редактируются. В `BR-815` добавляется обратно совместимая (`expand`) Goose-миграция **`backend/migrations/000003_guest_sessions.sql`**:
 
-1. **Новая таблица `guest_sessions`:**
-   - `id uuid PRIMARY KEY DEFAULT gen_random_uuid()`
-   - `token_hash bytea NOT NULL UNIQUE CHECK (octet_length(token_hash) = 32)`
-   - `prev_token_hash bytea CHECK (prev_token_hash IS NULL OR octet_length(prev_token_hash) = 32)`
-   - `prev_token_expires_at timestamptz`
-   - `created_at timestamptz NOT NULL DEFAULT clock_timestamp()`
-   - `last_seen_at timestamptz NOT NULL DEFAULT clock_timestamp()`
-   - `token_rotated_at timestamptz NOT NULL DEFAULT clock_timestamp()`
-   - `expires_at timestamptz NOT NULL`
-   - Ограничения диапазона дат `0001..9999` (RFC 3339-совместимость, как в `000001`/`000002`), `expires_at > created_at`, консистентность пары `(prev_token_hash IS NULL) = (prev_token_expires_at IS NULL)`, `prev_token_hash IS DISTINCT FROM token_hash`.
-   - Индексы:
-     - `guest_sessions_prev_token_hash_uidx` (`UNIQUE (prev_token_hash) WHERE prev_token_hash IS NOT NULL`);
-     - `guest_sessions_expires_at_idx` (`(expires_at)` для быстрого GC).
-2. **Привязка к отправкам кодов (`promo_codes`):**
-   - В `000001_core_schema.sql` присланные коды со статусом `pending` хранятся в `promo_codes` (`submitted_merchant_name`, `publication_status`).
-   - Добавляем `submitted_by_guest_session_id uuid REFERENCES guest_sessions (id) ON DELETE SET NULL` и частичный индекс `promo_codes_submitted_guest_idx ON promo_codes (submitted_by_guest_session_id, id) WHERE submitted_by_guest_session_id IS NOT NULL`.
-   - Для кодов из партнёрских фидов или импорта значение остаётся `NULL`. Представление `public_promo_codes` не меняется и **не** экспонирует `submitted_by_guest_session_id`.
-3. **Привязка к проверкам (`promo_checks`):**
-   - Добавляем `guest_session_id uuid REFERENCES guest_sessions (id) ON DELETE SET NULL` и частичный индекс `promo_checks_guest_session_idx ON promo_checks (guest_session_id, created_at DESC) WHERE guest_session_id IS NOT NULL`.
-   - Для `manual` и фоновых `scheduled`-проверок значение остаётся `NULL`; для пользовательских on-demand проверок (`POST /api/v1/checks` в Фазе 5) заполняется ID текущей гостевой сессии.
+1. **Таблица `guest_sessions`:** хранит `id`, `token_hash` (32 байта SHA-256), `prev_token_hash` / `prev_token_expires_at` (grace-окно ротации), `created_at`, `last_seen_at`, `token_rotated_at`, `expires_at`, с RFC 3339 CHECK-ограничениями дат (`0001..9999`), уникальным индексом на `token_hash`, частичным уникальным индексом `guest_sessions_prev_token_hash_uidx` и индексом `guest_sessions_expires_at_idx`.
+2. **Привязка к присланным кодам (`promo_codes`):** nullable колонка `submitted_by_guest_session_id uuid REFERENCES guest_sessions (id) ON DELETE SET NULL` и частичный индекс `promo_codes_submitted_guest_idx`. Представление `public_promo_codes` не меняется и не раскрывает эту колонку.
+3. **Привязка к проверкам (`promo_checks`):** nullable колонка `guest_session_id uuid REFERENCES guest_sessions (id) ON DELETE SET NULL` и частичный индекс `promo_checks_guest_session_idx (guest_session_id, created_at DESC)`. Для `manual` и фоновых проверок значение `NULL`; для пользовательских on-demand проверок (Фаза 5) заполняется ID гостевой сессии.
 
 ### 3.2. Точный SQL миграции `backend/migrations/000003_guest_sessions.sql`
 
@@ -263,15 +254,15 @@ DROP INDEX guest_sessions_prev_token_hash_uidx;
 DROP TABLE guest_sessions;
 ```
 
-### 3.3. Целевая привязка для `promo_feedback`, `promo_submissions` и `check_requests` (Фазы 3 и 5)
+### 3.3. Целевые привязки для `promo_feedback`, `promo_submissions` и `check_requests` (Фазы 3 и 5)
 
-Реализация самих бизнес-эндпоинтов отзывов, формы приёма кодов и фермы проверок идёт отдельными задачами Фаз 3 и 5 (`ROADMAP.md`), однако их схема привязки к `guest_sessions` фиксируется здесь, чтобы гарантировать единую модель дедупликации и квотирования:
+Реализация бизнес-эндпоинтов отзывов, приёма присланных кодов и фермы проверок идёт отдельными задачами Фаз 3 и 5 (`ROADMAP.md`), но контракт привязки к `guest_sessions` фиксируется здесь:
 
-1. **Отзывы (`promo_feedback` — дедупликация голосования и поддержка «Изменить»):**
-   - `FailReason` строго согласован с `frontend/src/modules/offer/modules/feedback/api/feedback.dto.ts` (11 причин).
-   - Частичный уникальный индекс `(promo_code_id, guest_session_id) WHERE guest_session_id IS NOT NULL` обеспечивает **ровно 1 актуальный отзыв одного гостя на 1 промокод**.
-   - Повторная отправка от того же гостя (кнопка «Изменить» в `DESIGN_SPEC` §3.18) выполняет `INSERT ... ON CONFLICT (promo_code_id, guest_session_id) WHERE guest_session_id IS NOT NULL DO UPDATE`, перезаписывая `verdict`, `reason`, `comment`, `updated_at` без накрутки счётчиков `success_7d` / `fail_7d`.
-   - При удалении просроченной сессии (`GC`) `ON DELETE SET NULL` обнуляет `guest_session_id`, сохраняя обезличенную статистику отзывов.
+1. **Отзывы (`promo_feedback` — дедупликация отзывов и поддержка «Изменить»):**
+   - Список `reason` строго совпадает с `failReasonDto` фронтенда (11 причин).
+   - Частичный уникальный индекс `(promo_code_id, guest_session_id) WHERE guest_session_id IS NOT NULL` гарантирует **ровно 1 актуальный отзыв одного гостя на 1 промокод**.
+   - Повторный отзыв от того же гостя (кнопка «Изменить» в `DESIGN_SPEC` §3.18) выполняет `INSERT ... ON CONFLICT (promo_code_id, guest_session_id) WHERE guest_session_id IS NOT NULL DO UPDATE`, перезаписывая `verdict`, `reason`, `comment`, `updated_at` без накрутки `success_7d` / `fail_7d`.
+   - При удалении истёкшей сессии GC обнуляет `guest_session_id` (`ON DELETE SET NULL`), сохраняя статистику отзывов.
 
 ```sql
 -- Целевая таблица для задачи реализации Feedback API (Фаза 3)
@@ -290,6 +281,15 @@ CREATE TABLE promo_feedback (
     comment text CHECK (comment IS NULL OR char_length(comment) <= 200),
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    CONSTRAINT promo_feedback_created_at_valid_range CHECK (
+        created_at >= TIMESTAMPTZ '0001-01-01 00:00:00+00'
+        AND created_at < TIMESTAMPTZ '10000-01-01 00:00:00+00'
+    ),
+    CONSTRAINT promo_feedback_updated_at_valid_range CHECK (
+        updated_at >= TIMESTAMPTZ '0001-01-01 00:00:00+00'
+        AND updated_at < TIMESTAMPTZ '10000-01-01 00:00:00+00'
+    ),
+    CONSTRAINT promo_feedback_updated_after_created CHECK (updated_at >= created_at),
     CONSTRAINT promo_feedback_verdict_reason CHECK (
         (verdict = 'worked' AND reason IS NULL AND comment IS NULL)
         OR (verdict = 'failed' AND reason IS NOT NULL AND (reason = 'other' OR comment IS NULL))
@@ -304,15 +304,13 @@ CREATE INDEX promo_feedback_recent_idx
     ON promo_feedback (promo_code_id, updated_at DESC);
 ```
 
-2. **Отправка кодов (`promo_submissions` + `promo_codes.submitted_by_guest_session_id`):**
-   - Форма `P-09` (`submission.dto.ts`) передаёт неструктурированные поля до модерации (`value` строкой `"−300 ₽ или −15%"`, `categories_note`, `source_kind`, `self_checked`). До момента структурирования модератором они сохраняются либо в отдельной таблице заявок `promo_submissions(id, guest_session_id REFERENCES guest_sessions(id) ON DELETE SET NULL, merchant_id, submitted_merchant_name, code, ..., promo_code_id, status, created_at)`, либо создаётся черновая запись в `promo_codes` (`publication_status = 'pending'`, `submitted_by_guest_session_id`).
-   - В любом варианте индекс `(guest_session_id, created_at DESC)` позволяет проверять суточные квоты отправок на уровне БД, показывать пользователю статус его заявок (после входа в P1+) и рассчитывать долю принятых кодов (`S-03`).
+2. **Присланные коды (`promo_submissions` + `promo_codes.submitted_by_guest_session_id`):**
+   - В `000001_core_schema.sql` у таблицы `promo_codes` нет колонки `created_at` (только `terms_updated_at`), а форма `P-09` (`submission.dto.ts`) передаёт неструктурированные поля до модерации (`value` строкой, `categories_note`, `source_kind`, `self_checked`).
+   - Предпочтительный вариант для задачи Фазы 3 (`POST /api/v1/submissions`): завести таблицу `promo_submissions(id, guest_session_id REFERENCES guest_sessions(id) ON DELETE SET NULL, merchant_id, submitted_merchant_name, code, ..., promo_code_id REFERENCES promo_codes(id) ON DELETE SET NULL, status, created_at)` с индексом `(guest_session_id, created_at DESC)` — именно по нему проверяются суточные квоты присланных кодов в PostgreSQL, статус модерации и будущая репутация автора (`S-03`). При публикации модератором в `promo_codes` дополнительно заполняется `promo_codes.submitted_by_guest_session_id` (добавлена уже в `000003`). *(Если команда решит обходиться без `promo_submissions`, в миграции Фазы 3 к `promo_codes` потребуется добавить колонку `created_at` и индекс `(submitted_by_guest_session_id, created_at DESC)`.)*
 
-3. **Запросы проверки и дедупликация/coalescing (`promo_checks` + `check_requests` в Фазе 5):**
-   - В `000003` в `promo_checks` добавляется `guest_session_id`.
-   - Когда в Фазе 5 включается `Verification Orchestrator` с дедупликацией одновременных проверок (два разных гостя запрашивают проверку одного и того же `promo_code_id` одновременно или в окне TTL-кеша), рекомендуется поверх `promo_checks` ввести лёгкую связующую таблицу `check_requests(id uuid PK, guest_session_id uuid REFERENCES guest_sessions(id) ON DELETE SET NULL, promo_code_id uuid NOT NULL, promo_check_id uuid NOT NULL REFERENCES promo_checks(id) ON DELETE RESTRICT, created_at timestamptz)`:
-     - оба гостя получают свой случайный `check_request_id` для опроса `GET /api/v1/checks/{id}` и проверку владения по `guest_session_id`, а ферма выполняет ровно **одну** задачу `promo_checks`;
-     - лимит «макс. 2 одновременно активные проверки на гостя» считается по количеству активных запросов этого гостя, не мешая другим пользователям, попавшим в тот же TTL-кеш.
+3. **Запросы проверки и coalescing (`promo_checks` + `check_requests` в Фазе 5):**
+   - В `000003` в `promo_checks` добавляется `guest_session_id` с индексом `(guest_session_id, created_at DESC)`.
+   - Когда в Фазе 5 включается `Verification Orchestrator` с дедупликацией одновременных проверок (два разных гостя запрашивают проверку одного `promo_code_id` одновременно или в окне TTL-кеша), поверх `promo_checks` добавляется связующая таблица `check_requests(id uuid PK, guest_session_id uuid REFERENCES guest_sessions(id) ON DELETE SET NULL, promo_code_id uuid NOT NULL, promo_check_id uuid NOT NULL REFERENCES promo_checks(id) ON DELETE RESTRICT, created_at timestamptz)`: оба гостя получают свой `check_request_id` и проверку владения по `guest_session_id`, а ферма выполняет ровно одну задачу `promo_checks`.
 
 ---
 
@@ -320,59 +318,80 @@ CREATE INDEX promo_feedback_recent_idx
 
 ### 4.1. Извлечение и нормализация клиентского IP (Trust Boundary)
 
-1. **Доверенные прокси (`PROMOCODE_TRUSTED_PROXIES`):**
-   - Конфигурируемый список CIDR (по умолчанию `127.0.0.1/32,::1/128`; в `compose.yaml` при необходимости дополняется внутренней Docker-подсетью для `frontend` SSR).
-   - Если `r.RemoteAddr` **не** входит в `trustedProxies`, заголовки `X-Forwarded-For` и `X-Real-IP` полностью **игнорируются** (защита от подмены IP клиентом).
-   - Если `r.RemoteAddr` входит в `trustedProxies`, из `X-Forwarded-For` берётся **самый правый IP, не принадлежащий `trustedProxies`** (rightmost non-trusted IP); при отсутствии `X-Forwarded-For` используется `X-Real-IP` (если валиден), иначе `r.RemoteAddr`.
-2. **Нормализация адресов (защита от IPv6-ротации и обхода по подсети):**
-   - **Контур IP:**
-     - для IPv4 → точный адрес `/32`;
-     - для IPv6 → маска **`/64`** (провайдеры выделяют клиенту `/64`-префикс; лимитирование по `/128` легко обходится перебором адресов внутри одного префикса).
-   - **Контур подсети (Subnet):**
-     - для IPv4 → маска **`/24`** (защита от бот-пулов в одной подсети, с широким порогом, не задевающим CGNAT);
-     - для IPv6 → маска **`/48`**.
+1. **Алгоритм `ExtractClientIP(r *http.Request, trustedProxies []netip.Prefix) netip.Addr`:**
+   - Извлекаем `remoteIP` из `r.RemoteAddr` (`netip.ParseAddrPort`, при отсутствии порта — `netip.ParseAddr`) и приводим IPv4-mapped IPv6 к IPv4 (`addr.Unmap()`).
+   - Если `remoteIP` **не** входит в `trustedProxies` → возвращаем `remoteIP` (заголовки `X-Forwarded-For` и `X-Real-IP` полностью игнорируются).
+   - Если `remoteIP` входит в `trustedProxies`:
+     1. Собираем **все** заголовки `r.Header.Values("X-Forwarded-For")` (НЕ `r.Header.Get`, который видит только первый заголовок и уязвим к обходу при дублировании заголовка), разбиваем каждое значение по `,` и делаем `strings.TrimSpace`.
+     2. Проходим полученный список **справа налево**:
+        - если элемент пуст или `netip.ParseAddr` возвращает ошибку → **fail-closed**: немедленно прекращаем обход и возвращаем `remoteIP` (нельзя перескакивать на левые клиентские значения);
+        - нормализуем `addr = addr.Unmap()`: если `addr` входит в `trustedProxies` → переходим к следующему элементу левее; иначе → возвращаем `addr`;
+        - если все элементы списка принадлежат `trustedProxies` → возвращаем `remoteIP`.
+     3. Если заголовков `X-Forwarded-For` нет вообще, проверяем `r.Header.Values("X-Real-IP")`: при наличии ровно одного валидного IP возвращаем `addr.Unmap()`, иначе `remoteIP`.
+2. **Нормализация контуров (IPv4 и IPv6):**
+   - **Контур IP:** IPv4 → `/32`; IPv6 → **`/64`** (`addr.Prefix(64).Masked()`, т.к. провайдер выделяет клиенту `/64`-префикс и лимитирование по `/128` легко обходится).
+   - **Контур подсети (Subnet):** IPv4 → `/24`; IPv6 → **`/48`**.
 3. **Защита от утечки IP в памяти и логах (152-ФЗ):**
-   - При старте `Core Service` генерируется эфемерный случайный 32-байтовый ключ `ephemeralHashKey` (живёт только в RAM процесса).
-   - Ключи бакетов в памяти вычисляются как `HMAC-SHA256(ephemeralHashKey, scope || normalized_prefix_bytes)[:16]`. Сырые IP-адреса не записываются в PostgreSQL и не попадают в `slog`.
+   - При старте `MemoryLimiter` генерируется случайный 32-байтовый `ephemeralHashKey` (живёт только в RAM процесса).
+   - Ключ бакета вычисляется как `HMAC-SHA256(ephemeralHashKey, scope || policyName || normalizedKeyBytes)[:16]`. Сырые IP-адреса не пишутся в PostgreSQL и не попадают в `slog`.
 
-### 4.2. Матрица уровней и числовых лимитов
+### 4.2. Матрица уровней, числовых лимитов и этапов внедрения
 
-Все лимиты применяются по принципу **самого строгого сработавшего ограничения**: запрос пропускается только если прошли все применимые контуры (`IP` → `Subnet` → `GuestSession` → `Global`).
+Все лимиты проверяются атомарно (`AllowAll`): если отказал любой контур, **ни один** из остальных бакетов не списывается (отсутствует burn-on-reject), а клиенту возвращается ограничение отказавшего бакета с максимальным `Retry-After`. Параметр `burst` задан явно для каждой политики (`1 <= burst <= limit`).
 
-| Категория | Маршруты | Per `guest_session` | Per IP (`/32` v4, `/64` v6) | Per Subnet (`/24` v4, `/48` v6) | Глобальный лимит / Антиабьюз |
-|---|---|---|---|---|---|
-| **Технические пробы** | `GET /health`, `GET /ready` | — | **без лимита** | **без лимита** | Не блокировать healthcheck/smoke-проверки |
-| **Read (каталог)** | `GET /api/v1/merchants*`, `GET /api/v1/promocodes*` (без `search`) | — | **120 req/min** (burst **30**) | **600 req/min** (burst **120**) | Внутренний SSR-трафик без клиентского `XFF` (см. §2.4) идёт по отдельному сервисному бюджету `1200 req/min` |
-| **Read Search / Duplicate** | `GET /api/v1/promocodes?search=...`, `GET /api/v1/search*`, `GET /api/v1/offers/check-duplicate` | — | **40 req/min** (burst **15**) | **200 req/min** (burst **40**) | Защита БД от тяжёлого `strpos`/`ILIKE` перебора |
-| **Выдача сессии** | `POST /api/v1/guest/session` и ленивое создание `guest_sessions` | — | **5 сессий / час** (burst **3**), **15 / сутки** | **30 сессий / час** | **500 новых сессий / мин** глобально (защита от раздувания таблицы) |
-| **Отзывы (`Feedback`)** | `POST /api/v1/promocodes/{id}/feedback` | **10 / час** (burst **5**), **30 / сутки**; + **3 смены голоса / сутки на 1 `promo_code_id`** | **15 / час** (burst **5**); + **3 отзыва / сутки на 1 `promo_code_id`** | **60 / час**; + **15 отзывов / сутки на 1 `promo_code_id`** | В БД `UNIQUE (promo_code_id, guest_session_id)`; правило «3/сутки на пару (IP, promo_code_id)» останавливает цикл *Clear Cookies → Vote* |
-| **Отправка кодов (`Submission`)** | `POST /api/v1/submissions` | **3 / час** (burst **2**), **10 / сутки** | **5 / час** (burst **2**), **15 / сутки** | **20 / час** | **200 новых заявок / час** глобально; жёсткий потолок очереди модерации `2 000` активных `pending`-записей |
-| **Проверка кода (`Checks`, Фаза 5)** | `POST /api/v1/checks` | **5 / час** (burst **2**), **15 / сутки**, макс. **2 активные** (`queued`/`running`) | **8 / час** (burst **2**), **20 / сутки** | **30 / час** | **30 новых задач / мин** глобально в ферму, макс. **100** `queued+running` в очереди; **cache-hit** не тратит глобальную квоту фермы |
-| **Опрос статуса проверки** | `GET /api/v1/checks/{id}` | **30 req/min** (burst **10**) | **60 req/min** (burst **15**) | **300 req/min** | Чтение только из `Core DB` (не касается фермы) |
-| **Защита auth (Staff/Admin)** | Неудачные Bearer-попытки (`401`/`403`) на защищённых ручках | — | **20 ошибок / 5 мин** (burst **10**) | — | Успешные запросы `admin`/`editor` с валидным токеном не ограничиваются |
+| Этап | Категория | Маршруты | Per `guest_session` | Per IP (`/32` v4, `/64` v6) | Per Subnet (`/24` v4, `/48` v6) | Глобальный лимит / Антиабьюз |
+|---|---|---|---|---|---|---|
+| `BR-815` | **Технические пробы** | `GET /health`, `GET /ready` | — | **без лимита** | **без лимита** | Не блокировать healthcheck/smoke |
+| `BR-815` | **Read (каталог и unmatched 404/405)** | `GET/HEAD /api/v1/merchants*`, `GET/HEAD /api/v1/promocodes*` (пустой `search`), unmatched `/api/v1/*` | — | **120 / мин** (burst **30**) | **600 / мин** (burst **120**) | Защита от скрейпинга и сканирования 404 |
+| `BR-815` | **Read Search / Duplicate** | `GET /api/v1/promocodes?search=...` (непустой `search`), позже `GET /api/v1/promocodes/check-duplicate` | — | **40 / мин** (burst **15**) | **200 / мин** (burst **40**) | Защита PostgreSQL от тяжёлого `strpos`/`ILIKE` |
+| `BR-815` | **Endpoint `/guest/session`** (pre-DB) | `POST /api/v1/guest/session` (любой вызов, вкл. идемпотентный `200`) | — | **30 / мин** (burst **10**) | **150 / мин** (burst **50**) | Защита БД от флуда фейковыми 43-симв. токенами; не мешает повторным `200 OK` |
+| `BR-815` | **Выдача новой сессии** (`guest_session_create`) | Фактический `INSERT INTO guest_sessions` (в `/guest/session` и при ленивом создании в Фазах 3/5) | — | **5 / час** (burst **3**), **15 / сутки** (burst **15**) | **30 / час** (burst **30**) | **500 / мин** (burst **500**) глобально; списывается только перед `INSERT` |
+| `BR-815` | **Auth-Fail Guard (Staff/Admin)** | Защищённые ручки (`StaffBearer`/`AdminBearer`) при ответе `401`/`403` | — | **20 ошибок / 5 мин** (burst **10**) | — | Двухфазно: pre-auth `Peek`, post-auth списание только при `401`/`403`. Валидные запросы без ошибок квоту не тратят; в период cooldown после 20 провалов IP временно блокируется до проверки токена |
+| Фаза 3 | **Отзывы (`Feedback`)** | `POST /api/v1/promocodes/{id}/feedback` | **10 / час** (burst **5**), **30 / сутки** (burst **30**); + **3 смены отзыва / сутки** (burst **3**) на 1 `promo_code_id` | **15 / час** (burst **5**); + **3 отзыва / сутки** (burst **3**) на 1 `promo_code_id` | **60 / час** (burst **60**); + **15 отзывов / сутки** (burst **15**) на 1 `promo_code_id` | В БД `UNIQUE (promo_code_id, guest_session_id)`; правило `3 / сутки` (burst 3) на `(IP, promo_code_id)` останавливает *Clear Cookies → Feedback*, не ломая кнопку «Изменить» |
+| Фаза 3 | **Присланные коды (`Submission`)** | `POST /api/v1/submissions` | **3 / час** (burst **2**), **10 / сутки** (burst **10**) | **5 / час** (burst **2**), **15 / сутки** (burst **15**) | **20 / час** (burst **20**) | **200 / час** (burst **200**) глобально; потолок очереди модерации `2 000` активных `pending` |
+| Фаза 5 | **Проверка кода (`Checks`)** | `POST /api/v1/checks` | **5 / час** (burst **2**), **15 / сутки** (burst **15**), макс. **2 активные** (`queued`/`running`) | **8 / час** (burst **2**), **20 / сутки** (burst **20**) | **30 / час** (burst **30**) | **30 новых задач / мин** (burst **30**) глобально в ферму, макс. **100** `queued+running`; **cache-hit** не тратит глобальную квоту фермы |
+| Фаза 5 | **Опрос статуса проверки** | `GET /api/v1/checks/{id}` | **30 / мин** (burst **10**) | **60 / мин** (burst **15**) | **300 / мин** (burst **300**) | Чтение только из `Core DB` |
 
-**Порядок проверок в HTTP-пайплайне (защита от дешёвого DoS до БД):**
-1. Запросы `GET /health` и `GET /ready` проходят мимо rate-limiter.
-2. По `server.FindPath(r.Method, r.URL)` определяется целевая операция OpenAPI (`route.Name()`).
-3. Проверяются быстрые **in-memory** бакеты `IP` → `Subnet` → `Global` (без чтения тела запроса и без обращения к PostgreSQL).
-4. Для write-операций проверяется формат cookie `pc_guest` в памяти; если формат валиден — выполняется поиск в `guest_sessions` и проверка `per guest_session` бакетов.
-5. `ogen` разбирает параметры и тело (`≤ 64 KiB`, `application/json`) — при ошибке `400`/`413`/`415` новая `guest_session` **не создаётся**.
-6. Выполняется доменная проверка (например, `<= 2` активных проверок у сессии или наличие `verification_enabled`) и запись в PostgreSQL (с ленивым созданием `guest_session` внутри той же транзакции при её отсутствии).
+**Точный порядок проверок в `catalogRoutes` (`httpapi.go`):**
+1. Запросы `GET /health` и `GET /ready` обслуживаются отдельными обработчиками `mux` и не проходят через `catalogRoutes` / rate-limiter.
+2. Извлекается `ClientIP` (`ExtractClientIP`) и сохраняется в контекст.
+3. Классифицируется маршрут через `server.FindPath(method, r.URL)` (для `HEAD` классификация выполняется как для `GET`):
+   - **Публичный read / search / unmatched (`!ok`):** `ListPromoCodesOperation` с непустым `strings.TrimSpace(r.URL.Query().Get("search"))` → `Read Search`; остальные публичные `GET`/`HEAD` и unmatched (`!ok`, включая trailing-slash) → `Read`. Сразу выполняется `AllowAll(IP, Subnet)` — до trailing-slash (`404`), malformed query (`400`) и `ogen`!
+   - **Защищённые операции (`StaffBearer` / `AdminBearer`):** выполняется `Peek(authFailCheck(IP))` — при исчерпанной квоте сразу отдаётся `429` до `verifyHS256` и БД `users`. На обратном пути (через status-capturing `ResponseWriter`) при ответе `401` или `403` списывается 1 единица `authFailCheck(IP)`.
+   - **`POST /api/v1/guest/session` и будущие публичные stateful-маршруты (`feedback`, `submissions`, `checks`, `GET /api/v1/checks/{id}`):** сначала pre-DB `AllowAll` по IP/Subnet endpoint-лимитам.
+4. Для state-changing публичных методов (`POST`) выполняется `http.CrossOriginProtection` (при отказе — `403 {"error":"cross-origin request rejected"}`).
+5. Из `r.CookiesNamed("pc_guest")` разбирается состояние cookie (`absent | duplicate | malformed | valid`) и вместе с `cookieSetter` (`http.SetCookie(w, c)`) кладётся в `context.Context`. Для stateful-маршрутов (`POST feedback / submissions / checks`, `GET /api/v1/checks/{id}`) при `valid` выполняется lookup `guest_sessions` и проверка `per guest_session` лимитов.
+6. Выполняются существующие проверки `httpapi.go`: trailing-slash (`404`), malformed query для публичных списков (`400`), `MaxBytesReader(64 KiB)` + `Content-Type: application/octet-stream` fallback для `PATCH`, `PUT` и `POST` с непустым телом (у `POST /api/v1/guest/session` и `POST /api/v1/admin/merchants/{id}/archive` тело не ожидается, но ограничение 64 KiB защищает от body-флуда).
+7. `server.ServeHTTP(...)` выполняет `ogen` декодирование/валидацию и вызывает бизнес-хендлер. Если нужна новая `guest_session`, квота `guest_session_create` (`AllowAll` по IP/Subnet/Global) проверяется и списывается непосредственно перед `INSERT INTO guest_sessions` внутри бизнес-операции.
 
-### 4.3. Контракт ответа `429 Too Many Requests`
+### 4.3. Формулы GCRA и контракт ответа `429 Too Many Requests`
 
-Совместим с RFC 9110 (`Retry-After`), IETF RateLimit headers и OpenAPI `3.0.3` (`ogen v1.27.0`, единый ключ `error` как в `BR-814`):
+**Математика GCRA (Generic Cell Rate Algorithm):**
+- Для политики `Policy{Name, Limit, Window, Burst}` (`1 <= Burst <= Limit`):
+  - интервал эмиссии: `T = Window / time.Duration(Limit)`;
+  - допуск всплеска: `tau = time.Duration(Burst - 1) * T`.
+- Состояние ключа — одно 64-битное значение `tat` (theoretical arrival time, Unix nanoseconds).
+- В момент `now`:
+  - `baseTAT = max(storedTAT, now)`
+  - `allowAt = baseTAT - tau`
+  - Если `now < allowAt` (**отказ**, `storedTAT` не меняется):
+    - `Allowed = false`, `Remaining = 0`
+    - `RetryAfter = ceilSeconds(allowAt - now)` (`>= 1s` — ожидание следующего слота)
+    - `ResetAfter = ceilSeconds(baseTAT - now)` (`>= RetryAfter` — время до полного восстановления `Burst`)
+  - Если `now >= allowAt` (**разрешено**, при не-`Peek` сохраняем `newTAT = baseTAT + T`):
+    - `Allowed = true`
+    - `diff = newTAT - now`
+    - `Remaining = max(0, int64((tau - diff + T) / T))` (если `diff <= tau`, сколько запросов ещё помещается в текущий burst; ограничено `[0, Burst]`)
+    - `ResetAfter = ceilSeconds(diff)`
 
-**HTTP-заголовки ответа `429`:**
+**HTTP-заголовки ответа `429` (RFC 9110 `Retry-After` + `draft-ietf-httpapi-ratelimit-headers-07`):**
 - `Content-Type: application/json`
 - `Cache-Control: no-store`
-- `Retry-After: <int>` — целое число секунд (`>= 1`) до возможности повторить запрос по самому жёсткому сработавшему бакету (`ceil(wait)`).
-- `RateLimit-Limit: <int>` — лимит сработавшего окна (например, `3`).
-- `RateLimit-Remaining: 0` — остаток квоты (`0` при отказе).
-- `RateLimit-Reset: <int>` — целое число секунд (`>= 1`) до сброса/полного восстановления квоты.
-- `RateLimit-Policy: <limit>;w=<window_seconds>` — например, `3;w=3600` (для 3 запросов в час). В заголовки **никогда** не выводятся IP, подсеть или `guest_session_id`.
-
-*(Опционально на успешных `2xx` ответах мутаций `feedback`/`submissions`/`checks` можно также отдавать `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset` по основному пользовательскому бакету.)*
+- `Retry-After`: `int64(d.RetryAfter / time.Second)` (`>= 1`)
+- `RateLimit-Limit`: `d.Policy.Limit`
+- `RateLimit-Remaining`: `0`
+- `RateLimit-Reset`: `int64(d.ResetAfter / time.Second)` (`>= Retry-After`; при `Burst > 1` строго больше `Retry-After`, т.к. показывает время до полного восстановления)
+- `RateLimit-Policy`: `fmt.Sprintf("%d;w=%d", d.Policy.Limit, int64(d.Policy.Window/time.Second))` (например, `3;w=3600`). В заголовки **никогда** не выводятся IP, подсеть или `guest_session_id`.
 
 **OpenAPI 3.0.3 (`backend/api/openapi.yaml`):**
 
@@ -384,13 +403,14 @@ components:
       headers:
         Retry-After:
           required: true
-          description: Через сколько секунд можно повторить запрос.
+          description: Через сколько секунд можно повторить запрос (до следующего слота).
           schema:
             type: integer
             format: int64
             minimum: 1
         RateLimit-Limit:
           required: true
+          description: Квота сработавшего окна.
           schema:
             type: integer
             format: int64
@@ -403,11 +423,14 @@ components:
             minimum: 0
         RateLimit-Reset:
           required: true
+          description: Через сколько секунд квота полностью восстановится.
           schema:
             type: integer
             format: int64
             minimum: 1
         RateLimit-Policy:
+          required: true
+          description: Политика сработавшего лимита в формате <limit>;w=<window_seconds>.
           schema:
             type: string
       content:
@@ -431,7 +454,7 @@ components:
           description: Задержка в секундах до повторного запроса (дублирует заголовок Retry-After).
 ```
 
-**Пример ответа:**
+**Пример ответа** (сработал `Submissions: 3 / час, burst 2`, где `T = 1200s`, `tau = 1200s`; до следующего слота `42s`, до полного восстановления `42 + 1200 = 1242s`):
 
 ```http
 HTTP/1.1 429 Too Many Requests
@@ -440,7 +463,7 @@ Cache-Control: no-store
 Retry-After: 42
 RateLimit-Limit: 3
 RateLimit-Remaining: 0
-RateLimit-Reset: 42
+RateLimit-Reset: 1242
 RateLimit-Policy: 3;w=3600
 
 {
@@ -453,132 +476,405 @@ RateLimit-Policy: 3;w=3600
 
 | Подход | Плюсы | Минусы и риски для MVP | Решение |
 |---|---|---|---|
-| **Только Redis** | Общее состояние между репликами из коробки | Лишний stateful-сервис в Compose/деплое/мониторинге, память на VPS (лимит 512 MiB на тестовом стенде), зависимость `go-redis` при 1 инстансе `api` | **Отложено до горизонтального масштабирования** |
-| **Только PostgreSQL** | Переживает рестарты, не требует Redis | Запись в БД на каждый `GET` создаёт write-амплификацию и при флуде исчерпает пул `PROMOCODE_DB_MAX_CONNS=8` | **Только для доменных инвариантов** (не для HTTP-счётчиков) |
-| **Гибрид: In-Memory GCRA + PostgreSQL** | 0 сетевых задержек, отсекает DDoS до БД, не хранит IP на диске, 0 новых сервисов в деплое; строгая дедупликация в PG | Счётчики минут/часов сбрасываются при рестарте контейнера; работает на 1 инстансе `api` (при >1 нужен Redis) | **Выбрано для MVP** |
+| **Только Redis** | Общее состояние между репликами | Лишний stateful-контейнер в Compose/деплое/мониторинге, расход RAM на VPS (512 MiB cap), зависимость `go-redis` при 1 инстансе `api` | **Отложено до горизонтального масштабирования (> 1 реплики)** |
+| **Только PostgreSQL** | Переживает рестарты | Write-амплификация на каждом `GET` исчерпает пул `PROMOCODE_DB_MAX_CONNS=8` при флуде | **Только для доменных инвариантов** |
+| **Гибрид: In-Memory GCRA + PostgreSQL** | 0 сетевых задержек, отсекает флуд до БД, не пишет IP на диск, 0 новых сервисов; строгая дедупликация в PG | Счётчики минут/часов сбрасываются при рестарте контейнера; работает на 1 инстансе `api` | **Выбрано для MVP** |
 
-**Детали реализации для MVP (`internal/ratelimit`):**
-1. **Алгоритм GCRA (Generic Cell Rate Algorithm / виртуальный Token Bucket):** хранит одно `int64` (`tat` — theoretical arrival time в наносекундах) на ключ, поддерживая точный `burst` и плавное восстановление, а также точный расчёт `Retry-After` и `RateLimit-Reset`.
-2. **Шардирование и защита от OOM при IP-флуде:**
-   - 64 шарда (`sync.Mutex` на шард) для минимизации lock contention;
-   - жёсткий потолок `PROMOCODE_RATELIMIT_MAX_KEYS` (по умолчанию `100 000` ключей, ~8–12 МБ RAM);
-   - фоновый cleaner раз в 2 минуты удаляет просроченные бакеты; если лимит `maxKeys` достигнут до плановой очистки, принудительно очищаются протухшие записи, а при переполнении вытесняются самые старые (LRU/sampled eviction), чтобы атака случайными адресами не уронила процесс по OOM.
-3. **Персистентный слой в PostgreSQL:**
+**Инженерные инварианты `MemoryLimiter`:**
+1. **Шардирование и deadlock-free `AllowAll`:** 64 шарда (`[64]shard`, каждый со своим `sync.Mutex` и `map[[16]byte]int64`). В `AllowAll` индексы шардов для переданных `checks` дедуплицируются и сортируются по возрастанию до вызова `Lock()`, проверяются все бакеты без записи, и только при успехе всех бакетов обновляются `tat`.
+2. **Защита от OOM при IP-флуде (`PROMOCODE_RATELIMIT_MAX_KEYS=100000`):**
+   - глобальный лимит распределяется по шардам (`maxPerShard = max(1, ceil(maxKeys / 64))`);
+   - фоновый cleaner раз в `2m` (`rateLimitCleanInterval`) удаляет записи с `tat <= now`;
+   - при попытке вставить новый ключ в переполненный шард сначала удаляются просроченные (`tat <= now`); если места всё ещё нет, вытесняется запись с **минимальным `tat`** (наименее ограниченный клиент — атака случайными IP не сможет вытеснить и сбросить длительные суточные блокировки нарушителей!).
+3. **Персистентные инварианты в PostgreSQL (Фазы 3/5):**
    - дедупликация отзывов `UNIQUE (promo_code_id, guest_session_id)` в `promo_feedback`;
-   - подсчёт активных `queued`/`running` проверок (`<= 2` на гостя, `<= 100` глобально) и потолок очереди модерации (`<= 2000` `pending`);
-   - суточный резерв квот для `submissions` / `checks` на случай частых рестартов.
-4. **Путь масштабирования (при росте до 2+ реплик `Core Service`):**
-   - `httpapi` зависит исключительно от интерфейса `ratelimit.Limiter` (`Allow(ctx, bucketKey, policy) (Decision, error)`).
-   - Переход на кластерный режим происходит заменой реализации за тем же интерфейсом (`PROMOCODE_RATELIMIT_STORE=redis` + `PROMOCODE_REDIS_URL` с атомарным Lua-скриптом GCRA в Redis) без изменения бизнес-логики, БД и OpenAPI.
-   - При временной недоступности Redis в многорепликовой схеме: `read`-лимиты деградируют на локальный in-memory fallback (`limit / replicas`), а тяжёлые `checks`/`submissions` применяют строгий локальный fallback (защита фермы без падения всего сайта).
+   - подсчёт активных `queued`/`running` проверок (`<= 2` на гостя, `<= 100` глобально) и потолок `2 000` активных `pending` присланных кодов;
+   - суточный резерв квот по `promo_submissions(guest_session_id, created_at DESC)` и `promo_checks(guest_session_id, created_at DESC)`.
+4. **Путь масштабирования (> 1 реплики `Core Service`):**
+   - `httpapi` зависит только от интерфейса `ratelimit.Limiter`. Переход на Redis (`RedisLimiter` с атомарным Lua-скриптом GCRA для `AllowAll`/`Peek`) выполняется через `PROMOCODE_RATELIMIT_STORE=redis` + `PROMOCODE_REDIS_URL` без изменений в OpenAPI, БД и бизнес-слое. При сбое Redis используется локальный fallback на `MemoryLimiter` (с квотой `limit / replicas`).
 
 ---
 
-## 5. Контракт API, Go-пакеты и конфигурация для реализации в `BR-815`
+## 5. Контракт OpenAPI, Go-архитектура, SQLC и конфигурация для `BR-815`
 
-### 5.1. Новые эндпоинты и обновления OpenAPI (`backend/api/openapi.yaml`)
+### 5.1. Контракт OpenAPI (`backend/api/openapi.yaml`, `openapi: 3.0.3`)
 
-> Сохраняется версия `openapi: 3.0.3` (требование `ogen v1.27.0`).
+1. Ко **всем** существующим операциям (`listMerchants`, `getMerchant`, `listPromoCodes`, `getPromoCode`, `updateMerchant`, `hideMerchant`, `updatePromoCode`, `hidePromoCode`, `listAdminMerchants`, `getAdminMerchant`, `setAdminMerchantVisibility`, `setAdminMerchantVerification`, `archiveAdminMerchant`) добавляется ответ:
+   ```yaml
+   '429':
+     $ref: '#/components/responses/TooManyRequests'
+   ```
+2. Добавляется новый путь **`POST /api/v1/guest/session`** (без `Set-Cookie` в `headers` OpenAPI — `Set-Cookie` выставляется через `http.SetCookie` в `catalogRoutes` context-setter, чтобы избежать генерации некорректного `Access-Control-Expose-Headers: Set-Cookie` и перезаписи `Header.Set` в `ogen v1.27.0`):
 
-1. **Эндпоинт `POST /api/v1/guest/session` (`operationId: ensureGuestSession`):**
-   - Безопасность: публичный (без Bearer-схемы в `security`; работает с опциональной cookie `pc_guest`).
-   - Тело запроса: отсутствует.
-   - Успешные ответы:
-     - `200 OK` — активная гостевая сессия уже существовала (или продлена/ротирована), заголовок `Set-Cookie` выставляется при продлении/ротации;
-     - `201 Created` — создана новая гостевая сессия, заголовок `Set-Cookie: pc_guest=...` выставляется обязательно.
-   - Схема тела ответа `GuestSession`:
-     ```yaml
-     GuestSession:
-       type: object
-       additionalProperties: false
-       required: [expires_at]
-       properties:
-         expires_at:
-           type: string
-           format: date-time
-           x-ogen-time-format: '2006-01-02T15:04:05.999999999Z07:00'
-           description: Время истечения гостевой сессии (UTC). Внутренний ID сессии не раскрывается.
-     ```
-   - Ошибки: `'429': $ref: '#/components/responses/TooManyRequests'`, `'500'`, `default`.
-   - **Почему не используем `securitySchemes` для cookie в `ogen`:** на write-эндпоинтах (`feedback`, `submissions`, `checks`) отсутствие cookie не должно автоматически давать `401` от `ogen SecurityHandler` — при отсутствии cookie сервер лениво создаёт гостевую сессию. Поэтому проверка/создание гостевой cookie выполняется в `httpapi`-слое/доменных методах, а в `openapi.yaml` все публичные операции получают ответ `'429': $ref: '#/components/responses/TooManyRequests'`.
+```yaml
+  /api/v1/guest/session:
+    post:
+      operationId: ensureGuestSession
+      description: >-
+        Идемпотентная инициализация или подтверждение анонимной гостевой сессии (cookie pc_guest).
+        Тело запроса отсутствует. При создании, продлении или ротации выставляется Set-Cookie pc_guest.
+      responses:
+        '200':
+          description: Активная гостевая сессия подтверждена (при необходимости продлена или ротирована).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GuestSession'
+        '201':
+          description: Создана новая гостевая сессия, выставлена cookie pc_guest.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GuestSession'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/DefaultError'
+```
 
-### 5.2. Карта Go-пакетов и файлов (`BR-815`)
+И схема `GuestSession` (плюс `RateLimitError` и `TooManyRequests` из §4.3):
+
+```yaml
+    GuestSession:
+      type: object
+      additionalProperties: false
+      required: [expires_at]
+      properties:
+        expires_at:
+          type: string
+          format: date-time
+          x-ogen-time-format: '2006-01-02T15:04:05.999999999Z07:00'
+          description: Время истечения гостевой сессии (UTC). Внутренний ID сессии не раскрывается.
+```
+
+> В `ogen` два успешных ответа (`200` и `201`) с одинаковой схемой генерируют обёртки `*oas.EnsureGuestSessionOK` и `*oas.EnsureGuestSessionCreated` (реализующие `oas.EnsureGuestSessionRes`).
+
+### 5.2. Карта файлов и Go-сигнатуры (`BR-815`)
 
 ```text
 backend/
-├── api/openapi.yaml                            # [EDIT] RateLimitError, TooManyRequests, GuestSession, POST /api/v1/guest/session, 429 на публичных путях
+├── api/openapi.yaml                            # [EDIT] RateLimitError, TooManyRequests, GuestSession, POST /api/v1/guest/session, 429 на всех маршрутах
 ├── migrations/
 │   └── 000003_guest_sessions.sql               # [NEW]  guest_sessions + FK на promo_codes и promo_checks (Up + Down)
-├── sqlc.yaml                                   # [EDIT] добавить guest.sql
-├── config.yaml                                 # [EDIT] дефолты guest_session и rate_limit (без секретов)
-├── cmd/api/main.go                             # [EDIT] инициализация guest.Service, ratelimit.Limiter, фоновый GC истёкших сессий
+├── sqlc.yaml                                   # [EDIT] добавить internal/storage/postgres/guest.sql в catalogsql
+├── config.yaml                                 # [EDIT] плоские snake_case ключи guest_* / trusted_proxies / ratelimit_*
+├── cmd/api/main.go                             # [EDIT] wiring guest.Service, ratelimit.MemoryLimiter, фоновый GC с graceful shutdown до pool.Close()
 ├── internal/
 │   ├── config/
-│   │   ├── config.go                           # [EDIT] Guest (CookieSecure, SessionTTL, TouchInterval, RotateAfter, RotateGrace) и RateLimit (Enabled, TrustedProxies, MaxKeys)
-│   │   └── config_test.go                      # [EDIT] тесты новых конфигов и валидации CIDR PROMOCODE_TRUSTED_PROXIES
+│   │   ├── config.go                           # [EDIT] GuestConfig, RateLimitConfig, SetDefault, строгий ParseBool/ParseInt/ParsePrefix + кросс-валидация
+│   │   └── config_test.go                      # [EDIT] тесты новых настроек, опечаток bool, невалидных CIDR и кросс-инвариантов
 │   ├── database/
-│   │   ├── postgres.go                         # [EDIT] Ready() проверяет SELECT-привилегии guest_sessions и колонки promo_codes.submitted_by_guest_session_id, promo_checks.guest_session_id
-│   │   └── migrations_test.go                  # [EDIT] версии [1, 2, 3], DownTo(2) (Ready=false), DownTo(0), Up (Ready=true), проверка 4 FK на promo_codes/promo_checks
+│   │   ├── postgres.go                         # [EDIT] Ready() проверяет SELECT на guest_sessions + колонки guest_sessions, promo_codes.submitted_by_guest_session_id, promo_checks.guest_session_id
+│   │   └── migrations_test.go                  # [EDIT] версии [1, 2, 3], assertDomainRelations=8, assertCatalogForeignKeys=4/2/2/0, DownTo(2)/DownTo(0)
 │   ├── guest/
-│   │   ├── session.go                          # [NEW]  генерация/валидация 43-символьного токена, SHA-256, Service (Resolve, Ensure, TouchOrRotate, CleanupExpired)
-│   │   └── session_test.go                     # [NEW]  unit-тесты криптографии, строгого алфавита, скользящего продления и grace-ротации
+│   │   ├── session.go                          # [NEW]  CookieName, TokenBytes, ParseToken, HashToken, Session, Repository, Service, context helpers
+│   │   └── session_test.go                     # [NEW]  unit-тесты валидации формата, touch/renew/rotate, конкурентного ErrNoRows fallback
 │   ├── ratelimit/
-│   │   ├── limiter.go                          # [NEW]  интерфейс Limiter, Policy, Decision, политики по категориям маршрутов
-│   │   ├── memory.go                           # [NEW]  шардированный GCRA-лимитер, HMAC-анонимизация IP, защита от OOM (maxKeys), cleaner
-│   │   ├── client_ip.go                        # [NEW]  извлечение ClientIP (rightmost non-trusted XFF), нормализация IPv4 /32·/24 и IPv6 /64·/48
-│   │   └── *_test.go                           # [NEW]  unit-тесты GCRA, burst, Retry-After, IP-спуфинга, IPv6 /64, eviction при maxKeys
+│   │   ├── limiter.go                          # [NEW]  Policy, Check, Decision, Limiter (AllowAll, Peek, Close), NoopLimiter, политики BR-815
+│   │   ├── memory.go                           # [NEW]  64-шардовый GCRA MemoryLimiter, HMAC-анонимизация, min-tat eviction при maxKeys, cleaner + Close()
+│   │   ├── client_ip.go                        # [NEW]  ExtractClientIP (all XFF values rightmost non-trusted, fail-closed), NormalizeIP / NormalizeSubnet
+│   │   └── *_test.go                           # [NEW]  unit-тесты GCRA, AllowAll без burn-on-reject, RetryAfter/ResetAfter, XFF-спуфинг, IPv6 /64, eviction
 │   ├── storage/postgres/
-│   │   ├── guest.sql                           # [NEW]  SQLC-запросы: CreateGuestSession, GetGuestSessionByTokenHash, TouchGuestSession, RotateGuestSessionToken, DeleteExpiredGuestSessions
-│   │   ├── guest.go                            # [NEW]  реализация guest.Repository (включая tx-aware создание при записи feedback/submission/check)
-│   │   └── guest_test.go                       # [NEW]  PG интеграционные тесты CRUD, grace-окна prev_token_hash, ON DELETE SET NULL, конкурентной ротации
+│   │   ├── guest.sql                           # [NEW]  5 SQLC-запросов (см. §5.3)
+│   │   ├── catalogsql/                         # [GEN]  регенерируется sqlc v1.31.1
+│   │   ├── guest.go                            # [NEW]  методы guest.Repository на *CatalogStore
+│   │   └── guest_test.go                       # [NEW]  PG интеграционные тесты CRUD, grace-ротации в параллельных tx, CHECK-ов и GC ON DELETE SET NULL
 │   └── httpapi/
-│       ├── httpapi.go                          # [EDIT] middleware rate-limiting в catalogRoutes (после FindPath, до ogen), корректное определение ClientIP
-│       ├── guest.go                            # [NEW]  чтение/установка pc_guest cookie, EnsureGuestSession, helper writeTooManyRequests
-│       ├── guest_test.go                       # [NEW]  HTTP-тесты cookie-атрибутов, 429 + Retry-After/RateLimit-*, proxy headers, отсутствия утечек в логах
-│       └── httpapi_test.go                     # [EDIT] обновление Dependencies и проверка, что /health и /ready не лимитируются
+│       ├── oas/                                # [GEN]  регенерируется ogen v1.27.0
+│       ├── httpapi.go                          # [EDIT] Dependencies (+Guest, RateLimiter, TrustedProxies, GuestCookie), catalogRoutes (rate-limit, CrossOriginProtection, cookie ctx, POST body limit)
+│       ├── guest.go                            # [NEW]  EnsureGuestSession, чтение r.CookiesNamed, cookieSetter, writeTooManyRequests
+│       ├── guest_test.go                       # [NEW]  HTTP-тесты cookie-атрибутов, CSRF 403, 429 заголовков/тела, auth-fail 429, отсутствия утечек в логах
+│       └── httpapi_test.go                     # [EDIT] актуализация TestReadyRejectsSchemaV1AndAcceptsV2WithPostgres для v3 + проверка /health и /ready без 429
 ```
 
 Также в `BR-815` обновляются:
-- `frontend/src/app/api-proxy.ts` и `api-proxy.test.ts` (точечный проброс `POST` публичных ручек, `pc_guest` cookie, `Set-Cookie` для `pc_guest`, `Retry-After` / `RateLimit-*`);
-- `frontend/src/pages/privacy.tsx` (1 абзац о технической cookie `pc_guest` без ПД);
-- `compose.yaml`, `deploy/compose.yaml`, `deploy/.env.test.example` (проброс `PROMOCODE_GUEST_COOKIE_SECURE`, `PROMOCODE_TRUSTED_PROXIES`).
+- `frontend/src/app/api-proxy.ts` и `frontend/src/app/api-proxy.test.ts` (см. §2.4 п.3);
+- `frontend/src/common/http.ts` (проброс клиентского `X-Forwarded-For` при SSR-запросах каталога);
+- `frontend/src/pages/privacy.tsx` (описание технической cookie `pc_guest` без ПД);
+- `compose.yaml`, `deploy/compose.yaml`, `deploy/.env.test.example` (явная Docker-сеть + `PROMOCODE_TRUSTED_PROXIES` и `PROMOCODE_GUEST_COOKIE_SECURE`);
+- `docs/backend/DATABASE.md`, `docs/backend/STRUCTURE.md`, `backend/README.md`, `docs/ROADMAP.md`, `CHANGELOG.md`.
 
-### 5.3. Параметры конфигурации (`config.yaml` и env)
+**Ключевые Go-интерфейсы и типы:**
 
-| Переменная / ключ | По умолчанию | Назначение |
-|---|---|---|
-| `PROMOCODE_GUEST_COOKIE_SECURE` | `true` | Ставить ли атрибут `Secure` у `pc_guest`. В локальном HTTP dev выставляется `false`. |
-| `PROMOCODE_GUEST_SESSION_TTL` | `2160h` (90д) | Полный срок жизни гостевой сессии и `Max-Age` cookie. |
-| `PROMOCODE_GUEST_TOUCH_INTERVAL` | `1h` | Минимальный интервал обновления `last_seen_at` в БД (снижает write-нагрузку). |
-| `PROMOCODE_GUEST_ROTATE_AFTER` | `720h` (30д) | Через сколько дней с момента выдачи/прошлой ротации перевыпускать `raw_token`. |
-| `PROMOCODE_GUEST_ROTATE_GRACE` | `60s` | Время действия `prev_token_hash` для параллельных запросов при ротации. |
-| `PROMOCODE_TRUSTED_PROXIES` | `127.0.0.1/32,::1/128` | Доверенные CIDR прокси для чтения `X-Forwarded-For` / `X-Real-IP`. |
-| `PROMOCODE_RATELIMIT_ENABLED` | `true` | Включение HTTP rate-limiter middleware. |
-| `PROMOCODE_RATELIMIT_MAX_KEYS` | `100000` | Максимальное число ключей бакетов в памяти процесса. |
+```go
+// backend/internal/guest/session.go
+package guest
+
+const (
+	CookieName = "pc_guest"
+	TokenBytes = 32
+	TokenLen   = 43 // base64.RawURLEncoding.EncodedLen(32)
+)
+
+var ErrSessionNotFound = errors.New("guest session not found")
+
+type CookieState uint8
+
+const (
+	CookieAbsent CookieState = iota
+	CookieValid
+	CookieMalformed
+	CookieDuplicate
+)
+
+type CookieInput struct {
+	State    CookieState
+	RawToken string
+}
+
+type Session struct {
+	ID                 uuid.UUID
+	CreatedAt          time.Time
+	LastSeenAt         time.Time
+	TokenRotatedAt     time.Time
+	ExpiresAt          time.Time
+	PrevTokenExpiresAt *time.Time
+	MatchedPrev        bool
+}
+
+type CookieAction uint8
+
+const (
+	CookieActionNone CookieAction = iota
+	CookieActionSet
+	CookieActionClear
+)
+
+type ResolveResult struct {
+	Session      Session
+	Created      bool
+	CookieAction CookieAction
+	RawToken     string // заполнен только при CookieActionSet
+}
+
+type Config struct {
+	SessionTTL    time.Duration
+	TouchInterval time.Duration
+	RenewAfter    time.Duration
+	RotateAfter   time.Duration
+	RotateGrace   time.Duration
+	Now           func() time.Time
+}
+
+type Repository interface {
+	CreateGuestSession(ctx context.Context, tokenHash []byte, now, expiresAt time.Time) (Session, error)
+	GetGuestSessionByTokenHash(ctx context.Context, tokenHash []byte, now time.Time) (Session, error)
+	TouchGuestSession(ctx context.Context, id uuid.UUID, now, expiresAt time.Time, clearPrev bool) (Session, error)
+	RotateGuestSessionToken(ctx context.Context, id uuid.UUID, currentHash, newHash []byte, now, prevExpiresAt, expiresAt time.Time) (Session, error)
+	DeleteExpiredGuestSessions(ctx context.Context, cutoff time.Time, batchLimit int32) (int64, error)
+}
+
+type Service struct { /* repo, cfg, randReader */ }
+
+func NewService(repo Repository, cfg Config) (*Service, error)
+func ValidateRawToken(raw string) bool
+func HashToken(raw string) [32]byte
+func (s *Service) Resolve(ctx context.Context, rawToken string) (ResolveResult, error)
+func (s *Service) Create(ctx context.Context) (ResolveResult, error)
+func (s *Service) CleanupExpired(ctx context.Context, retention time.Duration, batchLimit int32) (int64, error)
+```
+
+```go
+// backend/internal/ratelimit/limiter.go
+package ratelimit
+
+type Scope string
+
+const (
+	ScopeIP      Scope = "ip"
+	ScopeSubnet  Scope = "subnet"
+	ScopeSession Scope = "session"
+	ScopeGlobal  Scope = "global"
+)
+
+type Policy struct {
+	Name   string
+	Limit  int64
+	Window time.Duration
+	Burst  int64 // 1 <= Burst <= Limit
+}
+
+type Check struct {
+	Scope  Scope
+	Key    string // для ScopeIP/ScopeSubnet — нормализованный префикс; для ScopeGlobal — ""
+	Policy Policy
+}
+
+type Decision struct {
+	Allowed    bool
+	Policy     Policy
+	Remaining  int64
+	RetryAfter time.Duration // >= 1s при Allowed == false
+	ResetAfter time.Duration // >= RetryAfter при Allowed == false
+}
+
+type Limiter interface {
+	AllowAll(ctx context.Context, checks []Check) (Decision, error)
+	Peek(ctx context.Context, check Check) (Decision, error)
+	Close()
+}
+
+// MemoryLimiter создаётся через NewMemoryLimiter(maxKeys int, cleanInterval time.Duration, now func() time.Time) (*MemoryLimiter, error).
+// NoopLimiter реализует Limiter (всегда Allowed: true) для режима ratelimit_enabled=false и unit-тестов.
+```
+
+```go
+// Расширение backend/internal/httpapi/httpapi.go
+type GuestSessions interface {
+	Resolve(ctx context.Context, rawToken string) (guest.ResolveResult, error)
+	Create(ctx context.Context) (guest.ResolveResult, error)
+}
+
+type GuestCookieConfig struct {
+	Secure bool
+	MaxAge int // вычисляется из cfg.Guest.SessionTTL
+}
+
+type Dependencies struct {
+	Catalog        Catalog
+	Writer         catalog.WriteRepository
+	AdminMerchants AdminMerchants
+	Auth           *auth.Authenticator
+	Guest          GuestSessions        // nil допускается в read-only тестах httpapi_test.go (POST /guest/session -> 500)
+	RateLimiter    ratelimit.Limiter    // nil -> ratelimit.NoopLimiter{}
+	TrustedProxies []netip.Prefix       // nil/empty -> не доверять XFF/X-Real-IP
+	GuestCookie    GuestCookieConfig
+	CheckReady     func(context.Context) error
+	Logger         *slog.Logger
+}
+```
+
+**Завершение фоновых горутин в `cmd/api/main.go`:**
+- `MemoryLimiter` запускает cleaner-горутину с `stop chan struct{}` и `sync.WaitGroup`; `defer limiter.Close()` вызывается до выхода из `run()`.
+- Фоновый GC `guest_sessions` (`guestGCInterval = 1h`, `guestGCRetention = 30d`, `guestGCBatchSize = 1000`) запускается с `gcCtx, gcCancel := context.WithCancel(ctx)` и `var gcWG sync.WaitGroup`; при остановке HTTP-сервера вызываются `gcCancel()` и `gcWG.Wait()` **до** `defer pool.Close()`, гарантируя отсутствие гонок с закрытым пулом БД.
+
+### 5.3. Точные SQLC-запросы (`backend/internal/storage/postgres/guest.sql`)
+
+```sql
+-- name: CreateGuestSession :one
+INSERT INTO guest_sessions (
+    token_hash,
+    created_at,
+    last_seen_at,
+    token_rotated_at,
+    expires_at
+)
+VALUES (
+    sqlc.arg(token_hash),
+    sqlc.arg(now),
+    sqlc.arg(now),
+    sqlc.arg(now),
+    sqlc.arg(expires_at)
+)
+RETURNING id, created_at, last_seen_at, token_rotated_at, expires_at, prev_token_expires_at;
+
+-- name: GetGuestSessionByTokenHash :one
+SELECT id, created_at, last_seen_at, token_rotated_at, expires_at, prev_token_expires_at, matched_prev
+FROM (
+    SELECT id, created_at, last_seen_at, token_rotated_at, expires_at, prev_token_expires_at,
+           false AS matched_prev
+    FROM guest_sessions
+    WHERE token_hash = sqlc.arg(token_hash)
+      AND expires_at > sqlc.arg(now)
+    UNION ALL
+    SELECT id, created_at, last_seen_at, token_rotated_at, expires_at, prev_token_expires_at,
+           true AS matched_prev
+    FROM guest_sessions
+    WHERE prev_token_hash IS NOT NULL
+      AND prev_token_hash = sqlc.arg(token_hash)
+      AND prev_token_expires_at > sqlc.arg(now)
+      AND expires_at > sqlc.arg(now)
+) AS matched
+LIMIT 1;
+
+-- name: TouchGuestSession :one
+UPDATE guest_sessions
+SET last_seen_at = sqlc.arg(now),
+    expires_at = sqlc.arg(expires_at),
+    prev_token_hash = CASE WHEN sqlc.arg(clear_prev)::boolean THEN NULL ELSE prev_token_hash END,
+    prev_token_expires_at = CASE WHEN sqlc.arg(clear_prev)::boolean THEN NULL ELSE prev_token_expires_at END
+WHERE id = sqlc.arg(id)
+  AND expires_at > sqlc.arg(now)
+RETURNING id, created_at, last_seen_at, token_rotated_at, expires_at, prev_token_expires_at;
+
+-- name: RotateGuestSessionToken :one
+UPDATE guest_sessions
+SET prev_token_hash = token_hash,
+    prev_token_expires_at = sqlc.arg(prev_expires_at),
+    token_hash = sqlc.arg(new_token_hash),
+    token_rotated_at = sqlc.arg(now),
+    last_seen_at = sqlc.arg(now),
+    expires_at = sqlc.arg(expires_at)
+WHERE id = sqlc.arg(id)
+  AND token_hash = sqlc.arg(current_token_hash)
+  AND expires_at > sqlc.arg(now)
+RETURNING id, created_at, last_seen_at, token_rotated_at, expires_at, prev_token_expires_at;
+
+-- name: DeleteExpiredGuestSessions :execrows
+DELETE FROM guest_sessions
+WHERE id IN (
+    SELECT id
+    FROM guest_sessions
+    WHERE expires_at < sqlc.arg(cutoff)
+    ORDER BY expires_at
+    LIMIT sqlc.arg(batch_limit)
+    FOR UPDATE SKIP LOCKED
+);
+```
+
+- В `backend/sqlc.yaml` добавить `- internal/storage/postgres/guest.sql` в `queries` (в существующий пакет `catalogsql`; колонка `matched_prev` имеет явный тип `boolean`, при необходимости добавить override `matched_prev` → `bool`; `bytea` в `pgx/v5` генерируется как `[]byte`).
+- В `backend/internal/database/postgres.go` `Ready()` дополняется проверкой `has_table_privilege(to_regclass('guest_sessions'), 'SELECT')` и обязательных колонок: `guest_sessions.(id, token_hash, prev_token_hash, prev_token_expires_at, created_at, last_seen_at, token_rotated_at, expires_at)`, `promo_codes.submitted_by_guest_session_id`, `promo_checks.guest_session_id`.
+
+### 5.4. Конфигурация (`backend/config.yaml` и `internal/config/config.go`)
+
+В `config.go` используется `viper` с **плоскими snake_case ключами** без `SetEnvKeyReplacer` (префикс `PROMOCODE`). Для совместимости с минимальными `config.yaml` в существующих `config_test.go` в `read()` задаются `env.SetDefault(...)` для всех новых ключей. Булевы и числовые параметры читаются строго через `strconv.ParseBool` / `strconv.ParseInt` (НЕ `viper.GetBool`, который при опечатке молча возвращает `false`!).
+
+| YAML-ключ (`config.yaml`) | Переменная окружения | По умолчанию | Валидация |
+|---|---|---|---|
+| `guest_cookie_secure` | `PROMOCODE_GUEST_COOKIE_SECURE` | `true` (в локальном `compose.yaml`: `false`) | `strconv.ParseBool` (`true`/`false`); опечатка → ошибка старта |
+| `guest_session_ttl` | `PROMOCODE_GUEST_SESSION_TTL` | `2160h` (90д) | `>= 1m` |
+| `guest_touch_interval` | `PROMOCODE_GUEST_TOUCH_INTERVAL` | `1h` | `> 0`, `<= guest_renew_after` |
+| `guest_renew_after` | `PROMOCODE_GUEST_RENEW_AFTER` | `360h` (15д) | `>= guest_touch_interval`, `< guest_rotate_after` |
+| `guest_rotate_after` | `PROMOCODE_GUEST_ROTATE_AFTER` | `720h` (30д) | `> guest_renew_after`, `< guest_session_ttl` |
+| `guest_rotate_grace` | `PROMOCODE_GUEST_ROTATE_GRACE` | `60s` | `> 0`, `< guest_rotate_after` |
+| `trusted_proxies` | `PROMOCODE_TRUSTED_PROXIES` | `127.0.0.1/32,::1/128` (в `deploy/compose.yaml`: `+172.28.0.0/24`) | Пустая строка = пустой список (никому не доверять); иначе каждый элемент через `,` обязан пройти `netip.ParsePrefix` |
+| `ratelimit_enabled` | `PROMOCODE_RATELIMIT_ENABLED` | `true` | `strconv.ParseBool`; опечатка → ошибка старта |
+| `ratelimit_max_keys` | `PROMOCODE_RATELIMIT_MAX_KEYS` | `100000` | `strconv.ParseInt`, `1..1000000` |
+
+*Внутренние неконфигурируемые константы MVP:* `guestGCInterval = 1h`, `guestGCRetention = 30 * 24h`, `guestGCBatchSize = 1000`, `rateLimitCleanInterval = 2m`.
+
+### 5.5. Команды кодогенерации и проверки (`BR-815`)
+
+```sh
+cd backend
+go run github.com/ogen-go/ogen/cmd/ogen --config api/.ogen.yaml --target internal/httpapi/oas --package oas --clean api/openapi.yaml
+go run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1 generate
+go build ./...
+PROMOCODE_TEST_DATABASE_URL="<empty-migrated-pg-dsn>" go test -race -count=1 ./...
+PATH="$HOME/go/bin:$PATH" golangci-lint run --config=.golangci.yml ./...
+```
 
 ---
 
 ## 6. План тестирования и критерии готовности `BR-815`
 
-Все проверки обязаны проходить с `go test -race -count=1 ./...` и `golangci-lint run --config=.golangci.yml ./...`:
+Все проверки обязаны проходить с `go test -race -count=1 ./...`, `golangci-lint` и `pnpm test` во фронтенде:
 
 1. **Unit-тесты (`internal/guest`, `internal/ratelimit`, `internal/config`):**
-   - Генерация токена (ровно 43 символа base64url, 32 байта), отбрасывание невалидных токенов (`\r`/`\n`, неверная длина, padding `=`, не-base64url) без обращения к хранилищу.
-   - `ClientIP`: защита от спуфинга `X-Forwarded-For` с недоверенного `RemoteAddr`; выбор rightmost non-trusted IP из цепочки доверенных прокси; маскирование IPv4 `/32`·`/24` и IPv6 `/64`·`/48`.
-   - `MemoryLimiter`: burst и пополнение GCRA, корректный расчёт `Retry-After` (`>= 1`) и `RateLimit-Reset`, независимость разных бакетов, принудительная очистка/eviction при достижении `maxKeys`.
-   - `guest.Service`: логика debounce `last_seen_at`, sliding renewal (при остатке `< 60d`), ротация токена (при возрасте `>= 30d`) и вход по `prev_token_hash` внутри 60-секундного grace-окна без повторной ротации.
+   - `config_test.go`: сохранение прохождения всех существующих минимальных `config.yaml` через `SetDefault`; строгий отказ при опечатках в `PROMOCODE_GUEST_COOKIE_SECURE` и `PROMOCODE_RATELIMIT_ENABLED`; невалидные CIDR и пустой `PROMOCODE_TRUSTED_PROXIES=""`; нарушения инвариантов `TouchInterval <= RenewAfter < RotateAfter < SessionTTL` и `RotateGrace < RotateAfter`.
+   - `guest/session_test.go`: генерация токена (43 символа, 32 байта), отбрасывание невалидных токенов (`\r`/`\n`, длина != 43, `=`, не-base64url) без обращения к `Repository`; все 4 ветки `Resolve` (`no-op` внутри `TouchInterval`, `touch`, `renew` в окне `[RenewAfter, RotateAfter)` с `CookieActionSet`, `rotate` при `>= RotateAfter`); конкурентный fallback при `ErrNoRows` из `RotateGuestSessionToken` → повторный поиск по `prev_token_hash` без ошибки и с `CookieActionNone`; очистка протухшего `prev_token_hash` даже внутри `TouchInterval`.
+   - `ratelimit/*_test.go`: `ExtractClientIP` — игнорирование `XFF` от недоверенного `RemoteAddr`, обработка нескольких заголовков `X-Forwarded-For` (`Values`), fail-closed при мусорном элементе справа, `Unmap()` для `::ffff:127.0.0.1`, нормализация IPv4 `/32`·`/24` и IPv6 `/64`·`/48`; `MemoryLimiter` — точные формулы GCRA (`RetryAfter`, `ResetAfter >= RetryAfter`, `Remaining`), атомарность `AllowAll` (при отказе 2-го бакета 1-й не списан), `Peek` без списания, min-`tat` eviction при `maxKeys`, чистый `Close()` без утечки горутин.
 2. **Тесты миграций и БД (`internal/database/migrations_test.go`, `internal/storage/postgres/guest_test.go`):**
-   - Применение версий `[1, 2, 3]`, проверка `Ready()` (`true` на v3, `false` при `DownTo(2)` и `DownTo(0)`), проверка числа FK на `promo_codes` и `promo_checks` (`4` на v3, `2` на v2, `0` на v1/v0).
-   - CHECK-ограничения `guest_sessions` (длина `token_hash = 32`, консистентность пары `prev_token_*`, `expires_at > created_at`, диапазон дат `0001..9999`).
-   - Конкурентный тест ротации токена в параллельных транзакциях (оба параллельных запроса в grace-окне корректно определяют `guest_sessions.id`, токен обновляется ровно один раз).
-   - Тест GC истёкших сессий: удаление старой `guest_sessions` выставляет `NULL` в `promo_codes.submitted_by_guest_session_id` и `promo_checks.guest_session_id`, не удаляя сами промокоды и проверки.
-3. **HTTP-тесты и прокси (`internal/httpapi/guest_test.go`, `frontend/src/app/api-proxy.test.ts`):**
-   - `GET /api/v1/merchants` и `GET /api/v1/promocodes` не выставляют `Set-Cookie: pc_guest`.
-   - `POST /api/v1/guest/session`: первый вызов → `201` + `Set-Cookie` с `HttpOnly; SameSite=Lax; Path=/` (и `Secure` по конфигу); повторный вызов с валидной cookie → `200`; с протухшей/подделанной cookie → `201` с новой cookie.
-   - Превышение лимита на любом публичном маршруте → `429 Too Many Requests`, валидный JSON `RateLimitError`, заголовки `Retry-After`, `RateLimit-Limit`, `RateLimit-Remaining: 0`, `RateLimit-Reset`, `RateLimit-Policy`, `Cache-Control: no-store`.
-   - `GET /health` и `GET /ready` возвращают `200` даже при исчерпанном лимите чтения с того же IP.
-   - Отсутствие `pc_guest` токена, `token_hash` и IP-адреса в логах `slog` и в HTTP-ответах.
-   - `api-proxy.test.ts`: пропускает только разрешённые `POST`-пути и только cookie `pc_guest`, вырезает сторонние cookie и `Authorization`, пробрасывает `Retry-After` и `RateLimit-*`.
+   - `migrations_test.go`: `Up` применяет версии `[1, 2, 3]`; `assertDomainRelations(t, db, 8)` (добавлена `guest_sessions`: `8` на v3, `7` на v2 и v1, `0` на v0); `assertCatalogForeignKeys`: **`4` на v3, `2` на v2 и v1, `0` на v0**; `Ready()` → `nil` на v3 и `schemaUnavailableError` при `DownTo(2)`, `DownTo(1)`, `DownTo(0)` и при переименовании `guest_sessions` / колонок `guest_sessions`.
+   - `guest_test.go`: проверка всех CHECK-ограничений `guest_sessions` (длина `token_hash = 32`, пара `prev_token_*`, `prev_token_hash <> token_hash`, `expires_at > created_at`, диапазон `0001..9999`); конкурентная ротация из двух параллельных транзакций в отдельной тестовой схеме (обе завершаются успешно, `id` неизменен, ротация происходит один раз); `DeleteExpiredGuestSessions` удаляет только просроченные батчами и выставляет `NULL` в `promo_codes.submitted_by_guest_session_id` и `promo_checks.guest_session_id`, сохраняя сами записи.
+3. **HTTP-тесты и прокси (`internal/httpapi/guest_test.go`, `httpapi_test.go`, `frontend/src/app/api-proxy.test.ts`):**
+   - `httpapi_test.go`: обновить `TestReadyRejectsSchemaV1AndAcceptsV2WithPostgres` (добавить проверку `UpTo(2)` → `503`, `Up` (v3) → `200`, `DownTo(2)` → `503`); проверить, что `GET /health` и `GET /ready` возвращают `200` при исчерпанном `Read`-лимите с того же IP.
+   - `guest_test.go`: `GET /api/v1/merchants` и `GET /api/v1/promocodes` не выставляют `Set-Cookie`; `POST /api/v1/guest/session`: первый вызов → `201` + `Set-Cookie: pc_guest=...; Path=/; Max-Age=...; HttpOnly; SameSite=Lax[; Secure]`, повторный вызов с валидной cookie → `200` (не тратит `guest_session_create`), с битой/дублированной/истёкшей cookie → `201` с новой cookie; cross-origin `POST` (`Origin: https://evil.example` или sibling-поддомен) → `403`; превышение лимитов (read, search, unmatched 404, `guest/session`, `guest_session_create`, `auth_fail` после 20 ответов `401`/`403`) → `429` с JSON `RateLimitError` и всеми 5 заголовками (`Retry-After`, `RateLimit-Limit`, `RateLimit-Remaining: 0`, `RateLimit-Reset`, `RateLimit-Policy`), `Cache-Control: no-store`; отсутствие токена, `token_hash` и IP в логах `slog`.
+   - `api-proxy.test.ts`: `POST /api/v1/guest/session` пропускается при same-origin и отклоняется с `403` при cross-origin; `POST` на неразрешённые пути и `/api/v1/admin/*` → `405` с корректным `Allow`; `body > 64 KiB` → `413`; пробрасываются только `pc_guest` (включая дубли/битые значения для валидации в Go), `Set-Cookie` строго с префиксом `pc_guest=` через `append`, и заголовки `Retry-After` / `RateLimit-*`; `x-forwarded-for`, `authorization` и посторонние cookie вырезаются.
 
 ---
 
@@ -586,32 +882,32 @@ backend/
 
 ### 7.1. Критерии необходимости: когда вход становится нужен
 
-Согласно `ADR-05` и `ARD.md` §8.1.3 («10 секунд до кода. Без регистрации»), обязательный логин в MVP вреден для конверсии и сразу подводит проект под требования 152-ФЗ. Базовые сценарии (поиск, каталог, копирование кодов, быстрые отзывы, отправка кода и разовая проверка) **остаются доступными гостям без входа и после запуска P1+**.
+По `ADR-05` и `ARD.md` §8.1.3 («10 секунд до кода. Без регистрации») обязательный логин в MVP снижает конверсию и сразу подводит проект под 152-ФЗ. Базовые сценарии (поиск, каталог, копирование кодов, быстрые отзывы, отправка присланного кода и разовая проверка) **остаются доступными гостям без входа и после запуска P1+**.
 
 Вход по email внедряется только при одновременном выполнении **продуктового и юридическо-технического критериев**:
 
-1. **Продуктовый критерий (какие функции невозможны без аккаунта):**
-   - **Личная история между устройствами:** пользователь нашёл/проверил код на десктопе и хочет открыть его (или статус своих присланных кодов) на смартфоне в магазине/приложении.
-   - **Подписки и уведомления (`ARD` §5.3 N-01, N-02, N-03; отложенные в ADR-08):** подписка на магазин/категорию, алерты по ключевым словам («Xiaomi», «VPS бесплатно») и напоминания за N дней до окончания trial/кредита — email здесь служит как идентификатором, так и адресом доставки уведомлений.
-   - **Репутация автора (`ARD` §5.5 S-03) и повышенное доверие:** накопительный показатель доли сработавших присланных кодов и доверенный вес отзывов не должны сгорать при очистке cookies или смене устройства.
+1. **Продуктовый критерий (функции, невозможные без аккаунта):**
+   - **Личная история между устройствами:** история проверок и статус присланных кодов доступны и на десктопе, и на смартфоне у кассы/в приложении.
+   - **Подписки и уведомления (`ARD` §5.3 N-01, N-02, N-03; отложены в ADR-08):** подписка на магазин/категорию, алерты по ключевым словам («Xiaomi», «VPS бесплатно») и напоминания об окончании trial/кредита — email выступает идентификатором и каналом доставки.
+   - **Репутация автора (`ARD` §5.5 S-03):** накопительная доля сработавших присланных кодов и доверенный вес отзывов не сгорают при очистке cookies или смене телефона.
 2. **Количественный и этапный триггер запуска:**
-   - MVP-каталог подтвердил базовый спрос (целевые ориентиры по `ARD` §10: возвраты за 7 дней `≥ 25%`, доля сессий с отзывом `≥ 10%`), и команда берёт в работу эпик **Фазы 6** (`ROADMAP.md`).
-   - Закрыты юридические и инфраструктурные пререквизиты 152-ФЗ (см. §7.2).
+   - MVP подтвердил базовый спрос (ориентиры `ARD` §10: возвраты за 7 дней `≥ 25%`, доля сессий с отзывом `≥ 10%`), и команда берёт в работу **Фазу 6** (`ROADMAP.md`).
+   - Закрыты все юридические и инфраструктурные требования 152-ФЗ (§7.2).
 
 ### 7.2. Правовые требования 152-ФЗ (Pre-Launch Gate для P1+)
 
-Наличие `email` в сочетании с историей действий превращает сервис в **оператора персональных данных (ПД)** по 152-ФЗ. До включения в продакшне хотя бы одного эндпоинта сбора `email` обязательно выполнить:
+Сбор `email` в связке с историей действий делает сервис **оператором персональных данных (ПД)** по 152-ФЗ. До включения любого эндпоинта сбора `email` в продакшне обязательно:
 
-1. **Уведомление Роскомнадзора (РКН):** подать уведомление об обработке ПД в реестр операторов РКН до начала сбора адресов, зафиксировав цели (аутентификация, хранение истории/подписок, сервисные/подписочные уведомления) и состав ПД (`email`, технические данные сессий).
-2. **Локализация ПД в РФ (ч. 5 ст. 18 152-ФЗ):** первичная запись, систематизация, накопление и хранение `email` (включая таблицы `accounts`, `magic_link_tokens` и журналы отправки писем) должны находиться в **БД на территории РФ**. *Важно:* если до P1+ серверы стенда находятся за пределами РФ (как текущий `exit-1`), перед запуском аккаунтов базу с ПД необходимо перенести в российский ЦОД, а также выбрать SMTP-провайдера, не нарушающего требование первичной локализации.
-3. **Раздельное согласие на обработку ПД (с учётом требований с 01.09.2025):**
-   - Отдельный незаполненный по умолчанию чекбокс согласия на обработку ПД для входа и хранения истории (отдельно от общей «Политики конфиденциальности» и оферты).
-   - Отдельный независимый чекбокс согласия на информационные/подписочные рассылки (алерты по магазинам/офферам, с маркировкой `erid`, если письмо содержит партнёрские ссылки).
-4. **Право на отзыв согласия и удаление аккаунта:** кнопка «Удалить аккаунт и данные» в настройках профиля:
-   - удаляет `email`, `account_sessions` и активные `magic_link_tokens`;
-   - сохраняет обезличенные вклады в публичный каталог/статистику (опубликованные промокоды, агрегированные отзывы) через обнуление `account_id` (`ON DELETE SET NULL`), полностью разрывая связь с ПД субъекта.
-5. **Меры безопасности и инцидент-регламент:** TLS везде, запрет вывода `email` и токенов в открытые логи, ограничение доступа команды к ПД, регламент уведомления РКН об утечке ПД (первичное уведомление за **24 часа**, итоги расследования за **72 часа**).
-6. **Изоляция от админского контура:** таблица публичных аккаунтов (`accounts`) и их сессии (`account_sessions`) **не объединяются** с командой в таблице `users` (`editor`/`admin`).
+1. **Уведомление Роскомнадзора (РКН):** подать уведомление об обработке ПД в реестр операторов РКН до начала сбора адресов, указав цели (аутентификация, хранение истории/подписок, уведомления) и категории ПД (`email`, технические метаданные сессий).
+2. **Локализация ПД в РФ (ч. 5 ст. 18 152-ФЗ):** первичная запись, систематизация, накопление и хранение `email` (таблицы `accounts`, `magic_link_tokens` и журналы отправки) обязаны находиться в **БД на территории РФ**. Перед запуском Фазы 6 база с ПД переносится с внешнего VPS (`exit-1`) в российский ЦОД, а SMTP-провайдер выбирается с соблюдением требований локализации.
+3. **Раздельное согласие и аудит доказательства (ст. 9 152-ФЗ, с учётом требований с 01.09.2025):**
+   - Отдельный незаполненный чекбокс согласия на обработку ПД для входа и хранения истории (отдельно от «Политики конфиденциальности» и оферты); в `accounts` фиксируются `pd_consent_at` и `pd_consent_version`.
+   - Отдельный независимый чекбокс согласия на подписочные/рекламные рассылки (`marketing_consent_at`, с маркировкой `erid` для писем с партнёрскими ссылками).
+4. **Отзыв согласия, удаление аккаунта и минимизация хранения:**
+   - Кнопка «Удалить аккаунт и данные» удаляет `email`, `account_sessions` и активные `magic_link_tokens`, сохраняя обезличенные вклады в публичный каталог и статистику через `ON DELETE SET NULL`.
+   - Неподтверждённые и истёкшие `magic_link_tokens` (содержащие введённый `email`) удаляются фоновым GC не позднее чем через **1 час** после истечения 15-минутного TTL.
+5. **Меры безопасности и инцидент-регламент:** TLS везде, запрет вывода `email` и токенов в логи, разграничение доступа команды, регламент уведомления РКН об утечке ПД (первичное — за **24 часа**, итоги расследования — за **72 часа**).
+6. **Изоляция от админского контура:** `accounts` и `account_sessions` полностью отделены от командной таблицы `users` (`editor`/`admin`).
 
 ### 7.3. Безопасная схема Magic-Link
 
@@ -626,8 +922,8 @@ sequenceDiagram
 
     U->>B: Вводит email + ставит согласие 152-ФЗ
     B->>API: POST /api/v1/auth/magic-link/request {email, consent: true}
-    API->>API: Rate-limit (IP, email, guest_session) + anti-enumeration
-    API->>DB: Сохранить sha256(token), email, requested_guest_session_id, TTL=15m
+    API->>API: Нормализация email + rate-limit (IP, email, guest_session) + anti-enumeration
+    API->>DB: Сохранить sha256(token), email_normalized, TTL=15m
     API->>Mail: Письмо со ссылкой /auth/magic#token=<raw>
     API-->>B: 202 Accepted (одинаковый ответ для новых и существующих email)
 
@@ -636,58 +932,52 @@ sequenceDiagram
         Note right of Prefetch: GET не мутирует БД — токен НЕ сгорает!
     end
 
-    U->>B: Открывает ссылку из письма и жмёт «Войти»
-    B->>API: POST /api/v1/auth/magic-link/consume {token}
+    U->>B: Открывает ссылку; JS читает #token и очищает URL (replaceState), пользователь жмёт «Войти»
+    B->>API: POST /api/v1/auth/magic-link/consume {token} (CrossOriginProtection)
     API->>DB: Атомарно погасить token_hash (consumed_at IS NULL AND expires_at > now)
-    API->>DB: Upsert accounts + создать account_sessions + привязать guest_session (с дедупликацией голосов)
-    API-->>B: 200 OK + Set-Cookie: pc_session=<new_session> (HttpOnly, SameSite=Lax, Secure)
+    API->>DB: Upsert accounts + создать account_sessions + перенос истории pc_guest (с дедупликацией отзывов)
+    API-->>B: 200 OK + Set-Cookie: pc_session=<new> + сброс/обновление pc_guest
 ```
 
 **Ключевые защитные механизмы схемы:**
 
-1. **Криптография и одноразовость:**
-   - Токен: 32 случайных байта (`crypto/rand`) → 43 символа `base64.RawURLEncoding` (256 бит энтропии).
-   - В `magic_link_tokens` хранится только `token_hash = sha256(raw_token)` и `TTL = 15 минут`.
-   - Погашение строго атомарно в SQL: `UPDATE magic_link_tokens SET consumed_at = clock_timestamp() WHERE token_hash = $1 AND consumed_at IS NULL AND expires_at > clock_timestamp() RETURNING ...` — параллельный двойной клик не сможет активировать токен дважды.
-   - При успешном входе (или при выпуске новой ссылки на тот же email) все более старые непогашенные токены этого email немедленно инвалидируются.
-2. **Защита от Link-Prefetchers (почтовых сканеров Safe Links / Mail.ru / Telegram Preview):**
-   - Ссылка в письме ведёт на фронтенд-маршрут **`/auth/magic#token=<raw_token>`** (токен передаётся в URL-фрагменте `#`, а не в query-строке, и страница на `GET` не делает мутирующих запросов к API).
-   - Устанавливаются заголовки `Referrer-Policy: no-referrer` и `Cache-Control: no-store`.
-   - Фактическое погашение токена выполняется **только** по явному клику пользователя кнопкой «Войти в аккаунт» через `POST /api/v1/auth/magic-link/consume` с телом `{"token": "..."}`. Почтовые сканеры, выполняющие `GET`/`HEAD`, не видят `#token` и не гасят ссылку.
-3. **Защита от перебора, enum-атак и email-bombing:**
-   - **Anti-enumeration:** `POST /magic-link/request` всегда отвечает одинаковым `202 Accepted` вне зависимости от наличия email в `accounts`.
-   - **Rate-limiting:** на `/request` — max 5 / 10 мин и 15 / час на IP, max 5 / час на `guest_session`, max 1 / 60 сек и 5 / час на нормализованный `email` (превышение per-email квоты от чужих IP сбрасывается тихо с `202`, чтобы не раскрывать активность ящика и не допустить спам-бомбинга); на `/consume` — max 10 попыток / 10 мин на IP (256 бит делают угадывание токена невозможным).
-   - Обязательный настроенный `SPF` + `DKIM` + `DMARC` домена-отправителя.
-4. **Сессия аккаунта и безопасная привязка прежней `guest_session`:**
-   - **Отдельная cookie `pc_session`:** после `consume` выдаётся **новая** сессия аккаунта (`account_sessions`, cookie `pc_session`, `HttpOnly; SameSite=Lax; Secure; Path=/`, TTL 30 дней со скользящим продлением). Гостевая cookie `pc_guest` **никогда** не используется для авторизации аккаунта напрямую (защита от Session Fixation и разделения доступа на общем устройстве).
-   - **Привязка `guest_session` → `account_id`:**
-     - В таблице `guest_sessions` (в миграции P1+) добавляется колонка `linked_account_id uuid NULL REFERENCES accounts(id) ON DELETE SET NULL` и `linked_at timestamptz NULL`.
-     - Если текущая гостевая сессия браузера ещё не привязана (`linked_account_id IS NULL`), она привязывается к вошедшему `account_id`:
-       - прошлые `promo_checks` и присланные `promo_codes`/`promo_submissions` переносятся в личную историю аккаунта (либо явно копируется `account_id` в истории на момент входа);
-       - **дедупликация отзывов при объединении устройств:** если в аккаунте уже был отзыв по `promo_code_id = X` с другого устройства, а у присоединяемой `guest_session` тоже есть отзыв по `promo_code_id = X`, применяется правило **`latest updated_at wins`** (остаётся более свежий голос, второй помечается/удаляется в транзакции), чтобы пользователь с 3 устройствами не мог утроить свой голос в `Score`!
-     - Если гостевая сессия уже была привязана к *другому* аккаунту (например, на общем семейном ПК вошли под другим email), перепривязка не выполняется (`AND linked_account_id IS NULL`), исключая утечку чужой истории.
+1. **Нормализация `email`, криптография и одноразовость:**
+   - `email_normalized`: `strings.ToLower(strings.TrimSpace(email))` с приведением доменной части к ASCII Punycode, проверкой RFC 5322 (`<= 254` символа) и запретом `\r`/`\n` — предотвращает обход per-email лимитов и дубли аккаунтов сменой регистра.
+   - Токен: 32 случайных байта (`crypto/rand`) → 43 символа `base64.RawURLEncoding` (256 бит энтропии); в `magic_link_tokens` хранится только `SHA-256` и `TTL = 15m`.
+   - Погашение строго атомарно: `UPDATE magic_link_tokens SET consumed_at = clock_timestamp() WHERE token_hash = $1 AND consumed_at IS NULL AND expires_at > clock_timestamp() RETURNING ...`. При успешном входе (или новом запросе ссылки) все прежние непогашенные токены этого `email_normalized` инвалидируются.
+2. **Защита от Link-Prefetchers и утечки из адресной строки:**
+   - Ссылка ведёт на **`/auth/magic#token=<raw_token>`**: URL-фрагмент `#` не передаётся на сервер при `GET`/`HEAD` почтовых сканеров и не попадает в access-логи; выставляются `Referrer-Policy: no-referrer` и `Cache-Control: no-store`.
+   - Фронтенд сразу считывает токен в память и очищает адресную строку через `history.replaceState(null, '', '/auth/magic')`, после чего пользователь подтверждает вход кнопкой «Войти в аккаунт» → `POST /api/v1/auth/magic-link/consume`.
+3. **Защита от перебора, Login CSRF и email-bombing:**
+   - **Anti-enumeration:** `POST /magic-link/request` всегда отвечает одинаковым `202 Accepted`.
+   - **Rate-limiting:** на `/request` — max 5 / 10 мин (burst 3) и 15 / час (burst 15) на IP, max 5 / час (burst 3) на `guest_session`, max 1 / 60 сек и 5 / час на `email_normalized` (превышение per-email квоты от чужих IP сбрасывается тихо с `202`); на `/consume` — max 10 попыток / 10 мин на IP + `http.NewCrossOriginProtection()` против Login CSRF.
+   - Обязательные `SPF` + `DKIM` + `DMARC` на домене-отправителе.
+4. **Сессия аккаунта, привязка `guest_session` и безопасный `Logout`:**
+   - **Отдельная cookie `pc_session`:** при `consume` создаётся новая запись `account_sessions` и выставляется cookie `pc_session` (`HttpOnly; SameSite=Lax; Secure; Path=/`, TTL 30 дней). Гостевая `pc_guest` никогда не авторизует аккаунт (защита от Session Fixation).
+   - **Перенос истории текущей `guest_session`:** при `consume` в одной транзакции выполняется разовый backfill `account_id` в исторических записях текущей (не привязанной ранее) `guest_session` текущего браузера (`promo_checks`, `promo_submissions`, `promo_feedback` с дедупликацией отзывов по правилу **`latest updated_at wins`**, чтобы слияние устройств не удваивало отзыв в `Score`), после чего старая `pc_guest` сбрасывается (`Max-Age=0`), т.к. дальнейшие действия авторизованного пользователя привязываются напрямую к `account_id` из `pc_session`.
+   - **Обязательный `POST /api/v1/auth/logout` (`CrossOriginProtection`):** отзывает текущую запись `account_sessions` в БД и сбрасывает **обе** cookie (`pc_session` и `pc_guest` с `Max-Age=0`), исключая утечку истории или смешивание действий следующего пользователя на общем ПК.
 
 ---
 
 ## 8. Вопросы на согласование с продуктом (Викой)
 
-Ниже — продуктовые развилки для утверждения до старта Post-MVP входа (Фаза 6); **для реализации гостевых сессий в MVP (`BR-815`) блокеры отсутствуют**:
+Ниже — продуктовые развилки для утверждения до старта Post-MVP входа (Фаза 6); **для реализации гостевых сессий и rate-limiting в MVP (`BR-815`) блокеры отсутствуют**:
 
 1. **Первый драйвер входа по почте (приоритет Фазы 6):**
    - Какую первую функцию открывает вход по почте после MVP: (а) подписки на магазины и уведомления об окончании trial (`N-01..N-03`), (б) личную историю проверок и статус присланных кодов между устройствами, или (в) репутацию автора (`S-03`)?
-   - *Рекомендация:* начать с **подписок + личной истории проверок/отправок** (дает возвращаемость и закрывает `N-01..N-03`), репутацию подключить вторым шагом.
+   - *Рекомендация:* начать с **подписок + личной истории проверок и присланных кодов**, репутацию подключить вторым шагом.
 2. **Сохранение безаккаунтного режима после запуска входа:**
-   - Подтверждаем, что отзывы, отправка кодов и базовая проверка остаются доступными гостям без email, а вход остаётся добровольным (только для истории между устройствами, подписок и репутации)?
+   - Подтверждаем, что отзывы, отправка присланных кодов и базовая проверка остаются доступными гостям без email, а вход остаётся добровольным (только для истории между устройствами, подписок и репутации)?
    - *Рекомендация:* **да**, сохранять гостевой режим навсегда (ADR-05, «10 секунд до кода»).
 3. **Сервисные письма о статусе присланных кодов:**
-   - Хотим ли отправлять пользователю письмо «Ваш присланный код проверен и опубликован» (требует отдельной формулировки в согласии), или статус будет виден только в личном кабинете на сайте?
-   - *Рекомендация:* на первом этапе показывать статус только на сайте (без лишних писем и усложнения согласия).
-4. **Кросс-девайсная привязка истории (`requested_guest_session_id`):**
-   - Если пользователь запросил magic-link на ноутбуке, а открыл письмо и вошёл на телефоне: переносим автоматически и историю ноутбука тоже, или привязываем только сессию того браузера, где завершён вход (на втором устройстве история подтянется после такого же входа в 1 клик)?
-   - *Рекомендация:* привязывать только гостевую сессию того браузера, где завершён `POST /consume` (минимальный риск на общих/чужих компьютерах).
+   - Отправлять ли письмо «Ваш присланный код проверен и опубликован» (требует отдельной формулировки в согласии), или статус показывается только в личном кабинете на сайте?
+   - *Рекомендация:* на первом этапе показывать статус только на сайте (меньше писем и проще согласие).
+4. **Кросс-девайсный перенос истории (если ссылку запросили на ноутбуке, а открыли на телефоне):**
+   - Привязывать только гостевую сессию браузера, где завершён `POST /consume` (на ноутбуке история подтянется после такого же входа в 1 клик), или сохранять `requested_guest_session_id` в `magic_link_tokens` и переносить историю ноутбука автоматически?
+   - *Рекомендация:* привязывать только сессию браузера, где выполнен `POST /consume` (безопаснее на общих компьютерах).
 5. **Публичность репутации автора (`S-03`):**
    - Нужен ли публичный псевдоним/бейдж «Проверенный автор: N рабочих кодов» на карточке оффера, или репутация используется только как скрытый вес при расчёте `Score`?
    - *Рекомендация:* на старте использовать как внутренний вес и обезличенный бейдж без публичных никнеймов (не требует модерации имён и снижает объём ПД).
 6. **Инфраструктурный бюджет на 152-ФЗ перед Фазой 6:**
-   - Запланирован ли перенос/выделение базы данных в российский ЦОД и оформление уведомления в РКН до релиза аккаунтов?
-   - *Рекомендация:* зафиксировать как обязательное условие выхода из MVP в Фазу 6.
+   - Запланирован ли перенос/выделение БД с ПД в российский ЦОД и подача уведомления в РКН до релиза аккаунтов?
+   - *Рекомендация:* зафиксировать как обязательный gate перед выходом в Фазу 6.

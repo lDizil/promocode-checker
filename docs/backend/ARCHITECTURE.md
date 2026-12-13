@@ -1,7 +1,7 @@
 # Архитектура бэкенда и системы проверки промокодов
 
 Статус: верхнеуровневый архитектурный план (задача [BR-781](https://goddev.myjetbrains.com/youtrack/issue/BR-781)).
-Связанные документы: [ARD](../ARD.md) · [ROADMAP](../ROADMAP.md) · [GLOSSARY](../../GLOSSARY.md) · [Исследование валидации и права](../research/03-telegram-legal-tech.md) · [Спецификация гостевого доступа и rate-limiting (BR-810)](specs/BR-810-guest-access.md).
+Связанные документы: [ARD](../ARD.md) · [ROADMAP](../ROADMAP.md) · [GLOSSARY](../../GLOSSARY.md) · [Исследование валидации и права](../research/03-telegram-legal-tech.md) · [Спецификация гостевого доступа и rate-limiting (BR-810)](specs/BR-810-guest-access.md) · [Спецификация админки магазинов (BR-814)](specs/BR-814-admin-merchants.md).
 Связанные задачи: `BR-782` (схема БД), `BR-785` (общая схема проекта), `BR-809` (каркас Go + PostgreSQL), `BR-810` (гостевой доступ и лимиты), `BR-811` (изучение API магазинов), `BR-814` (админка магазинов и kill-switch).
 
 Первая миграция реализует [схему Core DB](DATABASE.md), а [структура бэкенда](STRUCTURE.md) описывает работающий срез каталога. Ниже — целевая архитектура.
@@ -331,6 +331,7 @@ sequenceDiagram
 | `promo_checks` — выполнение и результаты проверок | `proxies` (пул и здоровье прокси) |
 | `feature_flags` — показ, кнопка проверки и пауза автопроверок | `adapters` (настройки адаптеров, лимиты RPS, circuit breaker) |
 | `users` — доступ команды к админке | `farm_jobs` (очередь фермы) и `farm_job_artifacts` (скриншоты/дампы) |
+| `guest_sessions` — анонимные гостевые сессии без ПД (`BR-810`) | — |
 
 ---
 
