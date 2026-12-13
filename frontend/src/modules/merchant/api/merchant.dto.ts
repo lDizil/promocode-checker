@@ -16,6 +16,8 @@ export const merchantDto = z.object({
   faq: z.array(z.object({ question: z.string(), answer: z.string() })),
   /** Shown in the empty state: «Последний рабочий код был …». */
   last_working_code_at: z.iso.datetime({ offset: true }).nullable(),
+  verification_enabled: z.boolean().default(true),
+  verification_message: z.string().nullable().default(null),
 })
 
 export const merchantSummaryDto = z.object({

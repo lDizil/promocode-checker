@@ -10,12 +10,15 @@ const MERCHANT_1: V1Merchant = {
   name: 'Demo Food',
   site_url: 'https://food.example',
   description: 'Локальные данные для примера',
+  verification_enabled: true,
 }
 
 const MERCHANT_2: V1Merchant = {
   id: '11111111-1111-4111-8111-111111111111',
   name: 'Alpha Shop',
   site_url: '',
+  verification_enabled: false,
+  verification_message: 'Проверка временно недоступна',
 }
 
 const PROMO_1: V1PromoCode = {
@@ -37,6 +40,7 @@ const PROMO_1: V1PromoCode = {
     finished_at: '2026-12-08T13:35:53.762255Z',
     context: { customer_type: 'new', platform: 'web' },
   },
+  verification_enabled: true,
 }
 
 const PROMO_2: V1PromoCode = {
@@ -53,6 +57,7 @@ const PROMO_2: V1PromoCode = {
     finished_at: '2026-12-08T14:00:00Z',
     context: {},
   },
+  verification_enabled: true,
 }
 
 describe('v1MerchantToDto', () => {
@@ -70,6 +75,8 @@ describe('v1MerchantToDto', () => {
       how_to_apply: [],
       faq: [],
       last_working_code_at: null,
+      verification_enabled: true,
+      verification_message: null,
     })
   })
 
@@ -82,6 +89,8 @@ describe('v1MerchantToDto', () => {
       category: 'Другое',
       category_slug: 'other',
       updated_at: null,
+      verification_enabled: false,
+      verification_message: 'Проверка временно недоступна',
     })
 
     const uncheckedPromo: V1PromoCode = {
@@ -138,6 +147,7 @@ describe('v1MerchantsToListDto', () => {
       id: '22222222-2222-4222-8222-222222222222',
       name: 'Beta Shop',
       site_url: '',
+      verification_enabled: true,
     }
     const tied = v1MerchantsToListDto([tiedMerchant, MERCHANT_2], [], { featured: true })
     expect(tied.items.map((item) => item.name)).toEqual(['Alpha Shop', 'Beta Shop'])

@@ -57,6 +57,8 @@ export const verificationDto = z.object({
   fail_7d: z.number().int().nonnegative(),
   check_status: z.enum(['applied', 'rejected', 'inconclusive']).nullable().default(null),
   check_context: checkContextDto.nullable().default(null),
+  verification_enabled: z.boolean().default(true),
+  verification_message: z.string().nullable().default(null),
 })
 
 export const sourceDto = z.object({

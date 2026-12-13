@@ -418,3 +418,22 @@ export const CompactManualStates = meta.story({
     await expect(canvas.getByText(/DEMOSHIP · ещё не проверен/)).toBeVisible()
   },
 })
+
+export const VerificationDisabled = meta.story({
+  args: {
+    offer: {
+      ...manualAppliedOffer,
+      verification: {
+        ...manualAppliedOffer.verification,
+        enabled: false,
+        unavailableMessage: 'Проверка временно недоступна',
+      },
+    },
+    context: 'feed',
+    feedbackSlot: undefined,
+  },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText('Проверка временно недоступна')).toBeVisible()
+    await expect(canvas.getByRole('button', { name: 'Проверен · сработал' })).toBeVisible()
+  },
+})

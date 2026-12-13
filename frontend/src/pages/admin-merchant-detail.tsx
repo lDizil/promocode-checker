@@ -1,0 +1,343 @@
+import { Link } from '@tanstack/react-router'
+import { useState } from 'react'
+
+import type { V1PromoCode } from '@/common/catalog-v1.ts'
+import { AlertDialog } from '@/common/ui/AlertDialog/index.ts'
+import { BackLink } from '@/common/ui/BackLink/index.ts'
+import { Button } from '@/common/ui/Button/index.ts'
+import { EmptyState, ErrorState } from '@/common/ui/EmptyState/index.ts'
+import { GotchaNote } from '@/common/ui/GotchaNote/index.ts'
+import { icons } from '@/common/ui/Icon/index.ts'
+import { SectionHeader } from '@/common/ui/SectionHeader/index.ts'
+import { Skeleton } from '@/common/ui/Skeleton/index.ts'
+import { Switch } from '@/common/ui/Switch/index.ts'
+import {
+  ArchiveMerchantDialog,
+  canMutateMerchant,
+  formatAdminDateTime,
+  getGlobalFlagOverrides,
+  isAdminApiError,
+  MerchantEditForm,
+  MerchantStatusBadge,
+  PromoCodeEditDrawer,
+  PromoCodeList,
+  useAdminMerchantDetail,
+  useAdminMerchantsActions,
+  useHidePromoCode,
+  useUpdateMerchant,
+  useUpdatePromoCode,
+} from '@/modules/admin/index.ts'
+
+import styles from './admin-merchant-detail.module.css'
+
+export interface AdminMerchantDetailPageProps {
+  merchantId: string
+}
+
+export function AdminMerchantDetailPage({ merchantId }: AdminMerchantDetailPageProps) {
+  const { merchantQuery, promoCodesQuery } = useAdminMerchantDetail(merchantId)
+  const { pendingVisibility, pendingVerification, toggleVisibility, toggleVerification, archiveMutation } =
+    useAdminMerchantsActions()
+  const updateMerchantMutation = useUpdateMerchant()
+  const updatePromoMutation = useUpdatePromoCode(merchantId)
+  const hidePromoMutation = useHidePromoCode(merchantId)
+
+  const [archiveOpen, setArchiveOpen] = useState(false)
+  const [archiveError, setArchiveError] = useState<string | null>(null)
+  const [editingPromo, setEditingPromo] = useState<V1PromoCode | null>(null)
+  const [promoEditError, setPromoEditError] = useState<string | null>(null)
+  const [hidingPromo, setHidingPromo] = useState<V1PromoCode | null>(null)
+  const [hidePromoError, setHidePromoError] = useState<string | null>(null)
+  const [merchantEditError, setMerchantEditError] = useState<string | null>(null)
+
+  if (merchantQuery.isPending) {
+    return (
+      <main className={styles.page} aria-busy="true" aria-label="Загрузка магазина">
+        <Skeleton height={24} width={180} />
+        <Skeleton height={48} width={320} />
+        <Skeleton height={88} />
+        <Skeleton height={260} />
+      </main>
+    )
+  }
+
+  if (merchantQuery.isError) {
+    if (isAdminApiError(merchantQuery.error) && merchantQuery.error.status === 404) {
+      return (
+        <main className={styles.page}>
+          <BackLink render={<Link to="/admin/merchants" />}>Все магазины</BackLink>
+          <EmptyState
+            illustration="empty-cart"
+            title="Магазин не найден"
+            description="Проверьте идентификатор или вернитесь к общему списку магазинов."
+            actions={
+              <Button variant="secondary" render={<Link to="/admin/merchants" />}>
+                К списку магазинов
+              </Button>
+            }
+          />
+        </main>
+      )
+    }
+
+    return (
+      <main className={styles.page}>
+        <BackLink render={<Link to="/admin/merchants" />}>Все магазины</BackLink>
+        <ErrorState
+          title="Не удалось загрузить данные магазина"
+          description={
+            isAdminApiError(merchantQuery.error) ? merchantQuery.error.serverMessage : 'Попробуйте повторить запрос.'
+          }
+          onRetry={() => void merchantQuery.refetch()}
+        />
+      </main>
+    )
+  }
+
+  const merchant = merchantQuery.data
+  const mutable = canMutateMerchant(merchant)
+  const overrides = getGlobalFlagOverrides(merchant)
+  const formResetKey = `${merchant.id}:${merchant.name}:${merchant.siteUrl}:${merchant.description ?? ''}`
+
+  return (
+    <main className={styles.page}>
+      <div className={styles.topNav}>
+        <BackLink render={<Link to="/admin/merchants" />}>Все магазины</BackLink>
+      </div>
+
+      <header className={styles.header}>
+        <div className={styles.titleArea}>
+          <MerchantStatusBadge merchant={merchant} />
+          <h1 className="text-h1">{merchant.name}</h1>
+          <p className={`text-caption ${styles.idLine}`}>
+            ID: <code>{merchant.id}</code>
+            {merchant.archivedAt ? ` · Архивирован ${formatAdminDateTime(merchant.archivedAt)}` : ''}
+          </p>
+        </div>
+
+        <div className={styles.headerActions}>
+          {merchant.effectiveVisible && (
+            <Button
+              variant="secondary"
+              size="sm"
+              external
+              render={<Link to="/m/$slug" params={{ slug: merchant.id }} />}
+            >
+              Открыть на витрине
+            </Button>
+          )}
+          {mutable && (
+            <Button
+              type="button"
+              variant="danger-ghost"
+              size="sm"
+              icon={icons.Archive}
+              onClick={() => {
+                setArchiveError(null)
+                setArchiveOpen(true)
+              }}
+            >
+              В архив
+            </Button>
+          )}
+        </div>
+      </header>
+
+      <dl className={styles.statsGrid} aria-label="Состояние магазина">
+        <div className={styles.statCell}>
+          <dt className={`text-caption ${styles.statLabel}`}>Статус каталога</dt>
+          <dd className={`text-h2 ${styles.statValue}`}>
+            {merchant.visibilityStatus === 'visible'
+              ? 'Виден'
+              : merchant.visibilityStatus === 'hidden'
+                ? 'Скрыт'
+                : 'В архиве'}
+          </dd>
+        </div>
+        <div className={styles.statCell}>
+          <dt className={`text-caption ${styles.statLabel}`}>Проверка кодов</dt>
+          <dd className={`text-h2 ${styles.statValue}`}>
+            {merchant.effectiveVerificationEnabled ? 'Включена' : 'Отключена'}
+          </dd>
+        </div>
+        <div className={styles.statCell}>
+          <dt className={`text-caption ${styles.statLabel}`}>Промокодов в БД</dt>
+          <dd className={`text-h2 ${styles.statValue}`}>{merchant.promoCodeCount}</dd>
+        </div>
+        <div className={styles.statCell}>
+          <dt className={`text-caption ${styles.statLabel}`}>Проверок в истории</dt>
+          <dd className={`text-h2 ${styles.statValue}`}>{merchant.promoCheckCount}</dd>
+        </div>
+      </dl>
+
+      {(overrides.visibilityOverriddenByGlobal || overrides.verificationOverriddenByGlobal) && (
+        <GotchaNote tone="warning" title="Действует глобальный флаг" icon={icons.TriangleAlert}>
+          {overrides.visibilityOverriddenByGlobal && overrides.verificationOverriddenByGlobal
+            ? 'Локально магазин и проверка включены, но глобальные feature_flags скрывают каталог и отключают автопроверку.'
+            : overrides.visibilityOverriddenByGlobal
+              ? 'Локально магазин включён, но глобальный флаг visible=false скрывает его из каталога.'
+              : 'Локально проверка включена, но глобальный флаг auto_check=false временно отключает проверки.'}
+        </GotchaNote>
+      )}
+
+      <section className={styles.section} aria-labelledby="controls-title">
+        <SectionHeader id="controls-title" title="Независимые переключатели" />
+        <div className={styles.controlGrid}>
+          <div className={styles.controlCard}>
+            <div className={styles.controlText}>
+              <span className="text-title">Видимость в каталоге и поиске</span>
+              <p className={`text-body-sm ${styles.controlHint}`}>
+                Скрытие убирает магазин и все его промокоды с витрины, не удаляя их из БД. Возврат доступен вручную в
+                любой момент.
+              </p>
+            </div>
+            <Switch
+              label="Показывать магазин в каталоге"
+              hideLabel
+              checked={merchant.visible}
+              disabled={!mutable}
+              pending={pendingVisibility.has(merchant.id)}
+              onCheckedChange={(next) => toggleVisibility(merchant.id, next)}
+            />
+          </div>
+
+          <div className={styles.controlCard}>
+            <div className={styles.controlText}>
+              <span className="text-title">Проверка промокодов (kill-switch)</span>
+              <p className={`text-body-sm ${styles.controlHint}`}>
+                При отключении магазин остаётся в каталоге, новые задания проверки не запускаются, а пользователям
+                показывается «Проверка временно недоступна».
+              </p>
+            </div>
+            <Switch
+              label="Включить проверку промокодов"
+              hideLabel
+              checked={merchant.verificationEnabled}
+              disabled={!mutable}
+              pending={pendingVerification.has(merchant.id)}
+              onCheckedChange={(next) => toggleVerification(merchant.id, next)}
+            />
+          </div>
+        </div>
+      </section>
+
+      <section className={styles.section} aria-labelledby="edit-merchant-title">
+        <SectionHeader id="edit-merchant-title" title="Данные магазина" />
+        <MerchantEditForm
+          key={formResetKey}
+          merchant={merchant}
+          pending={updateMerchantMutation.isPending}
+          serverError={merchantEditError}
+          onSubmit={(patch) => {
+            setMerchantEditError(null)
+            updateMerchantMutation.mutate(
+              { id: merchant.id, patch },
+              {
+                onError: (err) => {
+                  setMerchantEditError(isAdminApiError(err) ? err.serverMessage : 'Не удалось сохранить изменения')
+                },
+              },
+            )
+          }}
+        />
+      </section>
+
+      <section className={styles.section} aria-labelledby="merchant-promocodes-title">
+        <SectionHeader id="merchant-promocodes-title" title="Промокоды магазина" />
+        <PromoCodeList
+          merchant={merchant}
+          promoCodes={promoCodesQuery.data ?? []}
+          loading={merchant.effectiveVisible && promoCodesQuery.isPending}
+          onEdit={(promo) => {
+            setPromoEditError(null)
+            setEditingPromo(promo)
+          }}
+          onRequestHide={(promo) => {
+            setHidePromoError(null)
+            setHidingPromo(promo)
+          }}
+        />
+      </section>
+
+      <PromoCodeEditDrawer
+        promo={editingPromo}
+        open={editingPromo !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            setEditingPromo(null)
+            setPromoEditError(null)
+          }
+        }}
+        pending={updatePromoMutation.isPending}
+        serverError={promoEditError}
+        onSubmit={(id, patch) => {
+          setPromoEditError(null)
+          updatePromoMutation.mutate(
+            { id, patch },
+            {
+              onSuccess: () => {
+                setEditingPromo(null)
+                setPromoEditError(null)
+              },
+              onError: (err) => {
+                setPromoEditError(isAdminApiError(err) ? err.serverMessage : 'Не удалось сохранить промокод')
+              },
+            },
+          )
+        }}
+      />
+
+      <AlertDialog
+        open={hidingPromo !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            setHidingPromo(null)
+            setHidePromoError(null)
+          }
+        }}
+        title={hidingPromo ? `Скрыть промокод ${hidingPromo.code}?` : 'Скрыть промокод?'}
+        description="Промокод исчезнет из каталога и поиска. Обратной ручки возврата отдельного промокода в OpenAPI пока нет."
+        confirmLabel="Скрыть промокод"
+        confirmVariant="danger"
+        pending={hidePromoMutation.isPending}
+        error={hidePromoError}
+        onConfirm={() => {
+          if (!hidingPromo) return
+          setHidePromoError(null)
+          hidePromoMutation.mutate(hidingPromo.id, {
+            onSuccess: () => {
+              setHidingPromo(null)
+              setHidePromoError(null)
+            },
+            onError: (err) => {
+              setHidePromoError(isAdminApiError(err) ? err.serverMessage : 'Не удалось скрыть промокод')
+            },
+          })
+        }}
+      />
+
+      <ArchiveMerchantDialog
+        merchant={merchant}
+        open={archiveOpen}
+        onOpenChange={(open) => {
+          setArchiveOpen(open)
+          if (!open) setArchiveError(null)
+        }}
+        pending={archiveMutation.isPending}
+        error={archiveError}
+        onConfirm={(id) => {
+          setArchiveError(null)
+          archiveMutation.mutate(id, {
+            onSuccess: () => {
+              setArchiveOpen(false)
+              setArchiveError(null)
+            },
+            onError: (err) => {
+              setArchiveError(isAdminApiError(err) ? err.serverMessage : 'Не удалось архивировать магазин')
+            },
+          })
+        }}
+      />
+    </main>
+  )
+}

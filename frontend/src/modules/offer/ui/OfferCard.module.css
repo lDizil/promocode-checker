@@ -133,6 +133,17 @@
   color: var(--color-text-muted);
 }
 
+.verificationUnavailable {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--color-text-muted);
+}
+
+.verificationUnavailable svg {
+  flex: none;
+}
+
 .footer {
   display: flex;
   align-items: center;

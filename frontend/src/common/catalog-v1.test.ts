@@ -19,12 +19,15 @@ const DEMO_MERCHANT: V1Merchant = {
   name: 'Demo Food',
   site_url: 'https://food.example',
   description: 'Локальные данные для примера',
+  verification_enabled: true,
 }
 
 const DEMO_MERCHANT_MINIMAL: V1Merchant = {
   id: '11111111-1111-4111-8111-111111111111',
   name: 'Minimal Shop',
   site_url: '',
+  verification_enabled: false,
+  verification_message: 'Проверка временно недоступна',
 }
 
 const DEMO_PROMO_10: V1PromoCode = {
@@ -46,6 +49,7 @@ const DEMO_PROMO_10: V1PromoCode = {
     finished_at: '2026-12-08T13:35:53.762255Z',
     context: { customer_type: 'new', platform: 'web' },
   },
+  verification_enabled: true,
 }
 
 const DEMO_PROMO_SHIP: V1PromoCode = {
@@ -56,6 +60,8 @@ const DEMO_PROMO_SHIP: V1PromoCode = {
   benefit: { kind: 'free_shipping' },
   conditions: { customer_type: 'unknown', platform: 'unknown' },
   apply_url: 'https://food.example',
+  verification_enabled: false,
+  verification_message: 'Проверка временно недоступна',
 }
 
 function requestUrl(input: RequestInfo | URL): URL {
@@ -120,6 +126,7 @@ describe('fetchAllV1Merchants', () => {
       id: '22222222-2222-4222-8222-222222222222',
       name: 'Page Two Shop',
       site_url: 'https://two.example',
+      verification_enabled: true,
     }
     const fetchMock = vi
       .fn<typeof fetch>()

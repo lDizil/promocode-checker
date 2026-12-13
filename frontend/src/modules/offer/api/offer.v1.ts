@@ -111,6 +111,8 @@ export function v1PromoCodeToOfferDto(promo: V1PromoCode, merchant?: V1Merchant)
             customer_type: promo.latest_check.context.customer_type ?? null,
             platform: promo.latest_check.context.platform ?? null,
           },
+          verification_enabled: promo.verification_enabled,
+          verification_message: promo.verification_message ?? null,
         }
       : {
           last_checked_at: null,
@@ -120,6 +122,8 @@ export function v1PromoCodeToOfferDto(promo: V1PromoCode, merchant?: V1Merchant)
           fail_7d: 0,
           check_status: null,
           check_context: null,
+          verification_enabled: promo.verification_enabled,
+          verification_message: promo.verification_message ?? null,
         },
     lifecycle: 'active',
   }

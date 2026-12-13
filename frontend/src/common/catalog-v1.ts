@@ -75,6 +75,8 @@ export const v1MerchantSchema = z.object({
   name: z.string(),
   site_url: v1SafeUrlSchema,
   description: z.string().optional(),
+  verification_enabled: z.boolean(),
+  verification_message: z.string().optional(),
 })
 
 export const v1MerchantPageSchema = z.object({
@@ -96,6 +98,8 @@ export const v1PromoCodeSchema = z.object({
   apply_url: v1SafeUrlSchema,
   source_url: v1SafeUrlSchema.optional(),
   latest_check: v1LatestCheckSchema.optional(),
+  verification_enabled: z.boolean(),
+  verification_message: z.string().optional(),
 })
 
 export const v1PromoCodePageSchema = z.object({

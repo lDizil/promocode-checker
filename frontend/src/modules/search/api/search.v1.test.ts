@@ -10,6 +10,7 @@ const MERCHANT: V1Merchant = {
   name: 'Demo Food',
   site_url: 'https://food.example',
   description: 'Локальные данные для примера',
+  verification_enabled: true,
 }
 
 const PROMO_10: V1PromoCode = {
@@ -25,6 +26,7 @@ const PROMO_10: V1PromoCode = {
     min_order_currency: 'RUB',
   },
   apply_url: 'https://food.example/demo10',
+  verification_enabled: true,
 }
 
 const PROMO_SHIP: V1PromoCode = {
@@ -35,6 +37,7 @@ const PROMO_SHIP: V1PromoCode = {
   benefit: { kind: 'free_shipping' },
   conditions: { customer_type: 'unknown', platform: 'unknown' },
   apply_url: '',
+  verification_enabled: true,
 }
 
 function stubCatalogFetch() {

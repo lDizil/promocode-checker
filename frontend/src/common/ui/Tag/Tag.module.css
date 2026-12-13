@@ -42,3 +42,21 @@
 .tag[data-tone='success'] .dot {
   background: var(--color-dot-green);
 }
+
+.tag[data-tone='warning'] {
+  background: var(--color-warning-bg);
+  color: var(--color-warning);
+}
+
+.tag[data-tone='warning'] .dot {
+  background: var(--color-warning);
+}
+
+.tag[data-tone='neutral'] {
+  background: var(--color-neutral-bg);
+  color: var(--color-text-muted);
+}
+
+.tag[data-tone='neutral'] .dot {
+  background: var(--color-text-muted);
+}

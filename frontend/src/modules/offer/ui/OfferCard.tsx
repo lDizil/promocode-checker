@@ -257,6 +257,13 @@ export function OfferCard({
         {tag && <Tag tone={tag.tone}>{tag.label}</Tag>}
       </div>
 
+      {!offer.isEnded && offer.verification.enabled === false && (
+        <p className={`text-caption ${styles.verificationUnavailable}`}>
+          <Icon icon={icons.Info} size={16} />
+          <span>{offer.verification.unavailableMessage ?? 'Проверка временно недоступна'}</span>
+        </p>
+      )}
+
       <ConditionList columns={context === 'merchant' ? 1 : 2} conditions={buildConditions(offer, now)} />
 
       {(offer.isEnded || feedbackSlot || offer.source || detailsLink) && (

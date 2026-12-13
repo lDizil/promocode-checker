@@ -14,10 +14,11 @@ export interface TextFieldProps {
   onValueChange: (value: string) => void
   /** `code` renders JetBrains Mono and upper-cases the value (DESIGN_SPEC 3.42). */
   kind?: TextFieldKind
-  type?: 'text' | 'number' | 'date' | 'url'
+  type?: 'text' | 'number' | 'date' | 'datetime-local' | 'url' | 'password'
   inputMode?: 'decimal' | 'numeric'
   min?: number
   placeholder?: string
+  autoComplete?: string
   /** Подсказка под полем (`caption`, `text-muted`). */
   helper?: string
   showHelper?: boolean
@@ -46,6 +47,7 @@ export function TextField({
   inputMode,
   min,
   placeholder,
+  autoComplete,
   helper,
   showHelper = true,
   error,
@@ -103,6 +105,7 @@ export function TextField({
             maxLength={maxLength}
             disabled={disabled}
             required={required}
+            autoComplete={autoComplete}
             spellCheck={false}
             autoCapitalize={kind === 'code' ? 'characters' : undefined}
           />

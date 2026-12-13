@@ -85,6 +85,12 @@ export function MerchantPage({ slug, now, filters: search, onFiltersChange }: Me
             </p>
           )}
 
+          {merchant.verificationEnabled === false && (
+            <GotchaNote tone="neutral" icon={icons.Info} showTitle={false}>
+              {merchant.verificationMessage ?? 'Проверка временно недоступна'}
+            </GotchaNote>
+          )}
+
           {offers.totalActive > 0 && (
             <StatStrip
               label="Сводка по офферам"

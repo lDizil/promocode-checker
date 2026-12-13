@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 
 import styles from './Tag.module.css'
 
-export type TagTone = 'partner' | 'user' | 'merchant' | 'success' | 'danger'
+export type TagTone = 'partner' | 'user' | 'merchant' | 'success' | 'warning' | 'neutral' | 'danger'
 
 export interface TagProps {
   tone?: TagTone

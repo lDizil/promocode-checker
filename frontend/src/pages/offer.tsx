@@ -491,6 +491,12 @@ function PromoOfferView({ offer, otherOffers, now, copied, onCopy }: PromoOfferV
           </GotchaNote>
         )}
 
+        {!offer.isEnded && offer.verification.enabled === false && (
+          <GotchaNote tone="neutral" icon={icons.Info} showTitle={false}>
+            {offer.verification.unavailableMessage ?? 'Проверка временно недоступна'}
+          </GotchaNote>
+        )}
+
         {offer.kind === 'code' ? (
           <div className={styles.actionRow}>
             <CodeBox
