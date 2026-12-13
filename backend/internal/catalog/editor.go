@@ -191,28 +191,41 @@ func validateBenefit(benefit Benefit) error {
 	return nil
 }
 
-func validateConditions(conditions Conditions) error {
-	switch conditions.CustomerType {
+func validateCustomerAndPlatform(customerType, platform string) error {
+	switch customerType {
 	case conditionValueUnknown, "all", "new", "existing":
 	default:
 		return validationError("customer_type must be unknown, all, new, or existing")
 	}
-	switch conditions.Platform {
+	switch platform {
 	case conditionValueUnknown, "both", "web", "app":
 	default:
 		return validationError("platform must be unknown, both, web, or app")
 	}
+	return nil
+}
 
-	if (conditions.MinOrderMinor == nil) != (conditions.MinOrderCurrency == nil) {
+func validateMinOrderPair(minor *int64, currency *string) error {
+	if (minor == nil) != (currency == nil) {
 		return validationError("min_order_minor and min_order_currency must be set together")
 	}
-	if conditions.MinOrderMinor != nil {
-		if *conditions.MinOrderMinor < 0 {
+	if minor != nil {
+		if *minor < 0 {
 			return validationError("min_order_minor must be nonnegative")
 		}
-		if !currencyPattern.MatchString(*conditions.MinOrderCurrency) {
+		if !currencyPattern.MatchString(*currency) {
 			return validationError("min_order_currency must be three uppercase letters")
 		}
+	}
+	return nil
+}
+
+func validateConditions(conditions Conditions) error {
+	if err := validateCustomerAndPlatform(conditions.CustomerType, conditions.Platform); err != nil {
+		return err
+	}
+	if err := validateMinOrderPair(conditions.MinOrderMinor, conditions.MinOrderCurrency); err != nil {
+		return err
 	}
 	for _, products := range [][]string{conditions.IncludeProducts, conditions.ExcludeProducts} {
 		if len(products) > maxProducts {

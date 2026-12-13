@@ -15,16 +15,37 @@ import (
 	"github.com/lDizil/promocode-checker/backend/internal/ratelimit"
 )
 
-const errSubmissionsNotConfigured = "submissions service not configured"
+const (
+	errSubmissionsNotConfigured  = "submissions service not configured"
+	errAdminCatalogNotConfigured = "admin catalog service not configured"
+)
 
-func publicStatefulPostChecks(routeName, ipKey, subnetKey string) []ratelimit.Check {
-	if routeName == oas.CreateSubmissionOperation {
-		return []ratelimit.Check{
-			{Scope: ratelimit.ScopeIP, Key: ipKey, Policy: ratelimit.SubmissionEndpointIPPolicy},
-			{Scope: ratelimit.ScopeSubnet, Key: subnetKey, Policy: ratelimit.SubmissionEndpointSubnetPolicy},
-		}
+type submissionGuestContextKey struct{}
+
+type submissionGuestState struct {
+	sessionID *uuid.UUID
+	rawToken  string
+	lookedUp  bool
+}
+
+type rateLimitExceededError struct {
+	decision ratelimit.Decision
+}
+
+func (e *rateLimitExceededError) Error() string {
+	return "rate limit exceeded"
+}
+
+func withSubmissionGuestState(ctx context.Context, state submissionGuestState) context.Context {
+	return context.WithValue(ctx, submissionGuestContextKey{}, state)
+}
+
+func submissionGuestStateFromContext(ctx context.Context) (submissionGuestState, bool) {
+	if ctx == nil {
+		return submissionGuestState{}, false
 	}
-	return guestEndpointChecks(ipKey, subnetKey)
+	state, ok := ctx.Value(submissionGuestContextKey{}).(submissionGuestState)
+	return state, ok && state.lookedUp
 }
 
 func isBodyLimitOperation(method, routeName string) bool {
@@ -48,15 +69,13 @@ func isBodyLimitOperation(method, routeName string) bool {
 }
 
 func submissionRateChecks(ipKey, subnetKey string, sessionID *uuid.UUID) []ratelimit.Check {
-	checks := make([]ratelimit.Check, 0, 10)
+	checks := make([]ratelimit.Check, 0, 6)
 	if sessionID != nil {
 		key := sessionID.String()
 		checks = append(checks,
 			ratelimit.Check{Scope: ratelimit.ScopeSession, Key: key, Policy: ratelimit.SubmissionSessionHourlyPolicy},
 			ratelimit.Check{Scope: ratelimit.ScopeSession, Key: key, Policy: ratelimit.SubmissionSessionDailyPolicy},
 		)
-	} else {
-		checks = append(checks, guestCreateChecks(ipKey, subnetKey)...)
 	}
 	checks = append(checks,
 		ratelimit.Check{Scope: ratelimit.ScopeIP, Key: ipKey, Policy: ratelimit.SubmissionIPHourlyPolicy},
@@ -67,11 +86,34 @@ func submissionRateChecks(ipKey, subnetKey string, sessionID *uuid.UUID) []ratel
 	return checks
 }
 
+func (h *handler) enforceSubmissionLimits(w http.ResponseWriter, r *http.Request, ipKey, subnetKey string) (*http.Request, bool) {
+	ctx := r.Context()
+	sessionID, rawToken, err := h.lookupSubmissionGuest(ctx)
+	if err != nil {
+		h.logFailure(ctx, oas.CreateSubmissionOperation, "guest session lookup failed", err)
+		_ = writeJSON(w, http.StatusInternalServerError, oas.Error{Error: errInternalServerMessage})
+		return r, false
+	}
+	nextReq := r.WithContext(withSubmissionGuestState(ctx, submissionGuestState{
+		sessionID: sessionID,
+		rawToken:  rawToken,
+		lookedUp:  true,
+	}))
+	return nextReq, h.allowRequest(w, nextReq, oas.CreateSubmissionOperation, submissionRateChecks(ipKey, subnetKey, sessionID))
+}
+
 func (h *handler) requireSubmissions() (Submissions, bool) {
 	if h.submissions == nil {
 		return nil, false
 	}
 	return h.submissions, true
+}
+
+func (h *handler) requireAdminCatalog() (AdminCatalog, bool) {
+	if h.adminCatalog == nil {
+		return nil, false
+	}
+	return h.adminCatalog, true
 }
 
 func (h *handler) CheckOfferDuplicate(ctx context.Context, params oas.CheckOfferDuplicateParams) (oas.CheckOfferDuplicateRes, error) {
@@ -113,30 +155,21 @@ func (h *handler) CreateSubmission(ctx context.Context, request *oas.SubmissionC
 		return nil, err
 	}
 
-	existingSessionID, matchedToken, err := h.lookupSubmissionGuest(ctx)
+	existingSessionID, matchedToken, err := h.resolveSubmissionGuest(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	var clientIP netip.Addr
-	if resolvedIP, hasIP := clientIPFromContext(ctx); hasIP {
-		clientIP = resolvedIP
-	}
-	ipKey, subnetKey := clientRateLimitKeys(clientIP)
-	dec, err := h.rateLimiter.AllowAll(ctx, submissionRateChecks(ipKey, subnetKey, existingSessionID))
-	if err != nil {
-		return nil, err
-	}
-	if !dec.Allowed {
-		return tooManyRequestsOAS(dec), nil
-	}
-
-	cmd, prepared, err := h.buildCreateSubmissionCommand(normalized, existingSessionID)
+	ipKey, subnetKey := submissionClientRateKeys(ctx)
+	cmd, prepared, err := h.buildCreateSubmissionCommand(normalized, existingSessionID, ipKey, subnetKey)
 	if err != nil {
 		return nil, err
 	}
 
 	created, err := submissions.CreateSubmission(ctx, cmd)
+	if rlErr, isRL := errors.AsType[*rateLimitExceededError](err); isRL {
+		return tooManyRequestsOAS(rlErr.decision), nil
+	}
 	if quotaErr, isQuota := errors.AsType[*catalog.QuotaExceededError](err); isQuota {
 		return tooManyRequestsOAS(ratelimit.Decision{
 			Allowed:    false,
@@ -158,7 +191,25 @@ func (h *handler) CreateSubmission(ctx context.Context, request *oas.SubmissionC
 	}, nil
 }
 
+func submissionClientRateKeys(ctx context.Context) (ipKey, subnetKey string) {
+	var clientIP netip.Addr
+	if resolvedIP, ok := clientIPFromContext(ctx); ok {
+		clientIP = resolvedIP
+	}
+	return clientRateLimitKeys(clientIP)
+}
+
+func (h *handler) resolveSubmissionGuest(ctx context.Context) (sessionID *uuid.UUID, matchedToken string, err error) {
+	if cached, ok := submissionGuestStateFromContext(ctx); ok {
+		return cached.sessionID, cached.rawToken, nil
+	}
+	return h.lookupSubmissionGuest(ctx)
+}
+
 func (h *handler) lookupSubmissionGuest(ctx context.Context) (sessionID *uuid.UUID, matchedToken string, err error) {
+	if h.guest == nil {
+		return nil, "", nil
+	}
 	cookieInput, _ := guest.CookieInputFromContext(ctx)
 	if cookieInput.State != guest.CookieValid {
 		return nil, "", nil
@@ -177,6 +228,7 @@ func (h *handler) lookupSubmissionGuest(ctx context.Context) (sessionID *uuid.UU
 func (h *handler) buildCreateSubmissionCommand(
 	normalized catalog.NormalizedSubmissionInput,
 	existingSessionID *uuid.UUID,
+	ipKey, subnetKey string,
 ) (catalog.CreateSubmissionCommand, guest.PreparedSession, error) {
 	cmd := catalog.CreateSubmissionCommand{
 		Input:          normalized,
@@ -195,6 +247,17 @@ func (h *handler) buildCreateSubmissionCommand(
 		TokenHash: prepared.TokenHash[:],
 		Now:       prepared.Now,
 		ExpiresAt: prepared.ExpiresAt,
+	}
+	// Check and charge guest_session_create only inside the DB transaction right before INSERT INTO guest_sessions.
+	cmd.AuthorizeNewGuest = func(txCtx context.Context) error {
+		dec, rlErr := h.rateLimiter.AllowAll(txCtx, guestCreateChecks(ipKey, subnetKey))
+		if rlErr != nil {
+			return rlErr
+		}
+		if !dec.Allowed {
+			return &rateLimitExceededError{decision: dec}
+		}
+		return nil
 	}
 	return cmd, prepared, nil
 }
@@ -295,28 +358,9 @@ func (h *handler) PublishAdminSubmission(
 		return nil, errors.New(errSubmissionsNotConfigured)
 	}
 
-	offerType := "promo_code"
-	if request.OfferType.Set {
-		offerType = string(request.OfferType.Value)
-	}
-	details := offerDetailsFromFields(offerDetailsDTOFields{
-		title:              request.Title,
-		descriptionShort:   request.DescriptionShort,
-		mechanicText:       request.MechanicText,
-		availableInRF:      request.AvailableInRf,
-		availabilityReason: request.AvailabilityReason,
-		clockStart:         request.ClockStart,
-		afterEnd:           request.AfterEnd,
-		gotchas:            request.Gotchas,
-		eligibility:        request.Eligibility,
-		howToGet:           request.HowToGet,
-		targetURL:          request.TargetURL,
-		sourceName:         request.SourceName,
-		adMarking:          request.AdMarking,
-	})
 	input := catalog.PublishSubmissionInput{
 		MerchantID:   optionalValue(request.MerchantID.Get()),
-		OfferType:    offerType,
+		OfferType:    offerTypeOrDefault(request.OfferType),
 		Code:         optionalValue(request.Code.Get()),
 		Category:     request.Category,
 		Benefit:      offerBenefitFromDTO(request.Benefit),
@@ -326,7 +370,7 @@ func (h *handler) PublishAdminSubmission(
 		SourceURL:    nullableChange(request.SourceURL),
 		IsPersonal:   request.IsPersonal.Value,
 		IsOneTime:    request.IsOneTime.Value,
-		OfferDetails: details,
+		OfferDetails: offerDetailsFromSource(request),
 	}
 
 	res, err := submissions.PublishSubmission(ctx, params.ID, input, moderationActorFromContext(ctx))
@@ -358,16 +402,16 @@ func (h *handler) RejectAdminSubmission(
 }
 
 func (h *handler) CreateAdminMerchant(ctx context.Context, request *oas.CreateMerchantRequest) (oas.CreateAdminMerchantRes, error) {
-	submissions, ok := h.requireSubmissions()
+	adminCatalog, ok := h.requireAdminCatalog()
 	if !ok {
-		return nil, errors.New(errSubmissionsNotConfigured)
+		return nil, errors.New(errAdminCatalogNotConfigured)
 	}
 
 	faq := make([]catalog.MerchantFAQItem, len(request.Faq))
 	for i, item := range request.Faq {
 		faq[i] = catalog.MerchantFAQItem{Question: item.Question, Answer: item.Answer}
 	}
-	merchant, err := submissions.CreateAdminMerchant(ctx, catalog.CreateMerchantInput{
+	merchant, err := adminCatalog.CreateAdminMerchant(ctx, catalog.CreateMerchantInput{
 		Name:                request.Name,
 		SiteURL:             request.SiteURL,
 		Description:         optionalValue(request.Description.Get()),
@@ -387,15 +431,11 @@ func (h *handler) CreateAdminMerchant(ctx context.Context, request *oas.CreateMe
 }
 
 func (h *handler) CreateAdminOffer(ctx context.Context, request *oas.CreateOfferRequest) (oas.CreateAdminOfferRes, error) {
-	submissions, ok := h.requireSubmissions()
+	adminCatalog, ok := h.requireAdminCatalog()
 	if !ok {
-		return nil, errors.New(errSubmissionsNotConfigured)
+		return nil, errors.New(errAdminCatalogNotConfigured)
 	}
 
-	offerType := "promo_code"
-	if request.OfferType.Set {
-		offerType = string(request.OfferType.Value)
-	}
 	pubStatus := catalog.PublicationStatusPublished
 	if request.PublicationStatus.Set {
 		pubStatus = string(request.PublicationStatus.Value)
@@ -404,25 +444,10 @@ func (h *handler) CreateAdminOffer(ctx context.Context, request *oas.CreateOffer
 	if c := optionalOfferConditions(request.Conditions); c != nil {
 		cond = *c
 	}
-	details := offerDetailsFromFields(offerDetailsDTOFields{
-		title:              request.Title,
-		descriptionShort:   request.DescriptionShort,
-		mechanicText:       request.MechanicText,
-		availableInRF:      request.AvailableInRf,
-		availabilityReason: request.AvailabilityReason,
-		clockStart:         request.ClockStart,
-		afterEnd:           request.AfterEnd,
-		gotchas:            request.Gotchas,
-		eligibility:        request.Eligibility,
-		howToGet:           request.HowToGet,
-		targetURL:          request.TargetURL,
-		sourceName:         request.SourceName,
-		adMarking:          request.AdMarking,
-	})
 
-	offer, err := submissions.CreateAdminOffer(ctx, catalog.CreateOfferInput{
+	offer, err := adminCatalog.CreateAdminOffer(ctx, catalog.CreateOfferInput{
 		MerchantID:        request.MerchantID,
-		OfferType:         offerType,
+		OfferType:         offerTypeOrDefault(request.OfferType),
 		Code:              optionalValue(request.Code.Get()),
 		Category:          request.Category,
 		Benefit:           offerBenefitFromDTO(request.Benefit),
@@ -434,7 +459,7 @@ func (h *handler) CreateAdminOffer(ctx context.Context, request *oas.CreateOffer
 		IsPersonal:        request.IsPersonal.Value,
 		IsOneTime:         request.IsOneTime.Value,
 		PublicationStatus: pubStatus,
-		OfferDetails:      details,
+		OfferDetails:      offerDetailsFromSource(request),
 	})
 	if err != nil {
 		return nil, err
@@ -448,9 +473,9 @@ func (h *handler) RecordManualOfferCheck(
 	request *oas.ManualCheckRequest,
 	params oas.RecordManualOfferCheckParams,
 ) (oas.RecordManualOfferCheckRes, error) {
-	submissions, ok := h.requireSubmissions()
+	adminCatalog, ok := h.requireAdminCatalog()
 	if !ok {
-		return nil, errors.New(errSubmissionsNotConfigured)
+		return nil, errors.New(errAdminCatalogNotConfigured)
 	}
 
 	var discount *catalog.OfferBenefitInput
@@ -467,7 +492,7 @@ func (h *handler) RecordManualOfferCheck(
 		platform = string(request.Platform.Value)
 	}
 
-	res, err := submissions.RecordManualCheck(ctx, params.ID, catalog.ManualCheckInput{
+	res, err := adminCatalog.RecordManualCheck(ctx, params.ID, catalog.ManualCheckInput{
 		Status:           string(request.Status),
 		CheckedAt:        optionalValue(request.CheckedAt.Get()),
 		CustomerType:     customerType,
@@ -502,6 +527,10 @@ func moderationActorFromContext(ctx context.Context) catalog.ModerationActor {
 }
 
 func adminSubmissionDTO(s catalog.Submission) oas.AdminSubmission {
+	selfChecked := oas.SubmissionSelfCheckedNo
+	if s.SelfChecked {
+		selfChecked = oas.SubmissionSelfCheckedYes
+	}
 	return oas.AdminSubmission{
 		ID:                    s.ID,
 		Status:                oas.SubmissionStatus(s.Status),
@@ -519,7 +548,7 @@ func adminSubmissionDTO(s catalog.Submission) oas.AdminSubmission {
 		ExpiresAt:             nilDateTime(s.ExpiresAt),
 		SourceKind:            oas.SubmissionSourceKind(s.SourceKind),
 		SourceURL:             nilString(s.SourceURL),
-		SelfChecked:           oas.SubmissionSelfChecked(s.SelfChecked),
+		SelfChecked:           selfChecked,
 		NotPersonal:           s.NotPersonal,
 		IsPersonalSuspected:   s.IsPersonalSuspected,
 		PersonalFlagReason:    nilString(s.PersonalFlagReason),
@@ -568,6 +597,13 @@ func manualCheckDTO(res catalog.ManualCheckResult) *oas.ManualCheckResponse {
 	}
 }
 
+func offerTypeOrDefault(opt oas.OptOfferType) string {
+	if opt.Set {
+		return string(opt.Value)
+	}
+	return "promo_code"
+}
+
 func offerBenefitFromDTO(b oas.OfferBenefitInput) catalog.OfferBenefitInput {
 	return catalog.OfferBenefitInput{
 		Kind:         string(b.Kind),
@@ -612,25 +648,25 @@ func optionalOfferConditions(opt oas.OptNilOfferConditionsInput) *catalog.OfferC
 	}
 }
 
-type offerDetailsDTOFields struct {
-	title              oas.OptNilString
-	descriptionShort   oas.OptNilString
-	mechanicText       oas.OptNilString
-	availableInRF      oas.OptNilOfferAvailabilityStatus
-	availabilityReason oas.OptNilString
-	clockStart         oas.OptNilClockStart
-	afterEnd           oas.OptNilString
-	gotchas            []string
-	eligibility        oas.OptNilOfferEligibilityInput
-	howToGet           []oas.OfferHowToGetStepInput
-	targetURL          oas.OptNilString
-	sourceName         oas.OptNilString
-	adMarking          oas.OptNilAdMarking
+type offerDetailsSource interface {
+	GetTitle() oas.OptNilString
+	GetDescriptionShort() oas.OptNilString
+	GetMechanicText() oas.OptNilString
+	GetAvailableInRf() oas.OptNilOfferAvailabilityStatus
+	GetAvailabilityReason() oas.OptNilString
+	GetClockStart() oas.OptNilClockStart
+	GetAfterEnd() oas.OptNilString
+	GetGotchas() []string
+	GetEligibility() oas.OptNilOfferEligibilityInput
+	GetHowToGet() []oas.OfferHowToGetStepInput
+	GetTargetURL() oas.OptNilString
+	GetSourceName() oas.OptNilString
+	GetAdMarking() oas.OptNilAdMarking
 }
 
-func offerDetailsFromFields(f offerDetailsDTOFields) catalog.OfferDetails {
+func offerDetailsFromSource(src offerDetailsSource) catalog.OfferDetails {
 	var eligibility *catalog.OfferEligibility
-	if el, ok := f.eligibility.Get(); ok {
+	if el, ok := src.GetEligibility().Get(); ok {
 		eligibility = &catalog.OfferEligibility{
 			Region:           el.Region,
 			AccountType:      el.AccountType,
@@ -639,10 +675,11 @@ func offerDetailsFromFields(f offerDetailsDTOFields) catalog.OfferDetails {
 			RequirementsNote: optionalValue(el.RequirementsNote.Get()),
 		}
 	}
+	rawSteps := src.GetHowToGet()
 	var howToGet []catalog.OfferHowToGetStep
-	if f.howToGet != nil {
-		howToGet = make([]catalog.OfferHowToGetStep, len(f.howToGet))
-		for i, step := range f.howToGet {
+	if rawSteps != nil {
+		howToGet = make([]catalog.OfferHowToGetStep, len(rawSteps))
+		for i, step := range rawSteps {
 			howToGet[i] = catalog.OfferHowToGetStep{
 				Title:       step.Title,
 				Description: optionalValue(step.Description.Get()),
@@ -650,7 +687,7 @@ func offerDetailsFromFields(f offerDetailsDTOFields) catalog.OfferDetails {
 		}
 	}
 	var adMarking *catalog.AdMarking
-	if am, ok := f.adMarking.Get(); ok {
+	if am, ok := src.GetAdMarking().Get(); ok {
 		adMarking = &catalog.AdMarking{
 			Advertiser: am.Advertiser,
 			INN:        am.Inn,
@@ -658,18 +695,18 @@ func offerDetailsFromFields(f offerDetailsDTOFields) catalog.OfferDetails {
 		}
 	}
 	return catalog.OfferDetails{
-		Title:              optionalValue(f.title.Get()),
-		DescriptionShort:   optionalValue(f.descriptionShort.Get()),
-		MechanicText:       optionalValue(f.mechanicText.Get()),
-		AvailableInRF:      optionalString(f.availableInRF.Get()),
-		AvailabilityReason: optionalValue(f.availabilityReason.Get()),
-		ClockStart:         optionalString(f.clockStart.Get()),
-		AfterEnd:           optionalValue(f.afterEnd.Get()),
-		Gotchas:            f.gotchas,
+		Title:              optionalValue(src.GetTitle().Get()),
+		DescriptionShort:   optionalValue(src.GetDescriptionShort().Get()),
+		MechanicText:       optionalValue(src.GetMechanicText().Get()),
+		AvailableInRF:      optionalString(src.GetAvailableInRf().Get()),
+		AvailabilityReason: optionalValue(src.GetAvailabilityReason().Get()),
+		ClockStart:         optionalString(src.GetClockStart().Get()),
+		AfterEnd:           optionalValue(src.GetAfterEnd().Get()),
+		Gotchas:            src.GetGotchas(),
 		Eligibility:        eligibility,
 		HowToGet:           howToGet,
-		TargetURL:          optionalValue(f.targetURL.Get()),
-		SourceName:         optionalValue(f.sourceName.Get()),
+		TargetURL:          optionalValue(src.GetTargetURL().Get()),
+		SourceName:         optionalValue(src.GetSourceName().Get()),
 		AdMarking:          adMarking,
 	}
 }

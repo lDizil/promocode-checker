@@ -258,7 +258,7 @@ func invalidIDParamMessage(op string) string {
 
 func (h *handler) handleTransportError(ctx context.Context, w http.ResponseWriter, r *http.Request, err error) {
 	h.logFailure(ctx, r.Method+" "+r.Pattern, "catalog transport failed", err)
-	_ = writeJSON(w, http.StatusInternalServerError, oas.Error{Error: "internal server error"})
+	_ = writeJSON(w, http.StatusInternalServerError, oas.Error{Error: errInternalServerMessage})
 }
 
 func (h *handler) catalogOperationErrors(req middleware.Request, next middleware.Next) (middleware.Response, error) {

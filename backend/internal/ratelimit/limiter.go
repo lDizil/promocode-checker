@@ -44,25 +44,23 @@ type Limiter interface {
 }
 
 var (
-	ReadIPPolicy                   = Policy{Name: "read_ip", Limit: 120, Window: time.Minute, Burst: 30}
-	ReadSubnetPolicy               = Policy{Name: "read_subnet", Limit: 600, Window: time.Minute, Burst: 120}
-	SearchIPPolicy                 = Policy{Name: "search_ip", Limit: 40, Window: time.Minute, Burst: 15}
-	SearchSubnetPolicy             = Policy{Name: "search_subnet", Limit: 200, Window: time.Minute, Burst: 40}
-	GuestEndpointIPPolicy          = Policy{Name: "guest_endpoint_ip", Limit: 30, Window: time.Minute, Burst: 10}
-	GuestEndpointSubnetPolicy      = Policy{Name: "guest_endpoint_subnet", Limit: 150, Window: time.Minute, Burst: 50}
-	GuestCreateIPHourlyPolicy      = Policy{Name: "guest_create_ip_1h", Limit: 5, Window: time.Hour, Burst: 3}
-	GuestCreateIPDailyPolicy       = Policy{Name: "guest_create_ip_24h", Limit: 15, Window: 24 * time.Hour, Burst: 15}
-	GuestCreateSubnetHourlyPolicy  = Policy{Name: "guest_create_subnet_1h", Limit: 30, Window: time.Hour, Burst: 30}
-	GuestCreateGlobalPolicy        = Policy{Name: "guest_create_global_1m", Limit: 500, Window: time.Minute, Burst: 500}
-	AuthFailIPPolicy               = Policy{Name: "auth_fail_ip", Limit: 20, Window: 5 * time.Minute, Burst: 20}
-	SubmissionEndpointIPPolicy     = Policy{Name: "submission_endpoint_ip", Limit: 30, Window: time.Minute, Burst: 10}
-	SubmissionEndpointSubnetPolicy = Policy{Name: "submission_endpoint_subnet", Limit: 150, Window: time.Minute, Burst: 50}
-	SubmissionSessionHourlyPolicy  = Policy{Name: "submission_session_1h", Limit: 3, Window: time.Hour, Burst: 2}
-	SubmissionSessionDailyPolicy   = Policy{Name: "submission_session_24h", Limit: 10, Window: 24 * time.Hour, Burst: 10}
-	SubmissionIPHourlyPolicy       = Policy{Name: "submission_ip_1h", Limit: 5, Window: time.Hour, Burst: 2}
-	SubmissionIPDailyPolicy        = Policy{Name: "submission_ip_24h", Limit: 15, Window: 24 * time.Hour, Burst: 15}
-	SubmissionSubnetHourlyPolicy   = Policy{Name: "submission_subnet_1h", Limit: 20, Window: time.Hour, Burst: 20}
-	SubmissionGlobalHourlyPolicy   = Policy{Name: "submission_global_1h", Limit: 200, Window: time.Hour, Burst: 200}
+	ReadIPPolicy                  = Policy{Name: "read_ip", Limit: 120, Window: time.Minute, Burst: 30}
+	ReadSubnetPolicy              = Policy{Name: "read_subnet", Limit: 600, Window: time.Minute, Burst: 120}
+	SearchIPPolicy                = Policy{Name: "search_ip", Limit: 40, Window: time.Minute, Burst: 15}
+	SearchSubnetPolicy            = Policy{Name: "search_subnet", Limit: 200, Window: time.Minute, Burst: 40}
+	GuestEndpointIPPolicy         = Policy{Name: "guest_endpoint_ip", Limit: 30, Window: time.Minute, Burst: 10}
+	GuestEndpointSubnetPolicy     = Policy{Name: "guest_endpoint_subnet", Limit: 150, Window: time.Minute, Burst: 50}
+	GuestCreateIPHourlyPolicy     = Policy{Name: "guest_create_ip_1h", Limit: 5, Window: time.Hour, Burst: 3}
+	GuestCreateIPDailyPolicy      = Policy{Name: "guest_create_ip_24h", Limit: 15, Window: 24 * time.Hour, Burst: 15}
+	GuestCreateSubnetHourlyPolicy = Policy{Name: "guest_create_subnet_1h", Limit: 30, Window: time.Hour, Burst: 30}
+	GuestCreateGlobalPolicy       = Policy{Name: "guest_create_global_1m", Limit: 500, Window: time.Minute, Burst: 500}
+	AuthFailIPPolicy              = Policy{Name: "auth_fail_ip", Limit: 20, Window: 5 * time.Minute, Burst: 20}
+	SubmissionSessionHourlyPolicy = Policy{Name: "submission_session_1h", Limit: 3, Window: time.Hour, Burst: 2}
+	SubmissionSessionDailyPolicy  = Policy{Name: "submission_session_24h", Limit: 10, Window: 24 * time.Hour, Burst: 10}
+	SubmissionIPHourlyPolicy      = Policy{Name: "submission_ip_1h", Limit: 5, Window: time.Hour, Burst: 2}
+	SubmissionIPDailyPolicy       = Policy{Name: "submission_ip_24h", Limit: 15, Window: 24 * time.Hour, Burst: 15}
+	SubmissionSubnetHourlyPolicy  = Policy{Name: "submission_subnet_1h", Limit: 20, Window: time.Hour, Burst: 20}
+	SubmissionGlobalHourlyPolicy  = Policy{Name: "submission_global_1h", Limit: 200, Window: time.Hour, Burst: 200}
 )
 
 func ValidatePolicy(p Policy) error {

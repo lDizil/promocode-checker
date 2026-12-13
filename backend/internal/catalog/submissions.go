@@ -150,7 +150,10 @@ type CreateSubmissionCommand struct {
 	Input           NormalizedSubmissionInput
 	GuestSessionID  *uuid.UUID
 	NewGuestSession *NewGuestSessionParams
-	Now             time.Time
+	// AuthorizeNewGuest runs inside the DB transaction immediately before INSERT INTO guest_sessions
+	// once merchant and queue capacity checks pass (BR-810 §4.2 step 7).
+	AuthorizeNewGuest func(context.Context) error
+	Now               time.Time
 }
 
 type Submission struct {
@@ -170,7 +173,7 @@ type Submission struct {
 	ExpiresAt           *time.Time
 	SourceKind          string
 	SourceURL           *string
-	SelfChecked         string
+	SelfChecked         bool
 	NotPersonal         bool
 	IsPersonalSuspected bool
 	PersonalFlagReason  *string
@@ -259,64 +262,6 @@ type PublishSubmissionResult struct {
 	Offer      Offer
 }
 
-type CreateMerchantInput struct {
-	Name                string
-	SiteURL             string
-	Description         *string
-	Category            *string
-	LogoURL             *string
-	Featured            bool
-	HowToApply          []string
-	FAQ                 []MerchantFAQItem
-	Visible             bool
-	VerificationEnabled bool
-}
-
-type CreateOfferInput struct {
-	MerchantID        uuid.UUID
-	OfferType         string
-	Code              *string
-	Category          string
-	Benefit           OfferBenefitInput
-	Conditions        OfferConditionsInput
-	ValidFrom         *time.Time
-	ValidUntil        *time.Time
-	SourceKind        *string
-	SourceURL         *string
-	IsPersonal        bool
-	IsOneTime         bool
-	PublicationStatus string
-	OfferDetails
-}
-
-type ManualCheckInput struct {
-	Status           string
-	CheckedAt        *time.Time
-	CustomerType     string
-	Platform         string
-	Discount         *OfferBenefitInput
-	MinOrderMinor    *int64
-	MinOrderCurrency *string
-	ConditionsNote   *string
-	ReasonCode       *string
-	Note             *string
-}
-
-type ManualCheckResult struct {
-	ID               uuid.UUID
-	OfferID          uuid.UUID
-	Method           string
-	Status           string
-	CheckedAt        time.Time
-	Context          CheckContext
-	Discount         *OfferBenefitInput
-	MinOrderMinor    *int64
-	MinOrderCurrency *string
-	ConditionsNote   *string
-	ReasonCode       *string
-	Note             *string
-}
-
 type SubmissionRepository interface {
 	FindDuplicateOffer(ctx context.Context, query DuplicateOfferQuery) (DuplicateCheckResult, error)
 	CreateSubmission(ctx context.Context, cmd CreateSubmissionCommand) (Submission, error)
@@ -324,9 +269,6 @@ type SubmissionRepository interface {
 	GetAdminSubmission(ctx context.Context, id uuid.UUID) (Submission, error)
 	PublishSubmission(ctx context.Context, id uuid.UUID, input PublishSubmissionInput, actor ModerationActor) (PublishSubmissionResult, error)
 	RejectSubmission(ctx context.Context, id uuid.UUID, reason string, actor ModerationActor) (Submission, error)
-	CreateAdminMerchant(ctx context.Context, input CreateMerchantInput) (AdminMerchant, error)
-	CreateAdminOffer(ctx context.Context, input CreateOfferInput) (Offer, error)
-	RecordManualCheck(ctx context.Context, offerID uuid.UUID, input ManualCheckInput) (ManualCheckResult, error)
 }
 
 type SubmissionService struct {
@@ -533,34 +475,6 @@ func (s *SubmissionService) RejectSubmission(
 	return s.repo.RejectSubmission(ctx, id, trimmed, actor)
 }
 
-func (s *SubmissionService) CreateAdminMerchant(ctx context.Context, input CreateMerchantInput) (AdminMerchant, error) {
-	normalized, err := normalizeCreateMerchantInput(input)
-	if err != nil {
-		return AdminMerchant{}, err
-	}
-	return s.repo.CreateAdminMerchant(ctx, normalized)
-}
-
-func (s *SubmissionService) CreateAdminOffer(ctx context.Context, input CreateOfferInput) (Offer, error) {
-	normalized, err := normalizeCreateOfferInput(input)
-	if err != nil {
-		return Offer{}, err
-	}
-	offer, err := s.repo.CreateAdminOffer(ctx, normalized)
-	if err != nil {
-		return Offer{}, err
-	}
-	return normalizeOffer(offer), nil
-}
-
-func (s *SubmissionService) RecordManualCheck(ctx context.Context, offerID uuid.UUID, input ManualCheckInput) (ManualCheckResult, error) {
-	normalized, err := normalizeManualCheckInput(input, s.now().UTC())
-	if err != nil {
-		return ManualCheckResult{}, err
-	}
-	return s.repo.RecordManualCheck(ctx, offerID, normalized)
-}
-
 func normalizePublishInput(input PublishSubmissionInput) (PublishSubmissionInput, error) {
 	var err error
 	input.OfferType, input.Category, input.Benefit, err = normalizeOfferCore(&input.Code, input.OfferType, input.Category, input.Benefit, input.IsPersonal, input.IsOneTime, true, true)
@@ -584,90 +498,6 @@ func normalizePublishInput(input PublishSubmissionInput) (PublishSubmissionInput
 		if err := normalizeRequiredPatchURL(input.SourceURL.Value, "source_url"); err != nil {
 			return PublishSubmissionInput{}, err
 		}
-	}
-	return input, nil
-}
-
-func normalizeCreateMerchantInput(input CreateMerchantInput) (CreateMerchantInput, error) {
-	name, err := requireTrimmedText(input.Name, "name", maxMerchantNameLen)
-	if err != nil {
-		return CreateMerchantInput{}, err
-	}
-	siteURL, ok := normalizePatchURL(input.SiteURL)
-	if !ok {
-		return CreateMerchantInput{}, validationError("site_url must be an absolute HTTP(S) URL without credentials and at most 2048 characters")
-	}
-	out := CreateMerchantInput{
-		Name:                name,
-		SiteURL:             siteURL,
-		Description:         input.Description,
-		Category:            input.Category,
-		LogoURL:             input.LogoURL,
-		Featured:            input.Featured,
-		HowToApply:          input.HowToApply,
-		FAQ:                 input.FAQ,
-		Visible:             input.Visible,
-		VerificationEnabled: input.VerificationEnabled,
-	}
-	if err := normalizeOptionalText(&out.Description, "description", maxDescriptionLen); err != nil {
-		return CreateMerchantInput{}, err
-	}
-	if err := normalizeOptionalText(&out.Category, "category", maxCategoryLen); err != nil {
-		return CreateMerchantInput{}, err
-	}
-	if err := normalizeMerchantLogoURL(&out.LogoURL); err != nil {
-		return CreateMerchantInput{}, err
-	}
-	if err := normalizeTextList(&out.HowToApply, "how_to_apply", maxHowToApplySteps, maxSubmissionNoteLen); err != nil {
-		return CreateMerchantInput{}, err
-	}
-	if err := normalizeMerchantFAQ(&out.FAQ); err != nil {
-		return CreateMerchantInput{}, err
-	}
-	return out, nil
-}
-
-func normalizeCreateOfferInput(input CreateOfferInput) (CreateOfferInput, error) {
-	if input.PublicationStatus == "" {
-		input.PublicationStatus = PublicationStatusPublished
-	}
-	if !slices.Contains(validAdminOfferPubStatuses, input.PublicationStatus) {
-		return CreateOfferInput{}, validationError("publication_status must be published, check_only, or pending")
-	}
-
-	var err error
-	requireCode := input.Code != nil || input.OfferType == "" || input.OfferType == offerTypePromoCode
-	forbidPersonal := input.PublicationStatus == PublicationStatusPublished
-	input.OfferType, input.Category, input.Benefit, err = normalizeOfferCore(
-		&input.Code,
-		input.OfferType,
-		input.Category,
-		input.Benefit,
-		input.IsPersonal,
-		input.IsOneTime,
-		forbidPersonal,
-		!requireCode,
-	)
-	if err != nil {
-		return CreateOfferInput{}, err
-	}
-	if input.OfferType == offerTypePromoCode && input.Code == nil {
-		return CreateOfferInput{}, validationError("code is required when offer_type is promo_code")
-	}
-	if input.Conditions, err = normalizeOfferConditions(input.Conditions); err != nil {
-		return CreateOfferInput{}, err
-	}
-	if err := validatePromoCodeValidity(
-		Change[*time.Time]{Set: input.ValidFrom != nil, Value: input.ValidFrom},
-		Change[*time.Time]{Set: input.ValidUntil != nil, Value: input.ValidUntil},
-	); err != nil {
-		return CreateOfferInput{}, err
-	}
-	if err := normalizeOfferDetails(&input.OfferDetails); err != nil {
-		return CreateOfferInput{}, err
-	}
-	if err := normalizeOfferSourceMeta(&input.SourceKind, &input.SourceURL); err != nil {
-		return CreateOfferInput{}, err
 	}
 	return input, nil
 }
@@ -718,102 +548,6 @@ func normalizeOptionalOfferCode(code **string, allowEmptyToNil bool) error {
 	return nil
 }
 
-func normalizeOfferSourceMeta(sourceKind, sourceURL **string) error {
-	if *sourceKind != nil {
-		trimmed := strings.TrimSpace(**sourceKind)
-		if !slices.Contains(validOfferSourceKinds, trimmed) {
-			return validationError("source_kind contains an unsupported value")
-		}
-		*sourceKind = &trimmed
-	}
-	if *sourceURL != nil {
-		return normalizeRequiredPatchURL(*sourceURL, "source_url")
-	}
-	return nil
-}
-
-func normalizeManualCheckInput(input ManualCheckInput, now time.Time) (ManualCheckInput, error) {
-	if !slices.Contains(validManualCheckStatuses, input.Status) {
-		return ManualCheckInput{}, validationError("status must be applied, rejected, or inconclusive")
-	}
-	if err := validateCheckedAt(&input.CheckedAt, now); err != nil {
-		return ManualCheckInput{}, err
-	}
-	if input.CustomerType == "" {
-		input.CustomerType = conditionValueUnknown
-	}
-	if input.Platform == "" {
-		input.Platform = conditionValueUnknown
-	}
-	if err := validateCheckContext(input.CustomerType, input.Platform); err != nil {
-		return ManualCheckInput{}, err
-	}
-	if input.Discount != nil {
-		benefit, err := normalizeOfferBenefit(*input.Discount, "")
-		if err != nil {
-			return ManualCheckInput{}, err
-		}
-		input.Discount = &benefit
-	}
-	if err := validateMinOrderPair(input.MinOrderMinor, input.MinOrderCurrency); err != nil {
-		return ManualCheckInput{}, err
-	}
-	if err := normalizeOptionalText(&input.ConditionsNote, "conditions_note", maxSubmissionNoteLen); err != nil {
-		return ManualCheckInput{}, err
-	}
-	if err := normalizeOptionalText(&input.ReasonCode, "reason_code", 100); err != nil {
-		return ManualCheckInput{}, err
-	}
-	if err := normalizeOptionalText(&input.Note, "note", maxSubmissionNoteLen); err != nil {
-		return ManualCheckInput{}, err
-	}
-	return input, nil
-}
-
-func validateCheckedAt(checkedAt **time.Time, now time.Time) error {
-	if *checkedAt == nil {
-		return nil
-	}
-	if !validPatchDate(*checkedAt) {
-		return validationError("checked_at must be between years 1 and 9999")
-	}
-	utc := (*checkedAt).UTC()
-	if utc.After(now.Add(checkedAtClockSkewGrace)) {
-		return validationError("checked_at must not be in the future")
-	}
-	*checkedAt = &utc
-	return nil
-}
-
-func validateCheckContext(customerType, platform string) error {
-	switch customerType {
-	case conditionValueUnknown, "all", "new", "existing":
-	default:
-		return validationError("customer_type must be unknown, all, new, or existing")
-	}
-	switch platform {
-	case conditionValueUnknown, "both", "web", "app":
-	default:
-		return validationError("platform must be unknown, both, web, or app")
-	}
-	return nil
-}
-
-func validateMinOrderPair(minor *int64, currency *string) error {
-	if (minor == nil) != (currency == nil) {
-		return validationError("min_order_minor and min_order_currency must be set together")
-	}
-	if minor != nil {
-		if *minor < 0 {
-			return validationError("min_order_minor must be nonnegative")
-		}
-		if !currencyPattern.MatchString(*currency) {
-			return validationError("min_order_currency must be three uppercase letters")
-		}
-	}
-	return nil
-}
-
 func normalizeOfferBenefit(b OfferBenefitInput, offerType string) (OfferBenefitInput, error) {
 	if err := normalizeOptionalText(&b.Label, "benefit.label", maxSubmissionValueLen); err != nil {
 		return OfferBenefitInput{}, err
@@ -823,18 +557,19 @@ func normalizeOfferBenefit(b OfferBenefitInput, offerType string) (OfferBenefitI
 	}
 
 	switch b.Kind {
-	case benefitKindPercent:
-		return normalizePercentBenefit(b)
-	case "free_shipping":
-		if b.Value != nil || b.Currency != nil {
-			return OfferBenefitInput{}, validationError("free_shipping benefit must not include value or currency")
+	case benefitKindPercent, "free_shipping":
+		if err := validateBenefit(Benefit{Kind: b.Kind, Value: b.Value, Currency: b.Currency}); err != nil {
+			return OfferBenefitInput{}, err
 		}
 		return b, nil
 	case "fixed":
 		return normalizeFixedBenefit(b, offerType)
 	case "credit":
-		if err := validatePositiveDecimalCurrency(b.Value, b.Currency, "credit"); err != nil {
+		if err := validatePositiveDecimal(b.Value, "benefit.value"); err != nil {
 			return OfferBenefitInput{}, err
+		}
+		if b.Currency == nil || !currencyPattern.MatchString(*b.Currency) {
+			return OfferBenefitInput{}, validationError("credit benefit currency must be three uppercase letters")
 		}
 		return b, nil
 	case "quota":
@@ -844,23 +579,9 @@ func normalizeOfferBenefit(b OfferBenefitInput, offerType string) (OfferBenefitI
 	}
 }
 
-func normalizePercentBenefit(b OfferBenefitInput) (OfferBenefitInput, error) {
-	val, err := parsePositiveDecimal(b.Value, "benefit.value")
-	if err != nil {
-		return OfferBenefitInput{}, err
-	}
-	if val.Cmp(big.NewRat(100, 1)) > 0 {
-		return OfferBenefitInput{}, validationError("percent benefit value must not exceed 100")
-	}
-	if b.Currency != nil {
-		return OfferBenefitInput{}, validationError("percent benefit must not include currency")
-	}
-	return b, nil
-}
-
 func normalizeFixedBenefit(b OfferBenefitInput, offerType string) (OfferBenefitInput, error) {
 	if b.Label == nil || offerType == offerTypePromoCode {
-		if err := validatePositiveDecimalCurrency(b.Value, b.Currency, "fixed"); err != nil {
+		if err := validateBenefit(Benefit{Kind: b.Kind, Value: b.Value, Currency: b.Currency}); err != nil {
 			return OfferBenefitInput{}, err
 		}
 		return b, nil
@@ -893,28 +614,18 @@ func normalizeQuotaBenefit(b OfferBenefitInput) (OfferBenefitInput, error) {
 	return b, nil
 }
 
-func validatePositiveDecimalCurrency(rawValue, currency *string, kind string) error {
-	if _, err := parsePositiveDecimal(rawValue, "benefit.value"); err != nil {
-		return err
-	}
-	if currency == nil || !currencyPattern.MatchString(*currency) {
-		return validationError(kind + " benefit currency must be three uppercase letters")
-	}
-	return nil
-}
-
-func parsePositiveDecimal(raw *string, field string) (*big.Rat, error) {
+func validatePositiveDecimal(raw *string, field string) error {
 	if raw == nil {
-		return nil, validationError(field + " must be a positive decimal")
+		return validationError(field + " must be a positive decimal")
 	}
 	val, err := parseNonNegativeDecimal(*raw, field)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if val.Sign() <= 0 {
-		return nil, validationError(field + " must be a positive decimal")
+		return validationError(field + " must be a positive decimal")
 	}
-	return val, nil
+	return nil
 }
 
 func parseNonNegativeDecimal(raw, field string) (*big.Rat, error) {
@@ -1082,50 +793,6 @@ func normalizeAdMarking(dst *AdMarking) error {
 	if dst.ERID, err = requireTrimmedText(dst.ERID, "ad_marking.erid", 100); err != nil {
 		return err
 	}
-	return nil
-}
-
-func normalizeMerchantLogoURL(dst **string) error {
-	if *dst == nil {
-		return nil
-	}
-	trimmed := strings.TrimSpace(**dst)
-	if trimmed == "" {
-		*dst = nil
-		return nil
-	}
-	if !strings.HasPrefix(trimmed, "//") && relativeLogoURLPattern.MatchString(trimmed) && len(trimmed) <= maxURLLen {
-		*dst = &trimmed
-		return nil
-	}
-	if normalized, ok := normalizePatchURL(trimmed); ok {
-		*dst = &normalized
-		return nil
-	}
-	return validationError("logo_url must be an absolute HTTP(S) URL or a safe relative /path")
-}
-
-func normalizeMerchantFAQ(dst *[]MerchantFAQItem) error {
-	items := *dst
-	if len(items) > maxFAQItems {
-		return validationError("faq must contain at most 20 items")
-	}
-	if items == nil {
-		return nil
-	}
-	out := make([]MerchantFAQItem, len(items))
-	for i, item := range items {
-		q, err := requireTrimmedText(item.Question, "faq.question", maxOfferTitleLen)
-		if err != nil {
-			return err
-		}
-		a, err := requireTrimmedText(item.Answer, "faq.answer", 2000)
-		if err != nil {
-			return err
-		}
-		out[i] = MerchantFAQItem{Question: q, Answer: a}
-	}
-	*dst = out
 	return nil
 }
 

@@ -380,6 +380,9 @@ RETURNING id, promo_code_id, method, status, finished_at;
 
 -- name: UpdateOfferLastChecked :exec
 UPDATE promo_codes
-SET last_checked_at = GREATEST(COALESCE(last_checked_at, '-infinity'::timestamptz), sqlc.arg(checked_at)::timestamptz),
-    verification_method = 'manual'
+SET verification_method = CASE
+        WHEN last_checked_at IS NULL OR sqlc.arg(checked_at)::timestamptz >= last_checked_at THEN 'manual'
+        ELSE verification_method
+    END,
+    last_checked_at = GREATEST(COALESCE(last_checked_at, '-infinity'::timestamptz), sqlc.arg(checked_at)::timestamptz)
 WHERE id = sqlc.arg(id);

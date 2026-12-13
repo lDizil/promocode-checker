@@ -129,6 +129,7 @@ func TestCreateSubmissionLazySessionQuotaAndCleanupPostgres(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			in := baseInput("FAIL10")
 			in.MerchantID = &tc.id
+			authorizeCalled := false
 			_, createErr := db.store.CreateSubmission(db.ctx, catalog.CreateSubmissionCommand{
 				Input: in,
 				NewGuestSession: &catalog.NewGuestSessionParams{
@@ -136,9 +137,14 @@ func TestCreateSubmissionLazySessionQuotaAndCleanupPostgres(t *testing.T) {
 					Now:       now,
 					ExpiresAt: now.Add(24 * time.Hour),
 				},
+				AuthorizeNewGuest: func(context.Context) error {
+					authorizeCalled = true
+					return nil
+				},
 				Now: now,
 			})
 			require.ErrorIs(t, createErr, tc.want)
+			assert.False(t, authorizeCalled, "AuthorizeNewGuest must not burn quota when merchant check fails")
 			assertSubmissionCounts(t, db, 0, 0)
 		})
 	}
@@ -530,7 +536,10 @@ func TestAdminCreateMerchantOfferAndManualCheckPostgres(t *testing.T) {
 	require.NoError(t, err)
 
 	// Manual check works even when merchant auto_check=false; reason_code stays out of offer_history.
-	checkedAt1 := time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC)
+	baseTermsTime := time.Now().UTC().Add(-4 * time.Hour).Truncate(time.Microsecond)
+	db.exec(t, `UPDATE promo_codes SET terms_updated_at = $2 WHERE id = $1`, offer.ID, baseTermsTime)
+
+	checkedAt1 := baseTermsTime.Add(time.Hour)
 	reasonCode := "NOT_ELIGIBLE_INTERNAL"
 	appliedRes, err := db.store.RecordManualCheck(db.ctx, offer.ID, catalog.ManualCheckInput{
 		Status:       catalog.CheckStatusApplied,
@@ -562,6 +571,21 @@ func TestAdminCreateMerchantOfferAndManualCheckPostgres(t *testing.T) {
 	assert.Equal(t, reasonCode, decodedResult["reason_code"])
 	assert.NotContains(t, decodedHistory, "reason_code")
 
+	// Backdated check before terms_updated_at is kept in history without polluting promo_codes.last_checked_at.
+	beforeTermsAt := baseTermsTime.Add(-30 * time.Minute)
+	_, err = db.store.RecordManualCheck(db.ctx, offer.ID, catalog.ManualCheckInput{
+		Status:       catalog.CheckStatusRejected,
+		CheckedAt:    &beforeTermsAt,
+		CustomerType: "all",
+		Platform:     "web",
+	})
+	require.NoError(t, err)
+
+	var afterBeforeTerms *time.Time
+	require.NoError(t, db.tx.QueryRow(db.ctx, `SELECT last_checked_at FROM promo_codes WHERE id = $1`, offer.ID).Scan(&afterBeforeTerms))
+	require.NotNil(t, afterBeforeTerms)
+	assert.Equal(t, checkedAt1, afterBeforeTerms.UTC())
+
 	// Inconclusive manual check MUST NOT overwrite last_checked_at or verification_method.
 	checkedAt2 := checkedAt1.Add(time.Hour)
 	_, err = db.store.RecordManualCheck(db.ctx, offer.ID, catalog.ManualCheckInput{
@@ -577,7 +601,27 @@ func TestAdminCreateMerchantOfferAndManualCheckPostgres(t *testing.T) {
 	require.NotNil(t, afterInconclusive)
 	assert.Equal(t, checkedAt1, afterInconclusive.UTC())
 
-	// Rejected manual check advances last_checked_at.
+	// Backdated manual check earlier than a newer api check preserves both last_checked_at and verification_method='api'.
+	newerAPIAt := checkedAt2.Add(30 * time.Minute)
+	db.exec(t, `UPDATE promo_codes SET last_checked_at = $2, verification_method = 'api' WHERE id = $1`, offer.ID, newerAPIAt)
+	olderManualAt := checkedAt2.Add(15 * time.Minute)
+	_, err = db.store.RecordManualCheck(db.ctx, offer.ID, catalog.ManualCheckInput{
+		Status:       catalog.CheckStatusApplied,
+		CheckedAt:    &olderManualAt,
+		CustomerType: "all",
+		Platform:     "web",
+	})
+	require.NoError(t, err)
+
+	var preservedAt *time.Time
+	var preservedMethod *string
+	require.NoError(t, db.tx.QueryRow(db.ctx, `SELECT last_checked_at, verification_method FROM promo_codes WHERE id = $1`, offer.ID).Scan(&preservedAt, &preservedMethod))
+	require.NotNil(t, preservedAt)
+	assert.Equal(t, newerAPIAt, preservedAt.UTC())
+	require.NotNil(t, preservedMethod)
+	assert.Equal(t, "api", *preservedMethod)
+
+	// Rejected manual check newer than current advances last_checked_at and sets verification_method='manual'.
 	checkedAt3 := checkedAt2.Add(time.Hour)
 	_, err = db.store.RecordManualCheck(db.ctx, offer.ID, catalog.ManualCheckInput{
 		Status:       catalog.CheckStatusRejected,
@@ -588,9 +632,12 @@ func TestAdminCreateMerchantOfferAndManualCheckPostgres(t *testing.T) {
 	require.NoError(t, err)
 
 	var afterRejected *time.Time
-	require.NoError(t, db.tx.QueryRow(db.ctx, `SELECT last_checked_at FROM promo_codes WHERE id = $1`, offer.ID).Scan(&afterRejected))
+	var methodAfterRejected *string
+	require.NoError(t, db.tx.QueryRow(db.ctx, `SELECT last_checked_at, verification_method FROM promo_codes WHERE id = $1`, offer.ID).Scan(&afterRejected, &methodAfterRejected))
 	require.NotNil(t, afterRejected)
 	assert.Equal(t, checkedAt3, afterRejected.UTC())
+	require.NotNil(t, methodAfterRejected)
+	assert.Equal(t, "manual", *methodAfterRejected)
 
 	// Archiving merchant triggers promo_checks_merchant_archived for manual checks too, and blocks CreateAdminOffer.
 	_, err = db.store.ArchiveMerchant(db.ctx, merchant.ID)

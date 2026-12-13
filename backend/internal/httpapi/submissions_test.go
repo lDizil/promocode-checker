@@ -37,9 +37,6 @@ const (
 )
 
 type submissionsStub struct {
-	recordManualCheck    func(ctx context.Context, offerID uuid.UUID, input catalog.ManualCheckInput) (catalog.ManualCheckResult, error)
-	createAdminOffer     func(ctx context.Context, input catalog.CreateOfferInput) (catalog.Offer, error)
-	createAdminMerchant  func(ctx context.Context, input catalog.CreateMerchantInput) (catalog.AdminMerchant, error)
 	rejectSubmission     func(ctx context.Context, id uuid.UUID, reason string, actor catalog.ModerationActor) (catalog.Submission, error)
 	publishSubmission    func(ctx context.Context, id uuid.UUID, input catalog.PublishSubmissionInput, actor catalog.ModerationActor) (catalog.PublishSubmissionResult, error)
 	getAdminSubmission   func(ctx context.Context, id uuid.UUID) (catalog.Submission, error)
@@ -72,15 +69,21 @@ func (s submissionsStub) RejectSubmission(ctx context.Context, id uuid.UUID, rea
 	return s.rejectSubmission(ctx, id, reason, actor)
 }
 
-func (s submissionsStub) CreateAdminMerchant(ctx context.Context, input catalog.CreateMerchantInput) (catalog.AdminMerchant, error) {
+type adminCatalogStub struct {
+	createAdminMerchant func(ctx context.Context, input catalog.CreateMerchantInput) (catalog.AdminMerchant, error)
+	createAdminOffer    func(ctx context.Context, input catalog.CreateOfferInput) (catalog.Offer, error)
+	recordManualCheck   func(ctx context.Context, offerID uuid.UUID, input catalog.ManualCheckInput) (catalog.ManualCheckResult, error)
+}
+
+func (s adminCatalogStub) CreateAdminMerchant(ctx context.Context, input catalog.CreateMerchantInput) (catalog.AdminMerchant, error) {
 	return s.createAdminMerchant(ctx, input)
 }
 
-func (s submissionsStub) CreateAdminOffer(ctx context.Context, input catalog.CreateOfferInput) (catalog.Offer, error) {
+func (s adminCatalogStub) CreateAdminOffer(ctx context.Context, input catalog.CreateOfferInput) (catalog.Offer, error) {
 	return s.createAdminOffer(ctx, input)
 }
 
-func (s submissionsStub) RecordManualCheck(ctx context.Context, offerID uuid.UUID, input catalog.ManualCheckInput) (catalog.ManualCheckResult, error) {
+func (s adminCatalogStub) RecordManualCheck(ctx context.Context, offerID uuid.UUID, input catalog.ManualCheckInput) (catalog.ManualCheckResult, error) {
 	return s.recordManualCheck(ctx, offerID, input)
 }
 
@@ -245,6 +248,11 @@ func TestCreateSubmissionCSRFValidationLazyCookieAndRateLimits(t *testing.T) {
 			}
 			guestID := uuid.New()
 			if cmd.NewGuestSession != nil {
+				if cmd.AuthorizeNewGuest != nil {
+					if authErr := cmd.AuthorizeNewGuest(ctx); authErr != nil {
+						return catalog.Submission{}, authErr
+					}
+				}
 				createdSession, createSessErr := repo.CreateGuestSession(ctx, cmd.NewGuestSession.TokenHash, cmd.NewGuestSession.Now, cmd.NewGuestSession.ExpiresAt)
 				require.NoError(t, createSessErr)
 				guestID = createdSession.ID
@@ -324,11 +332,47 @@ func TestCreateSubmissionCSRFValidationLazyCookieAndRateLimits(t *testing.T) {
 	require.Equal(t, http.StatusServiceUnavailable, wQueueFull.Code)
 	assert.JSONEq(t, `{"error":"submission queue is full"}`, wQueueFull.Body.String())
 
-	// Burst on SubmissionSessionHourlyPolicy/SubmissionIPHourlyPolicy is 2; 3rd submission on same IP immediately returns 429.
+	// Burst on SubmissionSessionHourlyPolicy/SubmissionIPHourlyPolicy is 2; 3rd submission on same IP returns 429.
 	wLimited := performSameOriginSubmissionPost(t, h, "198.51.100.50", validBody, "application/json", guestCookie)
 	require.Equal(t, http.StatusTooManyRequests, wLimited.Code)
 	assert.NotEmpty(t, wLimited.Header().Get("Retry-After"))
 	assert.NotEmpty(t, wLimited.Header().Get("RateLimit-Policy"))
+
+	// Invalid 400 requests are counted under pre-validation SubmissionIPHourlyPolicy (burst 2), and do NOT burn guest_session_create.
+	for range ratelimit.SubmissionIPHourlyPolicy.Burst {
+		wBad := performSameOriginSubmissionPost(t, h, "198.51.100.56", notPersonalBody, "application/json")
+		require.Equal(t, http.StatusBadRequest, wBad.Code)
+	}
+	wThird := performSameOriginSubmissionPost(t, h, "198.51.100.56", validBody, "application/json")
+	require.Equal(t, http.StatusTooManyRequests, wThird.Code)
+	assert.Equal(t, "5;w=3600", wThird.Header().Get("RateLimit-Policy"))
+
+	// Because 400 requests did not burn guest_session_create, all 3 GuestCreateIPHourlyPolicy burst slots remain available on 198.51.100.56.
+	for range ratelimit.GuestCreateIPHourlyPolicy.Burst {
+		reqGuest := httptest.NewRequestWithContext(t.Context(), http.MethodPost, testSubmissionOrigin+"/api/v1/guest/session", http.NoBody)
+		reqGuest.RemoteAddr = "198.51.100.56:1234"
+		reqGuest.Header.Set("Origin", testSubmissionOrigin)
+		reqGuest.Header.Set("Sec-Fetch-Site", "same-origin")
+		wGuest := httptest.NewRecorder()
+		h.ServeHTTP(wGuest, reqGuest)
+		require.Equal(t, http.StatusCreated, wGuest.Code)
+	}
+
+	// Exhausting guest_session_create blocks a fresh valid submission without cookie at AuthorizeNewGuest (429) with no orphan session.
+	for range ratelimit.GuestCreateIPHourlyPolicy.Burst {
+		reqGuest := httptest.NewRequestWithContext(t.Context(), http.MethodPost, testSubmissionOrigin+"/api/v1/guest/session", http.NoBody)
+		reqGuest.RemoteAddr = "198.51.100.55:1234"
+		reqGuest.Header.Set("Origin", testSubmissionOrigin)
+		reqGuest.Header.Set("Sec-Fetch-Site", "same-origin")
+		wGuest := httptest.NewRecorder()
+		h.ServeHTTP(wGuest, reqGuest)
+		require.Equal(t, http.StatusCreated, wGuest.Code)
+	}
+	sessionsBeforeExhausted := len(repo.sessions)
+	wCreateQuota := performSameOriginSubmissionPost(t, h, "198.51.100.55", validBody, "application/json")
+	require.Equal(t, http.StatusTooManyRequests, wCreateQuota.Code)
+	assert.Equal(t, "5;w=3600", wCreateQuota.Header().Get("RateLimit-Policy"))
+	assert.Len(t, repo.sessions, sessionsBeforeExhausted)
 
 	// PG QuotaExceededError maps to 429 on a fresh IP.
 	nextErr = &catalog.QuotaExceededError{RetryAfter: 120 * time.Second}
@@ -368,6 +412,7 @@ func TestSubmissionAndModerationEndToEndWithPostgres(t *testing.T) {
 		Catalog:        catalog.New(store),
 		Offers:         catalog.NewOfferService(store),
 		Submissions:    catalog.NewSubmissionService(store),
+		AdminCatalog:   catalog.NewAdminCatalogService(store),
 		Writer:         catalog.NewEditor(store),
 		AdminMerchants: catalog.NewAdminService(store),
 		Auth:           authenticator,
@@ -520,11 +565,11 @@ func TestStaffSubmissionAndManualRoutesRBACAndTransportLimits(t *testing.T) {
 			return catalog.AdminSubmissionPageResult{Items: []catalog.Submission{}, Limit: 20}, nil
 		},
 		getAdminSubmission: func(context.Context, uuid.UUID) (catalog.Submission, error) {
-			return catalog.Submission{ID: id, Status: catalog.SubmissionStatusPending, SourceKind: "site", SelfChecked: "no"}, nil
+			return catalog.Submission{ID: id, Status: catalog.SubmissionStatusPending, SourceKind: "site"}, nil
 		},
 		publishSubmission: func(context.Context, uuid.UUID, catalog.PublishSubmissionInput, catalog.ModerationActor) (catalog.PublishSubmissionResult, error) {
 			return catalog.PublishSubmissionResult{
-				Submission: catalog.Submission{ID: id, Status: catalog.SubmissionStatusPublished, SourceKind: "site", SelfChecked: "no"},
+				Submission: catalog.Submission{ID: id, Status: catalog.SubmissionStatusPublished, SourceKind: "site"},
 				Offer: catalog.Offer{
 					ID: id, Type: "promo_code", MerchantID: id,
 					Merchant:   catalog.OfferMerchant{ID: id, Slug: id.String(), Name: "S"},
@@ -535,8 +580,10 @@ func TestStaffSubmissionAndManualRoutesRBACAndTransportLimits(t *testing.T) {
 			}, nil
 		},
 		rejectSubmission: func(context.Context, uuid.UUID, string, catalog.ModerationActor) (catalog.Submission, error) {
-			return catalog.Submission{ID: id, Status: catalog.SubmissionStatusRejected, SourceKind: "site", SelfChecked: "no"}, nil
+			return catalog.Submission{ID: id, Status: catalog.SubmissionStatusRejected, SourceKind: "site"}, nil
 		},
+	}
+	adminCatStub := adminCatalogStub{
 		createAdminMerchant: func(context.Context, catalog.CreateMerchantInput) (catalog.AdminMerchant, error) {
 			return catalog.AdminMerchant{ID: id, Name: "S", VisibilityStatus: catalog.VisibilityVisible, Visible: true, EffectiveVisible: true}, nil
 		},
@@ -554,7 +601,7 @@ func TestStaffSubmissionAndManualRoutesRBACAndTransportLimits(t *testing.T) {
 		},
 	}
 
-	h, tokens := newSubmissionStaffTestHandler(t, stub)
+	h, tokens := newSubmissionStaffTestHandler(t, stub, adminCatStub)
 
 	staffRoutes := []struct {
 		method string
@@ -605,7 +652,7 @@ func TestStaffSubmissionAndManualRoutesRBACAndTransportLimits(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, wBadUUID.Code)
 }
 
-func newSubmissionStaffTestHandler(t *testing.T, sub Submissions) (http.Handler, jwtTestTokens) {
+func newSubmissionStaffTestHandler(t *testing.T, sub Submissions, adminCat AdminCatalog) (http.Handler, jwtTestTokens) {
 	t.Helper()
 	store := userStoreStub{
 		lookup: func(_ context.Context, subject string) (auth.User, error) {
@@ -629,6 +676,7 @@ func newSubmissionStaffTestHandler(t *testing.T, sub Submissions) (http.Handler,
 
 	h, err := New(Dependencies{
 		Submissions:    sub,
+		AdminCatalog:   adminCat,
 		Writer:         writerStub{},
 		AdminMerchants: adminMerchantsStub{},
 		Auth:           authenticator,

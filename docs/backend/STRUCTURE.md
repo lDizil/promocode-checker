@@ -43,7 +43,8 @@ backend/
 │   │   ├── offers_service.go       # OfferService и валидация фильтров офферов/поиска
 │   │   ├── editor.go               # Валидация PATCH/DELETE каталога
 │   │   ├── admin.go                # AdminService и AdminMerchantRepository для админки магазинов
-│   │   ├── submissions.go          # SubmissionService, ADR-02 эвристика, модерация и manual-проверки
+│   │   ├── submissions.go          # SubmissionService, ADR-02 эвристика, дубли и модерация заявок
+│   │   ├── staff_catalog.go        # AdminCatalogService (создание магазинов/офферов и manual-проверки)
 │   │   └── *_test.go
 │   ├── guest/
 │   │   ├── session.go              # Домен гостевых сессий pc_guest, SHA-256, touch/renew/rotate, GC
@@ -107,7 +108,7 @@ flowchart LR
     Handler --> Auth
     Handler --> Guest
     Handler --> RL
-    Handler --> Catalog["catalog.Service · Editor · AdminService · SubmissionService"]
+    Handler --> Catalog["catalog.Service · Editor · AdminService · SubmissionService · AdminCatalogService"]
     Auth --> Store["postgres.CatalogStore"]
     Guest --> Store
     Catalog --> Store

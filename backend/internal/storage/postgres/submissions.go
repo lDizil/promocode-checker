@@ -15,32 +15,34 @@ import (
 	"github.com/lDizil/promocode-checker/backend/internal/storage/postgres/catalogsql"
 )
 
-var _ catalog.SubmissionRepository = (*CatalogStore)(nil)
+var (
+	_ catalog.SubmissionRepository   = (*CatalogStore)(nil)
+	_ catalog.AdminCatalogRepository = (*CatalogStore)(nil)
+)
 
 func (s *CatalogStore) FindDuplicateOffer(ctx context.Context, query catalog.DuplicateOfferQuery) (catalog.DuplicateCheckResult, error) {
+	var (
+		row catalogsql.FindDuplicateOfferByMerchantIDRow
+		err error
+	)
 	if query.MerchantID != nil {
-		row, err := s.queries.FindDuplicateOfferByMerchantID(ctx, catalogsql.FindDuplicateOfferByMerchantIDParams{
+		row, err = s.queries.FindDuplicateOfferByMerchantID(ctx, catalogsql.FindDuplicateOfferByMerchantIDParams{
 			MerchantID: *query.MerchantID,
 			Code:       query.Code,
 		})
-		if errors.Is(err, pgx.ErrNoRows) {
-			return catalog.DuplicateCheckResult{}, catalog.ErrNotFound
-		}
-		if err != nil {
-			return catalog.DuplicateCheckResult{}, fmt.Errorf("find duplicate offer by merchant ID: %w", err)
-		}
-		return mapDuplicateOfferResult(row.ID, row.MerchantID, row.Code, row.VerificationScore, row.EffectiveLastCheckedAt), nil
+	} else {
+		var byName catalogsql.FindDuplicateOfferByMerchantNameRow
+		byName, err = s.queries.FindDuplicateOfferByMerchantName(ctx, catalogsql.FindDuplicateOfferByMerchantNameParams{
+			MerchantName: query.MerchantName,
+			Code:         query.Code,
+		})
+		row = catalogsql.FindDuplicateOfferByMerchantIDRow(byName)
 	}
-
-	row, err := s.queries.FindDuplicateOfferByMerchantName(ctx, catalogsql.FindDuplicateOfferByMerchantNameParams{
-		MerchantName: query.MerchantName,
-		Code:         query.Code,
-	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return catalog.DuplicateCheckResult{}, catalog.ErrNotFound
 	}
 	if err != nil {
-		return catalog.DuplicateCheckResult{}, fmt.Errorf("find duplicate offer by merchant name: %w", err)
+		return catalog.DuplicateCheckResult{}, fmt.Errorf("find duplicate offer: %w", err)
 	}
 	return mapDuplicateOfferResult(row.ID, row.MerchantID, row.Code, row.VerificationScore, row.EffectiveLastCheckedAt), nil
 }
@@ -152,6 +154,11 @@ func resolveOrCreateSubmissionGuestSession(
 	cmd catalog.CreateSubmissionCommand,
 ) (uuid.UUID, error) {
 	if cmd.NewGuestSession != nil {
+		if cmd.AuthorizeNewGuest != nil {
+			if authErr := cmd.AuthorizeNewGuest(ctx); authErr != nil {
+				return uuid.Nil, authErr
+			}
+		}
 		sess, err := q.CreateGuestSession(ctx, catalogsql.CreateGuestSessionParams{
 			TokenHash: cmd.NewGuestSession.TokenHash,
 			Now:       cmd.NewGuestSession.Now.UTC(),
@@ -246,18 +253,7 @@ func (s *CatalogStore) PublishSubmission(
 	actor catalog.ModerationActor,
 ) (catalog.PublishSubmissionResult, error) {
 	var result catalog.PublishSubmissionResult
-	err := s.withTx(ctx, func(q *catalogsql.Queries) error {
-		locked, lockErr := q.LockSubmissionForUpdate(ctx, id)
-		if errors.Is(lockErr, pgx.ErrNoRows) {
-			return catalog.ErrNotFound
-		}
-		if lockErr != nil {
-			return fmt.Errorf("lock submission: %w", lockErr)
-		}
-		if locked.Status != catalog.SubmissionStatusPending {
-			return catalog.ErrSubmissionAlreadyModerated
-		}
-
+	sub, err := s.moderatePendingSubmission(ctx, id, func(q *catalogsql.Queries, locked catalogsql.LockSubmissionForUpdateRow) error {
 		targetMerchantID, resolveErr := resolvePublishMerchantID(input.MerchantID, locked.MerchantID)
 		if resolveErr != nil {
 			return resolveErr
@@ -290,24 +286,51 @@ func (s *CatalogStore) PublishSubmission(
 			return catalog.ErrSubmissionAlreadyModerated
 		}
 
-		subRow, getErr := q.GetAdminSubmission(ctx, id)
-		if getErr != nil {
-			return fmt.Errorf("reload published submission: %w", getErr)
-		}
 		offer, loadErr := loadOfferForAdmin(ctx, q, offerID)
 		if loadErr != nil {
 			return loadErr
 		}
-		result = catalog.PublishSubmissionResult{
-			Submission: mapAdminSubmission(subRow),
-			Offer:      offer,
-		}
+		result.Offer = offer
 		return nil
 	})
 	if err != nil {
 		return catalog.PublishSubmissionResult{}, err
 	}
+	result.Submission = sub
 	return result, nil
+}
+
+func (s *CatalogStore) moderatePendingSubmission(
+	ctx context.Context,
+	id uuid.UUID,
+	fn func(*catalogsql.Queries, catalogsql.LockSubmissionForUpdateRow) error,
+) (catalog.Submission, error) {
+	var updated catalog.Submission
+	err := s.withTx(ctx, func(q *catalogsql.Queries) error {
+		locked, lockErr := q.LockSubmissionForUpdate(ctx, id)
+		if errors.Is(lockErr, pgx.ErrNoRows) {
+			return catalog.ErrNotFound
+		}
+		if lockErr != nil {
+			return fmt.Errorf("lock submission: %w", lockErr)
+		}
+		if locked.Status != catalog.SubmissionStatusPending {
+			return catalog.ErrSubmissionAlreadyModerated
+		}
+		if err := fn(q, locked); err != nil {
+			return err
+		}
+		row, getErr := q.GetAdminSubmission(ctx, id)
+		if getErr != nil {
+			return fmt.Errorf("reload moderated submission: %w", getErr)
+		}
+		updated = mapAdminSubmission(row)
+		return nil
+	})
+	if err != nil {
+		return catalog.Submission{}, err
+	}
+	return updated, nil
 }
 
 func resolvePublishMerchantID(overrideID, submissionMerchantID *uuid.UUID) (uuid.UUID, error) {
@@ -390,19 +413,7 @@ func (s *CatalogStore) RejectSubmission(
 	reason string,
 	actor catalog.ModerationActor,
 ) (catalog.Submission, error) {
-	var updated catalog.Submission
-	err := s.withTx(ctx, func(q *catalogsql.Queries) error {
-		locked, lockErr := q.LockSubmissionForUpdate(ctx, id)
-		if errors.Is(lockErr, pgx.ErrNoRows) {
-			return catalog.ErrNotFound
-		}
-		if lockErr != nil {
-			return fmt.Errorf("lock submission: %w", lockErr)
-		}
-		if locked.Status != catalog.SubmissionStatusPending {
-			return catalog.ErrSubmissionAlreadyModerated
-		}
-
+	return s.moderatePendingSubmission(ctx, id, func(q *catalogsql.Queries, _ catalogsql.LockSubmissionForUpdateRow) error {
 		rows, markErr := q.MarkSubmissionRejected(ctx, catalogsql.MarkSubmissionRejectedParams{
 			ID:                 id,
 			RejectionReason:    &reason,
@@ -418,18 +429,8 @@ func (s *CatalogStore) RejectSubmission(
 		if rows == 0 {
 			return catalog.ErrSubmissionAlreadyModerated
 		}
-
-		row, getErr := q.GetAdminSubmission(ctx, id)
-		if getErr != nil {
-			return fmt.Errorf("reload rejected submission: %w", getErr)
-		}
-		updated = mapAdminSubmission(row)
 		return nil
 	})
-	if err != nil {
-		return catalog.Submission{}, err
-	}
-	return updated, nil
 }
 
 func (s *CatalogStore) CreateAdminMerchant(ctx context.Context, input catalog.CreateMerchantInput) (catalog.AdminMerchant, error) {
@@ -755,7 +756,8 @@ func (s *CatalogStore) RecordManualCheck(ctx context.Context, offerID uuid.UUID,
 		}
 		checkedAt := inserted.FinishedAt.UTC()
 
-		if input.Status == catalog.CheckStatusApplied || input.Status == catalog.CheckStatusRejected {
+		if (input.Status == catalog.CheckStatusApplied || input.Status == catalog.CheckStatusRejected) &&
+			!checkedAt.Before(locked.TermsUpdatedAt.UTC()) {
 			if updateErr := q.UpdateOfferLastChecked(ctx, catalogsql.UpdateOfferLastCheckedParams{
 				ID:        offerID,
 				CheckedAt: checkedAt,
@@ -998,11 +1000,6 @@ func mapAdminSubmission(row catalogsql.GetAdminSubmissionRow) catalog.Submission
 		minOrder = &major
 	}
 
-	selfChecked := "no"
-	if row.SelfChecked {
-		selfChecked = "yes"
-	}
-
 	return catalog.Submission{
 		ID:                  row.ID,
 		Status:              row.Status,
@@ -1020,7 +1017,7 @@ func mapAdminSubmission(row catalogsql.GetAdminSubmissionRow) catalog.Submission
 		ExpiresAt:           utcTime(row.ExpiresAt),
 		SourceKind:          row.SourceKind,
 		SourceURL:           row.SourceURL,
-		SelfChecked:         selfChecked,
+		SelfChecked:         row.SelfChecked,
 		NotPersonal:         row.NotPersonal,
 		IsPersonalSuspected: row.IsPersonalSuspected,
 		PersonalFlagReason:  row.PersonalFlagReason,

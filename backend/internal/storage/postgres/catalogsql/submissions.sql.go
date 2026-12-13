@@ -1106,8 +1106,11 @@ func (q *Queries) MarkSubmissionRejected(ctx context.Context, arg MarkSubmission
 
 const updateOfferLastChecked = `-- name: UpdateOfferLastChecked :exec
 UPDATE promo_codes
-SET last_checked_at = GREATEST(COALESCE(last_checked_at, '-infinity'::timestamptz), $1::timestamptz),
-    verification_method = 'manual'
+SET verification_method = CASE
+        WHEN last_checked_at IS NULL OR $1::timestamptz >= last_checked_at THEN 'manual'
+        ELSE verification_method
+    END,
+    last_checked_at = GREATEST(COALESCE(last_checked_at, '-infinity'::timestamptz), $1::timestamptz)
 WHERE id = $2
 `
 

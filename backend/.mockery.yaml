@@ -10,3 +10,4 @@ packages:
       AdminMerchantRepository:
       OfferRepository:
       SubmissionRepository:
+      AdminCatalogRepository:

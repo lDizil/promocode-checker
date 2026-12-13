@@ -228,7 +228,8 @@ func TestSubmissionServiceValidationGuards(t *testing.T) {
 
 	t.Run("CreateAdminMerchant validates site_url and logo_url", func(t *testing.T) {
 		t.Parallel()
-		svc, repo := newSvc()
+		repo := NewMockAdminCatalogRepository(t)
+		svc := NewAdminCatalogService(repo)
 		badLogo := "//evil.example/logo.png"
 		_, err := svc.CreateAdminMerchant(t.Context(), CreateMerchantInput{
 			Name:    "Shop",
@@ -249,7 +250,8 @@ func TestSubmissionServiceValidationGuards(t *testing.T) {
 
 	t.Run("CreateAdminOffer enforces ADR-02 and promo_code code", func(t *testing.T) {
 		t.Parallel()
-		svc, repo := newSvc()
+		repo := NewMockAdminCatalogRepository(t)
+		svc := NewAdminCatalogService(repo)
 		val := "300"
 		cur := "RUB"
 		_, err := svc.CreateAdminOffer(t.Context(), CreateOfferInput{
@@ -276,7 +278,9 @@ func TestSubmissionServiceValidationGuards(t *testing.T) {
 
 	t.Run("RecordManualCheck rejects future date, bad status, or half min_order", func(t *testing.T) {
 		t.Parallel()
-		svc, repo := newSvc()
+		repo := NewMockAdminCatalogRepository(t)
+		svc := NewAdminCatalogService(repo)
+		svc.now = func() time.Time { return now }
 		future := now.Add(time.Minute)
 		_, err := svc.RecordManualCheck(t.Context(), uuid.New(), ManualCheckInput{
 			Status:    CheckStatusApplied,

@@ -143,7 +143,7 @@ func (h *handler) allowRequest(w http.ResponseWriter, r *http.Request, route str
 	dec, err := h.rateLimiter.AllowAll(r.Context(), checks)
 	if err != nil {
 		h.logFailure(r.Context(), route, "rate limit check failed", err)
-		_ = writeJSON(w, http.StatusInternalServerError, oas.Error{Error: "internal server error"})
+		_ = writeJSON(w, http.StatusInternalServerError, oas.Error{Error: errInternalServerMessage})
 		return false
 	}
 	if !dec.Allowed {
@@ -157,7 +157,7 @@ func (h *handler) checkAuthFailGuard(w http.ResponseWriter, r *http.Request, rou
 	dec, err := h.rateLimiter.Peek(r.Context(), authFailCheck(ipKey))
 	if err != nil {
 		h.logFailure(r.Context(), route, "rate limit peek failed", err)
-		_ = writeJSON(w, http.StatusInternalServerError, oas.Error{Error: "internal server error"})
+		_ = writeJSON(w, http.StatusInternalServerError, oas.Error{Error: errInternalServerMessage})
 		return false
 	}
 	if !dec.Allowed {
