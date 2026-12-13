@@ -4,3 +4,12 @@ startup_timeout: 5s
 shutdown_timeout: 10s
 migration_timeout: 2m
 migrations_dir: migrations
+guest_cookie_secure: true
+guest_session_ttl: 2160h
+guest_touch_interval: 1h
+guest_renew_after: 360h
+guest_rotate_after: 720h
+guest_rotate_grace: 60s
+trusted_proxies: "127.0.0.1/32,::1/128"
+ratelimit_enabled: true
+ratelimit_max_keys: 100000

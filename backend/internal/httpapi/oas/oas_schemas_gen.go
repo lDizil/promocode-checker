@@ -879,6 +879,22 @@ func (s *DidYouMean) SetSlug(val string) {
 	s.Slug = val
 }
 
+type EnsureGuestSessionCreated GuestSession
+
+func (*EnsureGuestSessionCreated) ensureGuestSessionRes() {}
+
+type EnsureGuestSessionForbidden Error
+
+func (*EnsureGuestSessionForbidden) ensureGuestSessionRes() {}
+
+type EnsureGuestSessionInternalServerError Error
+
+func (*EnsureGuestSessionInternalServerError) ensureGuestSessionRes() {}
+
+type EnsureGuestSessionOK GuestSession
+
+func (*EnsureGuestSessionOK) ensureGuestSessionRes() {}
+
 // Ref: #/components/schemas/Error
 type Error struct {
 	Error string `json:"error"`
@@ -973,6 +989,23 @@ func (*GetPromoCodeInternalServerError) getPromoCodeRes() {}
 type GetPromoCodeNotFound Error
 
 func (*GetPromoCodeNotFound) getPromoCodeRes() {}
+
+// Ref: #/components/schemas/GuestSession
+type GuestSession struct {
+	// Время истечения гостевой сессии (UTC). Внутренний ID
+	// сессии не раскрывается.
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+// GetExpiresAt returns the value of ExpiresAt.
+func (s *GuestSession) GetExpiresAt() time.Time {
+	return s.ExpiresAt
+}
+
+// SetExpiresAt sets the value of ExpiresAt.
+func (s *GuestSession) SetExpiresAt(val time.Time) {
+	s.ExpiresAt = val
+}
 
 type HideMerchantBadRequest Error
 
@@ -5679,6 +5712,35 @@ func (s *PromoCodePatch) SetTargetURL(val OptNilString) {
 	s.TargetURL = val
 }
 
+// Ref: #/components/schemas/RateLimitError
+type RateLimitError struct {
+	// Стабильное сообщение об ошибке («rate limit exceeded»).
+	Error string `json:"error"`
+	// Задержка в секундах до повторного запроса (дублирует
+	// заголовок Retry-After).
+	RetryAfterSeconds int64 `json:"retry_after_seconds"`
+}
+
+// GetError returns the value of Error.
+func (s *RateLimitError) GetError() string {
+	return s.Error
+}
+
+// GetRetryAfterSeconds returns the value of RetryAfterSeconds.
+func (s *RateLimitError) GetRetryAfterSeconds() int64 {
+	return s.RetryAfterSeconds
+}
+
+// SetError sets the value of Error.
+func (s *RateLimitError) SetError(val string) {
+	s.Error = val
+}
+
+// SetRetryAfterSeconds sets the value of RetryAfterSeconds.
+func (s *RateLimitError) SetRetryAfterSeconds(val int64) {
+	s.RetryAfterSeconds = val
+}
+
 // Ref: #/components/schemas/RecentOffersResponse
 type RecentOffersResponse struct {
 	Stats        RecentOffersStats `json:"stats"`
@@ -6114,6 +6176,97 @@ func (*SuggestSearchBadRequest) suggestSearchRes() {}
 type SuggestSearchInternalServerError Error
 
 func (*SuggestSearchInternalServerError) suggestSearchRes() {}
+
+// TooManyRequestsHeaders wraps RateLimitError with response headers.
+type TooManyRequestsHeaders struct {
+	RateLimitLimit     int64
+	RateLimitPolicy    string
+	RateLimitRemaining int64
+	RateLimitReset     int64
+	RetryAfter         int64
+	Response           RateLimitError
+}
+
+// GetRateLimitLimit returns the value of RateLimitLimit.
+func (s *TooManyRequestsHeaders) GetRateLimitLimit() int64 {
+	return s.RateLimitLimit
+}
+
+// GetRateLimitPolicy returns the value of RateLimitPolicy.
+func (s *TooManyRequestsHeaders) GetRateLimitPolicy() string {
+	return s.RateLimitPolicy
+}
+
+// GetRateLimitRemaining returns the value of RateLimitRemaining.
+func (s *TooManyRequestsHeaders) GetRateLimitRemaining() int64 {
+	return s.RateLimitRemaining
+}
+
+// GetRateLimitReset returns the value of RateLimitReset.
+func (s *TooManyRequestsHeaders) GetRateLimitReset() int64 {
+	return s.RateLimitReset
+}
+
+// GetRetryAfter returns the value of RetryAfter.
+func (s *TooManyRequestsHeaders) GetRetryAfter() int64 {
+	return s.RetryAfter
+}
+
+// GetResponse returns the value of Response.
+func (s *TooManyRequestsHeaders) GetResponse() RateLimitError {
+	return s.Response
+}
+
+// SetRateLimitLimit sets the value of RateLimitLimit.
+func (s *TooManyRequestsHeaders) SetRateLimitLimit(val int64) {
+	s.RateLimitLimit = val
+}
+
+// SetRateLimitPolicy sets the value of RateLimitPolicy.
+func (s *TooManyRequestsHeaders) SetRateLimitPolicy(val string) {
+	s.RateLimitPolicy = val
+}
+
+// SetRateLimitRemaining sets the value of RateLimitRemaining.
+func (s *TooManyRequestsHeaders) SetRateLimitRemaining(val int64) {
+	s.RateLimitRemaining = val
+}
+
+// SetRateLimitReset sets the value of RateLimitReset.
+func (s *TooManyRequestsHeaders) SetRateLimitReset(val int64) {
+	s.RateLimitReset = val
+}
+
+// SetRetryAfter sets the value of RetryAfter.
+func (s *TooManyRequestsHeaders) SetRetryAfter(val int64) {
+	s.RetryAfter = val
+}
+
+// SetResponse sets the value of Response.
+func (s *TooManyRequestsHeaders) SetResponse(val RateLimitError) {
+	s.Response = val
+}
+
+func (*TooManyRequestsHeaders) archiveAdminMerchantRes()         {}
+func (*TooManyRequestsHeaders) ensureGuestSessionRes()           {}
+func (*TooManyRequestsHeaders) getAdminMerchantRes()             {}
+func (*TooManyRequestsHeaders) getMerchantRes()                  {}
+func (*TooManyRequestsHeaders) getOfferRes()                     {}
+func (*TooManyRequestsHeaders) getPromoCodeRes()                 {}
+func (*TooManyRequestsHeaders) getRecentOffersRes()              {}
+func (*TooManyRequestsHeaders) hideMerchantRes()                 {}
+func (*TooManyRequestsHeaders) hidePromoCodeRes()                {}
+func (*TooManyRequestsHeaders) listAdminMerchantsRes()           {}
+func (*TooManyRequestsHeaders) listMerchantOffersRes()           {}
+func (*TooManyRequestsHeaders) listMerchantsRes()                {}
+func (*TooManyRequestsHeaders) listOffersRes()                   {}
+func (*TooManyRequestsHeaders) listPromoCodesRes()               {}
+func (*TooManyRequestsHeaders) searchCatalogRes()                {}
+func (*TooManyRequestsHeaders) setAdminMerchantVerificationRes() {}
+func (*TooManyRequestsHeaders) setAdminMerchantVisibilityRes()   {}
+func (*TooManyRequestsHeaders) suggestSearchRes()                {}
+func (*TooManyRequestsHeaders) updateMerchantRes()               {}
+func (*TooManyRequestsHeaders) updatePromoCodeRes()              {}
 
 // UnauthorizedHeaders wraps Error with response headers.
 type UnauthorizedHeaders struct {
