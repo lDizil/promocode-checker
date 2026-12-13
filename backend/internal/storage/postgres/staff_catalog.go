@@ -15,6 +15,8 @@ import (
 	"github.com/lDizil/promocode-checker/backend/internal/storage/postgres/catalogsql"
 )
 
+const offerLifecycleActive = "active"
+
 var _ catalog.AdminCatalogRepository = (*CatalogStore)(nil)
 
 func (s *CatalogStore) CreateAdminMerchant(ctx context.Context, input catalog.CreateMerchantInput) (catalog.AdminMerchant, error) {
@@ -224,7 +226,7 @@ func buildInsertOfferParams(
 		AdErid:                    erid,
 		IsPersonal:                input.IsPersonal,
 		IsOneTime:                 input.IsOneTime,
-		Lifecycle:                 "active",
+		Lifecycle:                 offerLifecycleActive,
 		PublicationStatus:         input.PublicationStatus,
 		SubmittedByGuestSessionID: submittedByGuestID,
 	}, nil
