@@ -105,6 +105,10 @@ type SetAdminMerchantVisibilityRes interface {
 	setAdminMerchantVisibilityRes()
 }
 
+type SubmitOfferFeedbackRes interface {
+	submitOfferFeedbackRes()
+}
+
 type SuggestSearchRes interface {
 	suggestSearchRes()
 }

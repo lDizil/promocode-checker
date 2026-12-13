@@ -50,12 +50,12 @@ func withClientIP(ctx context.Context, addr netip.Addr) context.Context {
 	return context.WithValue(ctx, clientIPContextKey{}, addr)
 }
 
-func clientIPFromContext(ctx context.Context) (netip.Addr, bool) {
+func clientIPFromContext(ctx context.Context) netip.Addr {
 	if ctx == nil {
-		return netip.Addr{}, false
+		return netip.Addr{}
 	}
-	addr, ok := ctx.Value(clientIPContextKey{}).(netip.Addr)
-	return addr, ok
+	addr, _ := ctx.Value(clientIPContextKey{}).(netip.Addr)
+	return addr
 }
 
 func withCookieSetter(ctx context.Context, fn func(*http.Cookie)) context.Context {
@@ -91,9 +91,9 @@ func (h *handler) EnsureGuestSession(ctx context.Context) (oas.EnsureGuestSessio
 		}
 	}
 
-	clientIP, _ := clientIPFromContext(ctx)
-	ipKey, subnetKey := clientRateLimitKeys(clientIP)
-	dec, err := h.rateLimiter.AllowAll(ctx, guestCreateChecks(ipKey, subnetKey))
+	clientIP := clientIPFromContext(ctx)
+	keys := clientRateLimitKeys(clientIP)
+	dec, err := h.rateLimiter.AllowAll(ctx, guestCreateChecks(keys))
 	if err != nil {
 		return nil, err
 	}
@@ -203,39 +203,54 @@ func formatRateLimitHeaders(dec ratelimit.Decision) (retrySec, resetSec int64, p
 	return retrySec, resetSec, policyStr
 }
 
-func clientRateLimitKeys(addr netip.Addr) (ipKey, subnetKey string) {
+type rateLimitKeys struct {
+	ip     string
+	subnet string
+}
+
+func clientRateLimitKeys(addr netip.Addr) rateLimitKeys {
 	if !addr.IsValid() {
-		return "unknown", "unknown"
+		return rateLimitKeys{ip: "unknown", subnet: "unknown"}
 	}
-	return ratelimit.NormalizeIP(addr), ratelimit.NormalizeSubnet(addr)
-}
-
-func readChecks(ipKey, subnetKey string) []ratelimit.Check {
-	return []ratelimit.Check{
-		{Scope: ratelimit.ScopeIP, Key: ipKey, Policy: ratelimit.ReadIPPolicy},
-		{Scope: ratelimit.ScopeSubnet, Key: subnetKey, Policy: ratelimit.ReadSubnetPolicy},
+	return rateLimitKeys{
+		ip:     ratelimit.NormalizeIP(addr),
+		subnet: ratelimit.NormalizeSubnet(addr),
 	}
 }
 
-func searchChecks(ipKey, subnetKey string) []ratelimit.Check {
+func readChecks(keys rateLimitKeys) []ratelimit.Check {
 	return []ratelimit.Check{
-		{Scope: ratelimit.ScopeIP, Key: ipKey, Policy: ratelimit.SearchIPPolicy},
-		{Scope: ratelimit.ScopeSubnet, Key: subnetKey, Policy: ratelimit.SearchSubnetPolicy},
+		{Scope: ratelimit.ScopeIP, Key: keys.ip, Policy: ratelimit.ReadIPPolicy},
+		{Scope: ratelimit.ScopeSubnet, Key: keys.subnet, Policy: ratelimit.ReadSubnetPolicy},
 	}
 }
 
-func guestEndpointChecks(ipKey, subnetKey string) []ratelimit.Check {
+func searchChecks(keys rateLimitKeys) []ratelimit.Check {
 	return []ratelimit.Check{
-		{Scope: ratelimit.ScopeIP, Key: ipKey, Policy: ratelimit.GuestEndpointIPPolicy},
-		{Scope: ratelimit.ScopeSubnet, Key: subnetKey, Policy: ratelimit.GuestEndpointSubnetPolicy},
+		{Scope: ratelimit.ScopeIP, Key: keys.ip, Policy: ratelimit.SearchIPPolicy},
+		{Scope: ratelimit.ScopeSubnet, Key: keys.subnet, Policy: ratelimit.SearchSubnetPolicy},
 	}
 }
 
-func guestCreateChecks(ipKey, subnetKey string) []ratelimit.Check {
+func publicPostEndpointChecks(routeName string, keys rateLimitKeys) []ratelimit.Check {
+	if routeName == oas.SubmitOfferFeedbackOperation {
+		return feedbackEndpointChecks(keys)
+	}
+	return guestEndpointChecks(keys)
+}
+
+func guestEndpointChecks(keys rateLimitKeys) []ratelimit.Check {
 	return []ratelimit.Check{
-		{Scope: ratelimit.ScopeIP, Key: ipKey, Policy: ratelimit.GuestCreateIPHourlyPolicy},
-		{Scope: ratelimit.ScopeIP, Key: ipKey, Policy: ratelimit.GuestCreateIPDailyPolicy},
-		{Scope: ratelimit.ScopeSubnet, Key: subnetKey, Policy: ratelimit.GuestCreateSubnetHourlyPolicy},
+		{Scope: ratelimit.ScopeIP, Key: keys.ip, Policy: ratelimit.GuestEndpointIPPolicy},
+		{Scope: ratelimit.ScopeSubnet, Key: keys.subnet, Policy: ratelimit.GuestEndpointSubnetPolicy},
+	}
+}
+
+func guestCreateChecks(keys rateLimitKeys) []ratelimit.Check {
+	return []ratelimit.Check{
+		{Scope: ratelimit.ScopeIP, Key: keys.ip, Policy: ratelimit.GuestCreateIPHourlyPolicy},
+		{Scope: ratelimit.ScopeIP, Key: keys.ip, Policy: ratelimit.GuestCreateIPDailyPolicy},
+		{Scope: ratelimit.ScopeSubnet, Key: keys.subnet, Policy: ratelimit.GuestCreateSubnetHourlyPolicy},
 		{Scope: ratelimit.ScopeGlobal, Key: "", Policy: ratelimit.GuestCreateGlobalPolicy},
 	}
 }
@@ -273,6 +288,7 @@ var operationPolicies = map[string]operationPolicy{
 	oas.RecordManualOfferCheckOperation:       opProtected,
 	oas.EnsureGuestSessionOperation:           opPublicStatefulPost,
 	oas.CreateSubmissionOperation:             opPublicStatefulPost,
+	oas.SubmitOfferFeedbackOperation:          opPublicStatefulPost,
 	oas.CheckOfferDuplicateOperation:          opSearch,
 	oas.SearchCatalogOperation:                opSearch,
 	oas.SuggestSearchOperation:                opSearch,

@@ -214,3 +214,18 @@ func TestMemoryLimiterConcurrentAccessAndValidation(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func TestBuiltinFeedbackPoliciesAreValid(t *testing.T) {
+	policies := []Policy{
+		ReadIPPolicy, ReadSubnetPolicy,
+		SearchIPPolicy, SearchSubnetPolicy,
+		GuestEndpointIPPolicy, GuestEndpointSubnetPolicy,
+		GuestCreateIPHourlyPolicy, GuestCreateIPDailyPolicy, GuestCreateSubnetHourlyPolicy, GuestCreateGlobalPolicy,
+		AuthFailIPPolicy,
+		FeedbackIPPolicy, FeedbackSubnetPolicy, FeedbackOfferIPPolicy, FeedbackOfferSubnetPolicy,
+		FeedbackSessionHourlyPolicy, FeedbackSessionDailyPolicy, FeedbackOfferSessionDailyPolicy,
+	}
+	for _, p := range policies {
+		require.NoError(t, ValidatePolicy(p))
+	}
+}

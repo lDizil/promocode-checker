@@ -42,6 +42,7 @@ func Ready(ctx context.Context, pool *pgxpool.Pool) error {
 			AND COALESCE(has_table_privilege(to_regclass('ingest_sources'), 'SELECT'), false)
 			AND COALESCE(has_table_privilege(to_regclass('ingest_source_changes'), 'SELECT'), false)
 			AND COALESCE(has_table_privilege(to_regclass('promo_submissions'), 'SELECT'), false)
+			AND COALESCE(has_table_privilege(to_regclass('promo_feedback'), 'SELECT'), false)
 			AND COALESCE(has_table_privilege(to_regclass('public_merchants'), 'SELECT'), false)
 			AND COALESCE(has_table_privilege(to_regclass('public_promo_codes'), 'SELECT'), false)
 			AND COALESCE(has_table_privilege(to_regclass('public_offers'), 'SELECT'), false)
@@ -92,6 +93,14 @@ func Ready(ctx context.Context, pool *pgxpool.Pool) error {
 					('promo_submissions', 'rejection_reason'),
 					('promo_submissions', 'moderated_at'),
 					('promo_submissions', 'created_at'),
+					('promo_feedback', 'id'),
+					('promo_feedback', 'promo_code_id'),
+					('promo_feedback', 'guest_session_id'),
+					('promo_feedback', 'verdict'),
+					('promo_feedback', 'reason'),
+					('promo_feedback', 'comment'),
+					('promo_feedback', 'created_at'),
+					('promo_feedback', 'updated_at'),
 					('public_merchants', 'verification_enabled'),
 					('public_promo_codes', 'verification_enabled'),
 					('public_offers', 'id'),
