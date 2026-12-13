@@ -5,12 +5,32 @@ type ArchiveAdminMerchantRes interface {
 	archiveAdminMerchantRes()
 }
 
+type CheckOfferDuplicateRes interface {
+	checkOfferDuplicateRes()
+}
+
+type CreateAdminMerchantRes interface {
+	createAdminMerchantRes()
+}
+
+type CreateAdminOfferRes interface {
+	createAdminOfferRes()
+}
+
+type CreateSubmissionRes interface {
+	createSubmissionRes()
+}
+
 type EnsureGuestSessionRes interface {
 	ensureGuestSessionRes()
 }
 
 type GetAdminMerchantRes interface {
 	getAdminMerchantRes()
+}
+
+type GetAdminSubmissionRes interface {
+	getAdminSubmissionRes()
 }
 
 type GetMerchantRes interface {
@@ -41,6 +61,10 @@ type ListAdminMerchantsRes interface {
 	listAdminMerchantsRes()
 }
 
+type ListAdminSubmissionsRes interface {
+	listAdminSubmissionsRes()
+}
+
 type ListMerchantOffersRes interface {
 	listMerchantOffersRes()
 }
@@ -55,6 +79,18 @@ type ListOffersRes interface {
 
 type ListPromoCodesRes interface {
 	listPromoCodesRes()
+}
+
+type PublishAdminSubmissionRes interface {
+	publishAdminSubmissionRes()
+}
+
+type RecordManualOfferCheckRes interface {
+	recordManualOfferCheckRes()
+}
+
+type RejectAdminSubmissionRes interface {
+	rejectAdminSubmissionRes()
 }
 
 type SearchCatalogRes interface {

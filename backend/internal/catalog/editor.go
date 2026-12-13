@@ -2,6 +2,7 @@ package catalog
 
 import (
 	"context"
+	"fmt"
 	"math/big"
 	"net/url"
 	"regexp"
@@ -157,6 +158,35 @@ func (e *Editor) HidePromoCode(ctx context.Context, id uuid.UUID) error {
 	return e.repo.HidePromoCode(ctx, id)
 }
 
+func parseDecimalValue(raw, field, adjective string) (*big.Rat, error) {
+	if len(raw) > maxBenefitValueLen || !decimalPattern.MatchString(raw) {
+		return nil, validationError(fmt.Sprintf("%s must be a %s decimal of at most 64 characters", field, adjective))
+	}
+	val, ok := new(big.Rat).SetString(raw)
+	if !ok || val.Sign() < 0 {
+		return nil, validationError(fmt.Sprintf("%s must be a %s decimal", field, adjective))
+	}
+	return val, nil
+}
+
+func parseNonNegativeDecimal(raw, field string) (*big.Rat, error) {
+	return parseDecimalValue(raw, field, "non-negative")
+}
+
+func parsePositiveDecimal(raw *string, field string) (*big.Rat, error) {
+	if raw == nil {
+		return nil, validationError(field + " must be a positive decimal")
+	}
+	val, err := parseDecimalValue(*raw, field, "positive")
+	if err != nil {
+		return nil, err
+	}
+	if val.Sign() <= 0 {
+		return nil, validationError(field + " must be a positive decimal")
+	}
+	return val, nil
+}
+
 func validateBenefit(benefit Benefit) error {
 	switch benefit.Kind {
 	case "free_shipping":
@@ -169,12 +199,9 @@ func validateBenefit(benefit Benefit) error {
 		return validationError("benefit kind must be percent, fixed, or free_shipping")
 	}
 
-	if benefit.Value == nil || len(*benefit.Value) > maxBenefitValueLen || !decimalPattern.MatchString(*benefit.Value) {
-		return validationError("benefit value must be a positive decimal of at most 64 characters")
-	}
-	value, ok := new(big.Rat).SetString(*benefit.Value)
-	if !ok || value.Sign() <= 0 {
-		return validationError("benefit value must be a positive decimal")
+	value, err := parsePositiveDecimal(benefit.Value, "benefit value")
+	if err != nil {
+		return err
 	}
 	if benefit.Kind == benefitKindPercent {
 		if value.Cmp(big.NewRat(100, 1)) > 0 {
@@ -191,28 +218,41 @@ func validateBenefit(benefit Benefit) error {
 	return nil
 }
 
-func validateConditions(conditions Conditions) error {
-	switch conditions.CustomerType {
+func validateCustomerAndPlatform(customerType, platform string) error {
+	switch customerType {
 	case conditionValueUnknown, "all", "new", "existing":
 	default:
 		return validationError("customer_type must be unknown, all, new, or existing")
 	}
-	switch conditions.Platform {
+	switch platform {
 	case conditionValueUnknown, "both", "web", "app":
 	default:
 		return validationError("platform must be unknown, both, web, or app")
 	}
+	return nil
+}
 
-	if (conditions.MinOrderMinor == nil) != (conditions.MinOrderCurrency == nil) {
+func validateMinOrderPair(minor *int64, currency *string) error {
+	if (minor == nil) != (currency == nil) {
 		return validationError("min_order_minor and min_order_currency must be set together")
 	}
-	if conditions.MinOrderMinor != nil {
-		if *conditions.MinOrderMinor < 0 {
+	if minor != nil {
+		if *minor < 0 {
 			return validationError("min_order_minor must be nonnegative")
 		}
-		if !currencyPattern.MatchString(*conditions.MinOrderCurrency) {
+		if !currencyPattern.MatchString(*currency) {
 			return validationError("min_order_currency must be three uppercase letters")
 		}
+	}
+	return nil
+}
+
+func validateConditions(conditions Conditions) error {
+	if err := validateCustomerAndPlatform(conditions.CustomerType, conditions.Platform); err != nil {
+		return err
+	}
+	if err := validateMinOrderPair(conditions.MinOrderMinor, conditions.MinOrderCurrency); err != nil {
+		return err
 	}
 	for _, products := range [][]string{conditions.IncludeProducts, conditions.ExcludeProducts} {
 		if len(products) > maxProducts {

@@ -83,12 +83,7 @@ func (s adminMerchantsStub) ArchiveMerchant(ctx context.Context, id uuid.UUID) (
 	return s.archiveMerchant(ctx, id)
 }
 
-func newJWTTestHandler(
-	t *testing.T,
-	writer catalog.WriteRepository,
-	adminMerchants AdminMerchants,
-	logger *slog.Logger,
-) (http.Handler, jwtTestTokens) {
+func newTestAuthAndTokens(t *testing.T) (*auth.Authenticator, jwtTestTokens) {
 	t.Helper()
 	store := userStoreStub{
 		lookup: func(_ context.Context, subject string) (auth.User, error) {
@@ -110,14 +105,6 @@ func newJWTTestHandler(
 	})
 	require.NoError(t, err)
 
-	h, err := New(Dependencies{
-		Writer:         writer,
-		AdminMerchants: adminMerchants,
-		Auth:           authenticator,
-		Logger:         logger,
-	})
-	require.NoError(t, err)
-
 	adminTok, err := auth.SignHS256Token(testHTTPJWTSecret, testAdminSub, testHTTPNow.Add(time.Hour))
 	require.NoError(t, err)
 	editorTok, err := auth.SignHS256Token(testHTTPJWTSecret, testEditorSub, testHTTPNow.Add(time.Hour))
@@ -127,12 +114,32 @@ func newJWTTestHandler(
 	expiredTok, err := auth.SignHS256Token(testHTTPJWTSecret, testAdminSub, testHTTPNow.Add(-time.Minute))
 	require.NoError(t, err)
 
-	return h, jwtTestTokens{
+	return authenticator, jwtTestTokens{
 		admin:   adminTok,
 		editor:  editorTok,
 		missing: missingTok,
 		expired: expiredTok,
 	}
+}
+
+func newJWTTestHandler(
+	t *testing.T,
+	writer catalog.WriteRepository,
+	adminMerchants AdminMerchants,
+	logger *slog.Logger,
+) (http.Handler, jwtTestTokens) {
+	t.Helper()
+	authenticator, tokens := newTestAuthAndTokens(t)
+
+	h, err := New(Dependencies{
+		Writer:         writer,
+		AdminMerchants: adminMerchants,
+		Auth:           authenticator,
+		Logger:         logger,
+	})
+	require.NoError(t, err)
+
+	return h, tokens
 }
 
 func TestNewRejectsEnabledAuthWithoutDependencies(t *testing.T) {

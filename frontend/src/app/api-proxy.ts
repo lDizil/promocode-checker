@@ -12,7 +12,7 @@ const SAFE_RESPONSE_HEADERS = [
   'ratelimit-policy',
 ] as const
 const DEFAULT_API_ORIGIN = 'http://127.0.0.1:8080'
-const GUEST_SESSION_PATH = '/api/v1/guest/session'
+const POST_ONLY_PATHS = new Set<string>(['/api/v1/guest/session', '/api/v1/submissions'])
 const MAX_POST_BODY_BYTES = 64 * 1024
 
 function rawPathnameOf(rawUrl: string): string | null {
@@ -111,8 +111,8 @@ export async function proxyApiRequest(request: Request, apiOrigin?: string): Pro
   }
 
   const method = request.method.toUpperCase()
-  const isGuestSession = url.pathname === GUEST_SESSION_PATH && rawPathname === GUEST_SESSION_PATH
-  if (isGuestSession) {
+  const isPostOnly = POST_ONLY_PATHS.has(url.pathname) && url.pathname === rawPathname
+  if (isPostOnly) {
     if (method !== 'POST') {
       return Response.json({ error: 'method not allowed' }, { status: 405, headers: { allow: 'POST' } })
     }

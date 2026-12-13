@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -385,12 +386,133 @@ func mapMerchantSummary(row catalogsql.SearchPublicMerchantsRow) catalog.Merchan
 	}
 }
 
+type offerCoreRow struct {
+	ID                  uuid.UUID
+	MerchantID          uuid.UUID
+	MerchantName        string
+	MerchantSiteURL     string
+	MerchantLogoURL     *string
+	OfferType           string
+	Title               *string
+	DescriptionShort    *string
+	MechanicText        *string
+	Code                *string
+	Category            string
+	BenefitKind         string
+	BenefitValue        *string
+	Currency            *string
+	BenefitDurationDays *int32
+	BenefitLabel        *string
+	CustomerType        string
+	Platform            string
+	MinOrderMinor       *int64
+	MinOrderCurrency    *string
+	IncludeProducts     []string
+	ExcludeProducts     []string
+	StackableWith       []string
+	RegionAllow         []string
+	RegionDeny          []string
+	Requirements        []string
+	Audience            []string
+	AvailableInRf       *string
+	AvailabilityReason  *string
+	ValidFrom           *time.Time
+	ValidUntil          *time.Time
+	EndedAt             *time.Time
+	ClockStart          *string
+	AfterEnd            *string
+	Gotchas             []string
+	Eligibility         []byte
+	HowToGet            []byte
+	SourceKind          *string
+	SourceName          *string
+	SourceURL           *string
+	SourceSeenAt        *time.Time
+	TargetURL           *string
+	AdAdvertiser        *string
+	AdInn               *string
+	AdErid              *string
+	VerificationEnabled bool
+	EffectiveLifecycle  string
+	ChangedNote         *string
+}
+
+func offerCoreFromPublic(row catalogsql.PublicOffer) offerCoreRow {
+	return offerCoreRow{
+		ID:                  row.ID,
+		MerchantID:          row.MerchantID,
+		MerchantName:        row.MerchantName,
+		MerchantSiteURL:     row.MerchantSiteURL,
+		MerchantLogoURL:     row.MerchantLogoURL,
+		OfferType:           row.OfferType,
+		Title:               row.Title,
+		DescriptionShort:    row.DescriptionShort,
+		MechanicText:        row.MechanicText,
+		Code:                row.Code,
+		Category:            row.Category,
+		BenefitKind:         row.BenefitKind,
+		BenefitValue:        row.BenefitValue,
+		Currency:            row.Currency,
+		BenefitDurationDays: row.BenefitDurationDays,
+		BenefitLabel:        row.BenefitLabel,
+		CustomerType:        row.CustomerType,
+		Platform:            row.Platform,
+		MinOrderMinor:       row.MinOrderMinor,
+		MinOrderCurrency:    row.MinOrderCurrency,
+		IncludeProducts:     row.IncludeProducts,
+		ExcludeProducts:     row.ExcludeProducts,
+		StackableWith:       row.StackableWith,
+		RegionAllow:         row.RegionAllow,
+		RegionDeny:          row.RegionDeny,
+		Requirements:        row.Requirements,
+		Audience:            row.Audience,
+		AvailableInRf:       row.AvailableInRf,
+		AvailabilityReason:  row.AvailabilityReason,
+		ValidFrom:           row.ValidFrom,
+		ValidUntil:          row.ValidUntil,
+		EndedAt:             row.EndedAt,
+		ClockStart:          row.ClockStart,
+		AfterEnd:            row.AfterEnd,
+		Gotchas:             row.Gotchas,
+		Eligibility:         row.Eligibility,
+		HowToGet:            row.HowToGet,
+		SourceKind:          row.SourceKind,
+		SourceName:          row.SourceName,
+		SourceURL:           row.SourceURL,
+		SourceSeenAt:        row.SourceSeenAt,
+		TargetURL:           row.TargetURL,
+		AdAdvertiser:        row.AdAdvertiser,
+		AdInn:               row.AdInn,
+		AdErid:              row.AdErid,
+		VerificationEnabled: row.VerificationEnabled,
+		EffectiveLifecycle:  row.EffectiveLifecycle,
+		ChangedNote:         row.ChangedNote,
+	}
+}
+
 func mapOffer(row catalogsql.PublicOffer, historyRows []catalogsql.OfferHistory) catalog.Offer {
+	return buildOfferFromCore(
+		offerCoreFromPublic(row),
+		mapOfferVerification(row),
+		parseFailReasons(row.FailReasons),
+		historyRows,
+	)
+}
+
+func buildOfferFromCore(
+	row offerCoreRow,
+	verification catalog.OfferVerification,
+	failReasons []catalog.FailReasonStat,
+	historyRows []catalogsql.OfferHistory,
+) catalog.Offer {
 	applyURL := selectApplyURL(row.TargetURL, row.MerchantSiteURL)
 	title := resolveOfferTitle(row)
 	audience := row.Audience
 	if len(audience) == 0 {
 		audience = []string{"individual"}
+	}
+	if failReasons == nil {
+		failReasons = []catalog.FailReasonStat{}
 	}
 
 	return catalog.Offer{
@@ -421,13 +543,13 @@ func mapOffer(row catalogsql.PublicOffer, historyRows []catalogsql.OfferHistory)
 		Gotchas:             nonNilStrings(row.Gotchas),
 		Eligibility:         parseEligibility(row.Eligibility),
 		HowToGet:            parseHowToGet(row.HowToGet),
-		FailReasons:         parseFailReasons(row.FailReasons),
+		FailReasons:         failReasons,
 		Audience:            audience,
 		Source:              mapOfferSource(row),
 		ApplyURL:            applyURL,
 		TargetURL:           applyURL,
 		AdMarking:           mapAdMarking(row),
-		Verification:        mapOfferVerification(row),
+		Verification:        verification,
 		VerificationEnabled: row.VerificationEnabled,
 		Lifecycle:           row.EffectiveLifecycle,
 		ChangedNote:         row.ChangedNote,
@@ -435,7 +557,7 @@ func mapOffer(row catalogsql.PublicOffer, historyRows []catalogsql.OfferHistory)
 	}
 }
 
-func resolveOfferTitle(row catalogsql.PublicOffer) string {
+func resolveOfferTitle(row offerCoreRow) string {
 	if row.Title != nil && strings.TrimSpace(*row.Title) != "" {
 		return *row.Title
 	}
@@ -460,7 +582,7 @@ func resolveOfferTitle(row catalogsql.PublicOffer) string {
 	return "Предложение " + row.MerchantName
 }
 
-func mapOfferValue(row catalogsql.PublicOffer) catalog.OfferValue {
+func mapOfferValue(row offerCoreRow) catalog.OfferValue {
 	var amount float64
 	if row.BenefitValue != nil {
 		if parsed, err := strconv.ParseFloat(*row.BenefitValue, 64); err == nil {
@@ -477,7 +599,7 @@ func mapOfferValue(row catalogsql.PublicOffer) catalog.OfferValue {
 	}
 }
 
-func mapOfferConditions(row catalogsql.PublicOffer) catalog.OfferConditions {
+func mapOfferConditions(row offerCoreRow) catalog.OfferConditions {
 	var minOrder *float64
 	if row.MinOrderMinor != nil {
 		currency := "RUB"
@@ -508,7 +630,7 @@ func mapOfferConditions(row catalogsql.PublicOffer) catalog.OfferConditions {
 	}
 }
 
-func mapOfferAvailability(row catalogsql.PublicOffer) *catalog.OfferAvailability {
+func mapOfferAvailability(row offerCoreRow) *catalog.OfferAvailability {
 	if row.AvailableInRf == nil {
 		return nil
 	}
@@ -518,7 +640,7 @@ func mapOfferAvailability(row catalogsql.PublicOffer) *catalog.OfferAvailability
 	}
 }
 
-func mapOfferSource(row catalogsql.PublicOffer) *catalog.OfferSource {
+func mapOfferSource(row offerCoreRow) *catalog.OfferSource {
 	var safeURL *string
 	if row.SourceURL != nil {
 		if cleaned := safeHTTPURL(*row.SourceURL); cleaned != "" {
@@ -545,7 +667,7 @@ func mapOfferSource(row catalogsql.PublicOffer) *catalog.OfferSource {
 	return nil
 }
 
-func mapAdMarking(row catalogsql.PublicOffer) *catalog.AdMarking {
+func mapAdMarking(row offerCoreRow) *catalog.AdMarking {
 	if row.AdAdvertiser == nil || row.AdInn == nil || row.AdErid == nil {
 		return nil
 	}

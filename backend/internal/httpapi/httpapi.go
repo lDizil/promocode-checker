@@ -57,11 +57,32 @@ type AdminMerchants interface {
 var _ AdminMerchants = (*catalog.AdminService)(nil)
 
 type GuestSessions interface {
+	Lookup(ctx context.Context, rawToken string) (guest.Session, error)
+	PrepareCreate() (guest.PreparedSession, error)
 	Resolve(ctx context.Context, rawToken string) (guest.ResolveResult, error)
 	Create(ctx context.Context) (guest.ResolveResult, error)
 }
 
 var _ GuestSessions = (*guest.Service)(nil)
+
+type Submissions interface {
+	CheckDuplicate(ctx context.Context, merchant, code string) (catalog.DuplicateCheckResult, error)
+	CreateSubmission(ctx context.Context, cmd catalog.CreateSubmissionCommand) (catalog.Submission, error)
+	ListAdminSubmissions(ctx context.Context, filter catalog.AdminSubmissionFilter) (catalog.AdminSubmissionPageResult, error)
+	GetAdminSubmission(ctx context.Context, id uuid.UUID) (catalog.Submission, error)
+	PublishSubmission(ctx context.Context, id uuid.UUID, input catalog.PublishSubmissionInput, actor catalog.ModerationActor) (catalog.PublishSubmissionResult, error)
+	RejectSubmission(ctx context.Context, id uuid.UUID, reason string, actor catalog.ModerationActor) (catalog.Submission, error)
+}
+
+var _ Submissions = (*catalog.SubmissionService)(nil)
+
+type AdminCatalog interface {
+	CreateAdminMerchant(ctx context.Context, input catalog.CreateMerchantInput) (catalog.AdminMerchant, error)
+	CreateAdminOffer(ctx context.Context, input catalog.CreateOfferInput) (catalog.Offer, error)
+	RecordManualCheck(ctx context.Context, offerID uuid.UUID, input catalog.ManualCheckInput) (catalog.ManualCheckResult, error)
+}
+
+var _ AdminCatalog = (*catalog.AdminCatalogService)(nil)
 
 type GuestCookieConfig struct {
 	Secure bool
@@ -71,6 +92,8 @@ type GuestCookieConfig struct {
 type Dependencies struct {
 	Catalog        Catalog
 	Offers         Offers
+	Submissions    Submissions
+	AdminCatalog   AdminCatalog
 	Writer         catalog.WriteRepository
 	AdminMerchants AdminMerchants
 	Auth           *auth.Authenticator
@@ -85,6 +108,8 @@ type Dependencies struct {
 type handler struct {
 	catalog        Catalog
 	offers         Offers
+	submissions    Submissions
+	adminCatalog   AdminCatalog
 	writer         catalog.WriteRepository
 	adminMerchants AdminMerchants
 	guest          GuestSessions
@@ -129,6 +154,8 @@ func New(deps Dependencies) (http.Handler, error) {
 	h := &handler{
 		catalog:        deps.Catalog,
 		offers:         deps.Offers,
+		submissions:    deps.Submissions,
+		adminCatalog:   deps.AdminCatalog,
 		writer:         deps.Writer,
 		adminMerchants: deps.AdminMerchants,
 		guest:          deps.Guest,
@@ -178,18 +205,16 @@ func (h *handler) catalogRoutes(server *oas.Server) http.HandlerFunc {
 		}
 
 		route, ok := server.FindPath(r.Method, r.URL)
-		isProtected, proceed := h.enforceRoutePolicy(w, r.WithContext(ctx), cop, route.Name(), ok, ipKey, subnetKey)
-		if !proceed {
-			return
-		}
-
 		ctx = guest.WithCookieInput(ctx, parseGuestCookie(r))
 		ctx = withCookieSetter(ctx, func(cookie *http.Cookie) {
 			if cookie != nil {
 				http.SetCookie(w, cookie)
 			}
 		})
-		req := r.WithContext(ctx)
+		req, isProtected, proceed := h.enforceRoutePolicy(w, r.WithContext(ctx), cop, route.Name(), ok, ipKey, subnetKey)
+		if !proceed {
+			return
+		}
 
 		if !prepareCatalogRequest(w, req, route.Name(), ok) {
 			return
@@ -216,24 +241,48 @@ func (h *handler) enforceRoutePolicy(
 	routeName string,
 	matched bool,
 	ipKey, subnetKey string,
-) (isProtected, proceed bool) {
+) (nextReq *http.Request, isProtected, proceed bool) {
 	if !matched {
-		return false, h.allowRequest(w, r, "unmatched", readChecks(ipKey, subnetKey))
+		return r, false, h.allowRequest(w, r, "unmatched", readChecks(ipKey, subnetKey))
 	}
 	if isProtectedOperation(routeName) {
-		return true, h.checkAuthFailGuard(w, r, routeName, ipKey)
+		return r, true, h.checkAuthFailGuard(w, r, routeName, ipKey)
 	}
 	if isPublicStatefulPostOperation(routeName) {
 		if err := cop.Check(r); err != nil {
 			_ = writeJSON(w, http.StatusForbidden, oas.Error{Error: "cross-origin request rejected"})
-			return false, false
+			return r, false, false
 		}
-		return false, h.allowRequest(w, r, routeName, guestEndpointChecks(ipKey, subnetKey))
+		if routeName == oas.CreateSubmissionOperation {
+			next, allowed := h.enforceSubmissionLimits(w, r, ipKey, subnetKey)
+			return next, false, allowed
+		}
+		return r, false, h.allowRequest(w, r, routeName, guestEndpointChecks(ipKey, subnetKey))
 	}
 	if isSearchOperation(routeName, r) {
-		return false, h.allowRequest(w, r, routeName, searchChecks(ipKey, subnetKey))
+		return r, false, h.allowRequest(w, r, routeName, searchChecks(ipKey, subnetKey))
 	}
-	return false, h.allowRequest(w, r, routeName, readChecks(ipKey, subnetKey))
+	return r, false, h.allowRequest(w, r, routeName, readChecks(ipKey, subnetKey))
+}
+
+func isBodyLimitOperation(method, routeName string) bool {
+	if method == http.MethodPatch || method == http.MethodPut {
+		return true
+	}
+	if method != http.MethodPost {
+		return false
+	}
+	switch routeName {
+	case oas.CreateSubmissionOperation,
+		oas.PublishAdminSubmissionOperation,
+		oas.RejectAdminSubmissionOperation,
+		oas.CreateAdminMerchantOperation,
+		oas.CreateAdminOfferOperation,
+		oas.RecordManualOfferCheckOperation:
+		return true
+	default:
+		return false
+	}
 }
 
 func prepareCatalogRequest(w http.ResponseWriter, r *http.Request, routeName string, matched bool) bool {
@@ -245,7 +294,7 @@ func prepareCatalogRequest(w http.ResponseWriter, r *http.Request, routeName str
 			return false
 		}
 	}
-	if (r.Method == http.MethodPatch || r.Method == http.MethodPut) && r.Body != nil && r.Body != http.NoBody {
+	if isBodyLimitOperation(r.Method, routeName) && r.Body != nil && r.Body != http.NoBody {
 		if r.Header.Get("Content-Type") == "" {
 			// Give a body without a media type the default octet-stream type so ogen returns 415.
 			r.Header = r.Header.Clone()
@@ -307,6 +356,8 @@ func (h *handler) logFailure(ctx context.Context, route, message string, err err
 	//nolint:sloglint // helper only called with static message literals
 	h.logger.LogAttrs(ctx, slog.LevelError, message, attrs...)
 }
+
+const errInternalServerMessage = "internal server error"
 
 func writeJSON(w http.ResponseWriter, status int, value any) error {
 	body, err := json.Marshal(value)

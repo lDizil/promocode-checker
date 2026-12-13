@@ -41,6 +41,7 @@ func Ready(ctx context.Context, pool *pgxpool.Pool) error {
 			AND COALESCE(has_table_privilege(to_regclass('guest_sessions'), 'SELECT'), false)
 			AND COALESCE(has_table_privilege(to_regclass('ingest_sources'), 'SELECT'), false)
 			AND COALESCE(has_table_privilege(to_regclass('ingest_source_changes'), 'SELECT'), false)
+			AND COALESCE(has_table_privilege(to_regclass('promo_submissions'), 'SELECT'), false)
 			AND COALESCE(has_table_privilege(to_regclass('public_merchants'), 'SELECT'), false)
 			AND COALESCE(has_table_privilege(to_regclass('public_promo_codes'), 'SELECT'), false)
 			AND COALESCE(has_table_privilege(to_regclass('public_offers'), 'SELECT'), false)
@@ -79,6 +80,18 @@ func Ready(ctx context.Context, pool *pgxpool.Pool) error {
 					('ingest_sources', 'source_key'),
 					('ingest_source_changes', 'id'),
 					('ingest_source_changes', 'ingest_source_id'),
+					('promo_submissions', 'id'),
+					('promo_submissions', 'guest_session_id'),
+					('promo_submissions', 'merchant_id'),
+					('promo_submissions', 'submitted_merchant_name'),
+					('promo_submissions', 'code'),
+					('promo_submissions', 'benefit_note'),
+					('promo_submissions', 'status'),
+					('promo_submissions', 'is_personal_suspected'),
+					('promo_submissions', 'promo_code_id'),
+					('promo_submissions', 'rejection_reason'),
+					('promo_submissions', 'moderated_at'),
+					('promo_submissions', 'created_at'),
 					('public_merchants', 'verification_enabled'),
 					('public_promo_codes', 'verification_enabled'),
 					('public_offers', 'id'),

@@ -134,6 +134,8 @@ func buildAPIHandler(ctx context.Context, pool *pgxpool.Pool, cfg config.CoreSer
 	handler, err := httpapi.New(httpapi.Dependencies{
 		Catalog:        catalog.New(store),
 		Offers:         catalog.NewOfferService(store),
+		Submissions:    catalog.NewSubmissionService(store),
+		AdminCatalog:   catalog.NewAdminCatalogService(store),
 		Writer:         catalog.NewEditor(store),
 		AdminMerchants: catalog.NewAdminService(store),
 		Auth:           authenticator,

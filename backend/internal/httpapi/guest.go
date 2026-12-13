@@ -143,7 +143,7 @@ func (h *handler) allowRequest(w http.ResponseWriter, r *http.Request, route str
 	dec, err := h.rateLimiter.AllowAll(r.Context(), checks)
 	if err != nil {
 		h.logFailure(r.Context(), route, "rate limit check failed", err)
-		_ = writeJSON(w, http.StatusInternalServerError, oas.Error{Error: "internal server error"})
+		_ = writeJSON(w, http.StatusInternalServerError, oas.Error{Error: errInternalServerMessage})
 		return false
 	}
 	if !dec.Allowed {
@@ -157,7 +157,7 @@ func (h *handler) checkAuthFailGuard(w http.ResponseWriter, r *http.Request, rou
 	dec, err := h.rateLimiter.Peek(r.Context(), authFailCheck(ipKey))
 	if err != nil {
 		h.logFailure(r.Context(), route, "rate limit peek failed", err)
-		_ = writeJSON(w, http.StatusInternalServerError, oas.Error{Error: "internal server error"})
+		_ = writeJSON(w, http.StatusInternalServerError, oas.Error{Error: errInternalServerMessage})
 		return false
 	}
 	if !dec.Allowed {
@@ -261,10 +261,19 @@ var operationPolicies = map[string]operationPolicy{
 	oas.HidePromoCodeOperation:                opProtected,
 	oas.ListAdminMerchantsOperation:           opProtected,
 	oas.GetAdminMerchantOperation:             opProtected,
+	oas.CreateAdminMerchantOperation:          opProtected,
 	oas.SetAdminMerchantVisibilityOperation:   opProtected,
 	oas.SetAdminMerchantVerificationOperation: opProtected,
 	oas.ArchiveAdminMerchantOperation:         opProtected,
+	oas.ListAdminSubmissionsOperation:         opProtected,
+	oas.GetAdminSubmissionOperation:           opProtected,
+	oas.PublishAdminSubmissionOperation:       opProtected,
+	oas.RejectAdminSubmissionOperation:        opProtected,
+	oas.CreateAdminOfferOperation:             opProtected,
+	oas.RecordManualOfferCheckOperation:       opProtected,
 	oas.EnsureGuestSessionOperation:           opPublicStatefulPost,
+	oas.CreateSubmissionOperation:             opPublicStatefulPost,
+	oas.CheckOfferDuplicateOperation:          opSearch,
 	oas.SearchCatalogOperation:                opSearch,
 	oas.SuggestSearchOperation:                opSearch,
 	oas.ListMerchantsOperation:                opSearchIfQuery,

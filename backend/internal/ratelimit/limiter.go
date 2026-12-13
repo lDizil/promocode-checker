@@ -55,6 +55,12 @@ var (
 	GuestCreateSubnetHourlyPolicy = Policy{Name: "guest_create_subnet_1h", Limit: 30, Window: time.Hour, Burst: 30}
 	GuestCreateGlobalPolicy       = Policy{Name: "guest_create_global_1m", Limit: 500, Window: time.Minute, Burst: 500}
 	AuthFailIPPolicy              = Policy{Name: "auth_fail_ip", Limit: 20, Window: 5 * time.Minute, Burst: 20}
+	SubmissionSessionHourlyPolicy = Policy{Name: "submission_session_1h", Limit: 3, Window: time.Hour, Burst: 2}
+	SubmissionSessionDailyPolicy  = Policy{Name: "submission_session_24h", Limit: 10, Window: 24 * time.Hour, Burst: 10}
+	SubmissionIPHourlyPolicy      = Policy{Name: "submission_ip_1h", Limit: 5, Window: time.Hour, Burst: 2}
+	SubmissionIPDailyPolicy       = Policy{Name: "submission_ip_24h", Limit: 15, Window: 24 * time.Hour, Burst: 15}
+	SubmissionSubnetHourlyPolicy  = Policy{Name: "submission_subnet_1h", Limit: 20, Window: time.Hour, Burst: 20}
+	SubmissionGlobalHourlyPolicy  = Policy{Name: "submission_global_1h", Limit: 200, Window: time.Hour, Burst: 200}
 )
 
 func ValidatePolicy(p Policy) error {

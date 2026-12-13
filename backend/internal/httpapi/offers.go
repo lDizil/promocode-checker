@@ -40,6 +40,7 @@ func isPublicQueryOperation(name string) bool {
 		oas.ListPromoCodesOperation,
 		oas.ListOffersOperation,
 		oas.ListMerchantOffersOperation,
+		oas.CheckOfferDuplicateOperation,
 		oas.SearchCatalogOperation,
 		oas.SuggestSearchOperation:
 		return true

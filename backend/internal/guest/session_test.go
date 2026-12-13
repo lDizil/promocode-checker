@@ -473,3 +473,33 @@ func TestNewServiceValidationAndHelpers(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, int64(5), deleted)
 }
+
+func TestLookupAndPrepareCreate(t *testing.T) {
+	now := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
+	validToken := strings.Repeat("C", 42) + "A"
+	sessionID := uuid.MustParse("12345678-1234-4123-8123-1234567890ab")
+
+	svc, err := NewService(repoStub{
+		getFn: func(_ context.Context, hash []byte, gotNow time.Time) (Session, error) {
+			sum := HashToken(validToken)
+			assert.Equal(t, sum[:], hash)
+			assert.Equal(t, now, gotNow)
+			return Session{ID: sessionID, ExpiresAt: now.Add(time.Hour)}, nil
+		},
+	}, defaultTestConfig(func() time.Time { return now }))
+	require.NoError(t, err)
+
+	_, err = svc.Lookup(t.Context(), "invalid")
+	require.ErrorIs(t, err, ErrSessionNotFound)
+
+	got, err := svc.Lookup(t.Context(), validToken)
+	require.NoError(t, err)
+	assert.Equal(t, sessionID, got.ID)
+
+	prepared, err := svc.PrepareCreate()
+	require.NoError(t, err)
+	assert.True(t, ValidateRawToken(prepared.RawToken))
+	assert.Equal(t, HashToken(prepared.RawToken), prepared.TokenHash)
+	assert.Equal(t, now, prepared.Now)
+	assert.Equal(t, now.Add(90*24*time.Hour), prepared.ExpiresAt)
+}

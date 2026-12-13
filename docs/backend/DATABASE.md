@@ -1,6 +1,6 @@
 # Core DB
 
-[BR-782](https://goddev.myjetbrains.com/youtrack/issue/BR-782) · [BR-814](https://goddev.myjetbrains.com/youtrack/issue/BR-814) · [BR-819](https://goddev.myjetbrains.com/youtrack/issue/BR-819) · [BR-815](https://goddev.myjetbrains.com/youtrack/issue/BR-815) · [BR-818](https://goddev.myjetbrains.com/youtrack/issue/BR-818) · [Начальная миграция](../../backend/migrations/000001_core_schema.sql) · [Миграция админки магазинов](../../backend/migrations/000002_admin_merchants.sql) · [Миграция офферов и поиска](../../backend/migrations/000003_offers_and_search.sql) · [Миграция гостевых сессий](../../backend/migrations/000004_guest_sessions.sql) · [Миграция импорта открытых источников](../../backend/migrations/000005_open_sources_ingest.sql) · [Локальный запуск](../../backend/README.md)
+[BR-782](https://goddev.myjetbrains.com/youtrack/issue/BR-782) · [BR-814](https://goddev.myjetbrains.com/youtrack/issue/BR-814) · [BR-819](https://goddev.myjetbrains.com/youtrack/issue/BR-819) · [BR-815](https://goddev.myjetbrains.com/youtrack/issue/BR-815) · [BR-818](https://goddev.myjetbrains.com/youtrack/issue/BR-818) · [BR-817](https://goddev.myjetbrains.com/youtrack/issue/BR-817) · [Начальная миграция](../../backend/migrations/000001_core_schema.sql) · [Миграция админки магазинов](../../backend/migrations/000002_admin_merchants.sql) · [Миграция офферов и поиска](../../backend/migrations/000003_offers_and_search.sql) · [Миграция гостевых сессий](../../backend/migrations/000004_guest_sessions.sql) · [Миграция импорта открытых источников](../../backend/migrations/000005_open_sources_ingest.sql) · [Миграция приёма кодов и модерации](../../backend/migrations/000006_submissions_and_moderation.sql) · [Локальный запуск](../../backend/README.md)
 
 ```mermaid
 erDiagram
@@ -10,6 +10,10 @@ erDiagram
     INGEST_SOURCES ||..o{ INGEST_SOURCE_CHANGES : "ingest_source_id"
     PROMO_CODES ||..o{ PROMO_CHECKS : "promo_code_id"
     GUEST_SESSIONS |o..o{ PROMO_CHECKS : "guest_session_id"
+    GUEST_SESSIONS |o..o{ PROMO_SUBMISSIONS : "guest_session_id"
+    MERCHANTS |o..o{ PROMO_SUBMISSIONS : "merchant_id"
+    PROMO_CODES |o..o| PROMO_SUBMISSIONS : "promo_code_id"
+    USERS |o..o{ PROMO_SUBMISSIONS : "moderated_by_user_id"
     PROMO_CODES ||..o{ OFFER_HISTORY : "offer_id"
     MERCHANTS |o..o{ FEATURE_FLAGS : "scope_id при merchant"
     PROMO_CODES |o..o{ FEATURE_FLAGS : "scope_id при promo_code"
@@ -165,6 +169,33 @@ erDiagram
         text excerpt "NULL"
         text details "NULL"
     }
+
+    PROMO_SUBMISSIONS {
+        uuid id PK
+        uuid guest_session_id FK "NULL"
+        uuid merchant_id FK "NULL"
+        text submitted_merchant_name
+        text code
+        text benefit_note
+        boolean first_order_only
+        bigint min_order_minor "NULL"
+        text categories_note "NULL"
+        boolean app_only
+        timestamptz expires_at "NULL"
+        text source_kind
+        text source_url "NULL"
+        boolean self_checked
+        boolean not_personal
+        boolean is_personal_suspected
+        text personal_flag_reason "NULL"
+        text status
+        text rejection_reason "NULL"
+        uuid promo_code_id FK "NULL"
+        uuid moderated_by_user_id FK "NULL"
+        text moderated_by_subject "NULL"
+        timestamptz moderated_at "NULL"
+        timestamptz created_at
+    }
 ```
 
 Пометка `NULL` означает, что столбец необязателен. Внешние ключи не позволяют удалить магазин, пока на него ссылаются промокоды, или промокод, пока у него есть проверки. Магазины и коды с историей скрываем или переводим в архив (`merchants.archived_at`), а не физически удаляем. `feature_flags.scope_id` остаётся логической ссылкой: её таблицу определяет `scope`, а комбинация `(scope, scope_id, flag)` уникальна в том числе для глобальных записей без `scope_id`.
@@ -208,10 +239,11 @@ erDiagram
 ## Настройки и роли
 
 - `feature_flags`: один флаг на `global / merchant / promo_code` и конкретный ID, если область не глобальная. `visible` скрывает из публичных представлений без остановки фоновой работы, `check_button` управляет кнопкой, `auto_check` запрещает старт новых автопроверок. `false` любого применимого уровня сильнее локального `true`. Флаг не включает проверку, пока нет доступного способа. Изменения читаются напрямую из PostgreSQL без in-memory кеша и применяются без нового релиза.
-- `users`: ID учётной записи (`auth_subject`) и роль (`editor` / `admin`). Проверка роли выполняется в PostgreSQL на каждый запрос (смена роли или отзыв доступа вступают в силу немедленно, а `GET /ready` проверяет `SELECT`-доступ ко всем таблицам/представлениям и обязательным колонкам актуальной схемы, включая `merchants.archived_at`, `offer_history`, `guest_sessions`, `ingest_sources`, `ingest_source_changes`, `promo_codes.submitted_by_guest_session_id`, `promo_codes.source_adapter/source_key/external_id/raw_excerpt`, `promo_checks.guest_session_id`, `public_merchants.verification_enabled`, `public_promo_codes.verification_enabled`, `public_offers.effective_lifecycle`, `public_merchant_profiles.category_slug` и колонки `users`): `editor` редактирует каталог и вносит ручные результаты; `admin` дополнительно управляет магазинами в админке (`/api/v1/admin/merchants*`), флагами видимости/проверки, архивом и доступом. Посетитель без входа не получает запись в этой таблице.
+- `users`: ID учётной записи (`auth_subject`) и роль (`editor` / `admin`). Проверка роли выполняется в PostgreSQL на каждый запрос (смена роли или отзыв доступа вступают в силу немедленно, а `GET /ready` проверяет `SELECT`-доступ ко всем таблицам/представлениям и обязательным колонкам актуальной схемы, включая `merchants.archived_at`, `offer_history`, `guest_sessions`, `ingest_sources`, `ingest_source_changes`, `promo_submissions`, `promo_codes.submitted_by_guest_session_id`, `promo_codes.source_adapter/source_key/external_id/raw_excerpt`, `promo_checks.guest_session_id`, `public_merchants.verification_enabled`, `public_promo_codes.verification_enabled`, `public_offers.effective_lifecycle`, `public_merchant_profiles.category_slug` и колонки `users`): `editor` редактирует каталог, модерирует `promo_submissions`, создаёт магазины/офферы и вносит ручные результаты; `admin` дополнительно управляет видимостью, переключателями проверки, архивом магазинов (`/api/v1/admin/merchants*`) и доступом. Посетитель без входа не получает запись в этой таблице.
 
-## Гостевые сессии (без ПД)
+## Гостевые сессии и приём заявок (без ПД)
 
 - `guest_sessions` (`000004_guest_sessions.sql`): анонимные технические сессии без персональных данных (без email, телефона, User-Agent или открытого IP). В таблице хранится только 32-байтовый `SHA-256` хеш токена cookie `pc_guest`, а также `prev_token_hash` / `prev_token_expires_at` для 60-секундного grace-окна при конкурентной ротации токена.
-- `promo_codes.submitted_by_guest_session_id` и `promo_checks.guest_session_id`: необязательные внешние ключи на `guest_sessions (id)` с `ON DELETE SET NULL` и частичными индексами.
-- Фоновый сборщик мусора (GC) удаляет просроченные записи (`expires_at < now - 30d`) батчами с `FOR UPDATE SKIP LOCKED`, сохраняя историю промокодов и проверок.
+- `promo_codes.submitted_by_guest_session_id`, `promo_checks.guest_session_id` и `promo_submissions.guest_session_id`: необязательные внешние ключи на `guest_sessions (id)` с `ON DELETE SET NULL` и частичными индексами.
+- `promo_submissions` (`000006_submissions_and_moderation.sql`): очередь пользовательских отправок с подтверждением `not_personal` и эвристической отметкой `is_personal_suspected` / `personal_flag_reason` по ADR-02, жёстким потолком `2000` активных `pending`-заявок под `pg_advisory_xact_lock`, суточной 24h-квотой по `guest_session_id` (10 в сутки) и ленивым созданием новой `guest_session` в одной транзакции со вставкой заявки строго после прохождения валидации и лимитов. Модерация переводит статус `pending → published` (создавая `promo_codes` + `offer_history` `created`) либо `pending → rejected` (с обязательной причиной `rejection_reason`).
+- Фоновый сборщик мусора (GC) удаляет просроченные записи `guest_sessions` (`expires_at < now - 30d`) батчами с `FOR UPDATE SKIP LOCKED`, сохраняя историю промокодов, заявок и проверок.
