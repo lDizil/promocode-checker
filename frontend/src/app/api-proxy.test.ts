@@ -305,4 +305,70 @@ describe('proxyApiRequest', () => {
     expect(response?.status).toBe(502)
     expect(await response?.json()).toEqual({ error: 'upstream unavailable' })
   })
+
+  it('proxies same-origin POST /api/v1/submissions with 64 KiB bound, CSRF check, and pc_guest cookie isolation', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      new Response(JSON.stringify({ id: 'sub-1', status: 'pending', merchant_name: 'Shop', merchant_slug: null }), {
+        status: 201,
+        headers: {
+          'content-type': 'application/json',
+          'set-cookie': 'pc_guest=tok-123; Path=/; HttpOnly; Secure; SameSite=Lax',
+        },
+      }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    const payload = JSON.stringify({
+      merchant_name: 'Shop',
+      merchant_slug: null,
+      code: 'SAVE10',
+      value: '10%',
+      source_kind: 'site',
+      not_personal: true,
+    })
+    const ok = await proxyApiRequest(
+      new Request('http://127.0.0.1:3011/api/v1/submissions', {
+        method: 'POST',
+        headers: {
+          origin: 'http://127.0.0.1:3011',
+          'content-type': 'application/json',
+          cookie: 'session=secret; pc_guest=prev-tok',
+        },
+        body: payload,
+      }),
+      'http://127.0.0.1:8080',
+    )
+    expect(ok?.status).toBe(201)
+    expect(ok?.headers.get('set-cookie')).toContain('pc_guest=tok-123')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const [, init] = fetchMock.mock.calls[0]!
+    expect(new Headers(init?.headers).get('cookie')).toBe('pc_guest=prev-tok')
+
+    const getRes = await proxyApiRequest(
+      new Request('http://127.0.0.1:3011/api/v1/submissions'),
+      'http://127.0.0.1:8080',
+    )
+    expect(getRes?.status).toBe(405)
+    expect(getRes?.headers.get('allow')).toBe('POST')
+
+    const badOrigin = await proxyApiRequest(
+      new Request('http://127.0.0.1:3011/api/v1/submissions', {
+        method: 'POST',
+        headers: { origin: 'https://evil.example', 'content-type': 'application/json' },
+        body: payload,
+      }),
+      'http://127.0.0.1:8080',
+    )
+    expect(badOrigin?.status).toBe(403)
+
+    const tooLarge = await proxyApiRequest(
+      new Request('http://127.0.0.1:3011/api/v1/submissions', {
+        method: 'POST',
+        headers: { origin: 'http://127.0.0.1:3011', 'content-type': 'application/json' },
+        body: new Uint8Array(64 * 1024 + 1),
+      }),
+      'http://127.0.0.1:8080',
+    )
+    expect(tooLarge?.status).toBe(413)
+  })
 })

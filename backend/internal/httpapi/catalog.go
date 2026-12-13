@@ -158,12 +158,18 @@ func invalidBodyMessage(err error) string {
 	var fields []string
 	for _, field := range invalid.Fields {
 		switch field.Name {
-		case "name", "site_url", "description", "valid_from", "valid_until", "target_url", "visible", "enabled":
+		case "name", "site_url", "description", "valid_from", "valid_until", "target_url", "visible", "enabled",
+			"merchant_name", "merchant_slug", "code", "value", "source_kind", "self_checked", "not_personal",
+			"min_order", "expires_at", "source_url", "merchant_id", "offer_type", "category", "reason",
+			"status", "checked_at", "min_order_minor", "min_order_currency", "publication_status",
+			"available_in_rf", "clock_start", "logo_url", "reason_code":
 			fields = append(fields, field.Name)
-		case "benefit":
+		case "benefit", "discount":
 			fields = appendInvalidFields(fields, field, "kind", "value", "currency")
 		case "conditions":
-			fields = appendInvalidFields(fields, field, "customer_type", "platform", "min_order_minor", "min_order_currency", "include_products", "exclude_products")
+			fields = appendInvalidFields(fields, field, "customer_type", "platform", "min_order_minor", "min_order_currency", "include_products", "exclude_products", "requirements", "audience")
+		case "ad_marking":
+			fields = appendInvalidFields(fields, field, "advertiser", "inn", "erid")
 		// Required nested fields may be reported by the decoder without their parent.
 		case "kind":
 			fields = append(fields, "benefit.kind")
@@ -212,11 +218,14 @@ func invalidParamMessage(decode *ogenerrors.DecodeParamsError) string {
 	if !errors.As(decode, &param) {
 		return "invalid request"
 	}
+	if param.Name == "status" && decode.OperationName() == oas.ListAdminSubmissionsOperation {
+		return "status must be pending, published, or rejected"
+	}
 	if msg, ok := paramMessages[param.Name]; ok {
 		return msg
 	}
 	switch param.Name {
-	case "available_in_rf", "no_card", "no_foreign_card", "no_kyc", "no_phone", "forever", "reliable_only", "include_ended", "featured":
+	case "available_in_rf", "no_card", "no_foreign_card", "no_kyc", "no_phone", "forever", "reliable_only", "include_ended", "featured", "personal_suspected":
 		return param.Name + " must be a single boolean"
 	case "id":
 		return invalidIDParamMessage(decode.OperationName())
@@ -237,8 +246,12 @@ func invalidIDParamMessage(op string) string {
 		return "merchant ID must be a UUID"
 	case oas.GetPromoCodeOperation, oas.UpdatePromoCodeOperation, oas.HidePromoCodeOperation:
 		return "promo code ID must be a UUID"
-	case oas.GetOfferOperation:
+	case oas.GetOfferOperation, oas.RecordManualOfferCheckOperation:
 		return "offer ID must be a UUID"
+	case oas.GetAdminSubmissionOperation,
+		oas.PublishAdminSubmissionOperation,
+		oas.RejectAdminSubmissionOperation:
+		return "submission ID must be a UUID"
 	}
 	return "invalid request"
 }
@@ -249,7 +262,7 @@ func (h *handler) handleTransportError(ctx context.Context, w http.ResponseWrite
 }
 
 func (h *handler) catalogOperationErrors(req middleware.Request, next middleware.Next) (middleware.Response, error) {
-	if req.OperationName == oas.ListAdminMerchantsOperation && req.Raw.URL.RawQuery != "" {
+	if (req.OperationName == oas.ListAdminMerchantsOperation || req.OperationName == oas.ListAdminSubmissionsOperation) && req.Raw.URL.RawQuery != "" {
 		if _, err := url.ParseQuery(req.Raw.URL.RawQuery); err != nil {
 			return middleware.Response{}, errorDTO(http.StatusBadRequest, "invalid query string")
 		}
@@ -271,6 +284,10 @@ func (h *handler) catalogOperationErrors(req middleware.Request, next middleware
 		return response, errorDTO(http.StatusNotFound, "not found")
 	case errors.Is(err, catalog.ErrMerchantArchived):
 		return response, errorDTO(http.StatusConflict, "merchant is archived")
+	case errors.Is(err, catalog.ErrSubmissionAlreadyModerated):
+		return response, errorDTO(http.StatusConflict, "submission has already been moderated")
+	case errors.Is(err, catalog.ErrSubmissionQueueFull):
+		return response, errorDTO(http.StatusServiceUnavailable, "submission queue is full")
 	case errors.Is(err, catalog.ErrVerificationDisabled):
 		return response, errorDTO(http.StatusServiceUnavailable, catalog.VerificationUnavailableMessage)
 	default:

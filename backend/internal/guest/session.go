@@ -60,6 +60,15 @@ type ResolveResult struct {
 	RawToken     string
 }
 
+// PreparedSession holds freshly generated token material and lifecycle timestamps
+// so callers can persist a new guest session inside an existing database transaction.
+type PreparedSession struct {
+	RawToken  string
+	TokenHash [32]byte
+	Now       time.Time
+	ExpiresAt time.Time
+}
+
 type Config struct {
 	SessionTTL    time.Duration
 	TouchInterval time.Duration
@@ -150,6 +159,16 @@ func ValidateRawToken(raw string) bool {
 
 func HashToken(raw string) [32]byte {
 	return sha256.Sum256([]byte(raw))
+}
+
+// Lookup validates rawToken and loads the active session without modifying timestamps or rotating tokens.
+func (s *Service) Lookup(ctx context.Context, rawToken string) (Session, error) {
+	if !ValidateRawToken(rawToken) {
+		return Session{}, ErrSessionNotFound
+	}
+	now := s.cfg.Now().UTC()
+	hash := HashToken(rawToken)
+	return s.repo.GetGuestSessionByTokenHash(ctx, hash[:], now)
 }
 
 func (s *Service) Resolve(ctx context.Context, rawToken string) (ResolveResult, error) {
@@ -243,14 +262,28 @@ func (s *Service) rotate(ctx context.Context, sess Session, currentHash []byte, 
 	}, nil
 }
 
-func (s *Service) Create(ctx context.Context) (ResolveResult, error) {
+// PrepareCreate generates a new token and lifecycle timestamps without writing to storage.
+func (s *Service) PrepareCreate() (PreparedSession, error) {
 	rawToken, hash, err := s.generateToken()
+	if err != nil {
+		return PreparedSession{}, err
+	}
+	now := s.cfg.Now().UTC()
+	return PreparedSession{
+		RawToken:  rawToken,
+		TokenHash: hash,
+		Now:       now,
+		ExpiresAt: now.Add(s.cfg.SessionTTL),
+	}, nil
+}
+
+func (s *Service) Create(ctx context.Context) (ResolveResult, error) {
+	prepared, err := s.PrepareCreate()
 	if err != nil {
 		return ResolveResult{}, err
 	}
 
-	now := s.cfg.Now().UTC()
-	sess, err := s.repo.CreateGuestSession(ctx, hash[:], now, now.Add(s.cfg.SessionTTL))
+	sess, err := s.repo.CreateGuestSession(ctx, prepared.TokenHash[:], prepared.Now, prepared.ExpiresAt)
 	if err != nil {
 		return ResolveResult{}, err
 	}
@@ -258,7 +291,7 @@ func (s *Service) Create(ctx context.Context) (ResolveResult, error) {
 		Session:      sess,
 		Created:      true,
 		CookieAction: CookieActionSet,
-		RawToken:     rawToken,
+		RawToken:     prepared.RawToken,
 	}, nil
 }
 

@@ -57,11 +57,27 @@ type AdminMerchants interface {
 var _ AdminMerchants = (*catalog.AdminService)(nil)
 
 type GuestSessions interface {
+	Lookup(ctx context.Context, rawToken string) (guest.Session, error)
+	PrepareCreate() (guest.PreparedSession, error)
 	Resolve(ctx context.Context, rawToken string) (guest.ResolveResult, error)
 	Create(ctx context.Context) (guest.ResolveResult, error)
 }
 
 var _ GuestSessions = (*guest.Service)(nil)
+
+type Submissions interface {
+	CheckDuplicate(ctx context.Context, merchant, code string) (catalog.DuplicateCheckResult, error)
+	CreateSubmission(ctx context.Context, cmd catalog.CreateSubmissionCommand) (catalog.Submission, error)
+	ListAdminSubmissions(ctx context.Context, filter catalog.AdminSubmissionFilter) (catalog.AdminSubmissionPageResult, error)
+	GetAdminSubmission(ctx context.Context, id uuid.UUID) (catalog.Submission, error)
+	PublishSubmission(ctx context.Context, id uuid.UUID, input catalog.PublishSubmissionInput, actor catalog.ModerationActor) (catalog.PublishSubmissionResult, error)
+	RejectSubmission(ctx context.Context, id uuid.UUID, reason string, actor catalog.ModerationActor) (catalog.Submission, error)
+	CreateAdminMerchant(ctx context.Context, input catalog.CreateMerchantInput) (catalog.AdminMerchant, error)
+	CreateAdminOffer(ctx context.Context, input catalog.CreateOfferInput) (catalog.Offer, error)
+	RecordManualCheck(ctx context.Context, offerID uuid.UUID, input catalog.ManualCheckInput) (catalog.ManualCheckResult, error)
+}
+
+var _ Submissions = (*catalog.SubmissionService)(nil)
 
 type GuestCookieConfig struct {
 	Secure bool
@@ -71,6 +87,7 @@ type GuestCookieConfig struct {
 type Dependencies struct {
 	Catalog        Catalog
 	Offers         Offers
+	Submissions    Submissions
 	Writer         catalog.WriteRepository
 	AdminMerchants AdminMerchants
 	Auth           *auth.Authenticator
@@ -85,6 +102,7 @@ type Dependencies struct {
 type handler struct {
 	catalog        Catalog
 	offers         Offers
+	submissions    Submissions
 	writer         catalog.WriteRepository
 	adminMerchants AdminMerchants
 	guest          GuestSessions
@@ -129,6 +147,7 @@ func New(deps Dependencies) (http.Handler, error) {
 	h := &handler{
 		catalog:        deps.Catalog,
 		offers:         deps.Offers,
+		submissions:    deps.Submissions,
 		writer:         deps.Writer,
 		adminMerchants: deps.AdminMerchants,
 		guest:          deps.Guest,
@@ -228,7 +247,7 @@ func (h *handler) enforceRoutePolicy(
 			_ = writeJSON(w, http.StatusForbidden, oas.Error{Error: "cross-origin request rejected"})
 			return false, false
 		}
-		return false, h.allowRequest(w, r, routeName, guestEndpointChecks(ipKey, subnetKey))
+		return false, h.allowRequest(w, r, routeName, publicStatefulPostChecks(routeName, ipKey, subnetKey))
 	}
 	if isSearchOperation(routeName, r) {
 		return false, h.allowRequest(w, r, routeName, searchChecks(ipKey, subnetKey))
@@ -245,7 +264,7 @@ func prepareCatalogRequest(w http.ResponseWriter, r *http.Request, routeName str
 			return false
 		}
 	}
-	if (r.Method == http.MethodPatch || r.Method == http.MethodPut) && r.Body != nil && r.Body != http.NoBody {
+	if isBodyLimitOperation(r.Method, routeName) && r.Body != nil && r.Body != http.NoBody {
 		if r.Header.Get("Content-Type") == "" {
 			// Give a body without a media type the default octet-stream type so ogen returns 415.
 			r.Header = r.Header.Clone()

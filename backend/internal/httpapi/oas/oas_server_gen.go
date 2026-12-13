@@ -15,6 +15,34 @@ type Handler interface {
 	//
 	// POST /api/v1/admin/merchants/{id}/archive
 	ArchiveAdminMerchant(ctx context.Context, params ArchiveAdminMerchantParams) (ArchiveAdminMerchantRes, error)
+	// CheckOfferDuplicate implements checkOfferDuplicate operation.
+	//
+	// Проверка наличия активного опубликованного дубля
+	// промокода по магазину (UUID или название) и коду.
+	//
+	// GET /api/v1/offers/check-duplicate
+	CheckOfferDuplicate(ctx context.Context, params CheckOfferDuplicateParams) (CheckOfferDuplicateRes, error)
+	// CreateAdminMerchant implements createAdminMerchant operation.
+	//
+	// Создать новый магазин в каталоге (editor/admin).
+	//
+	// POST /api/v1/admin/merchants
+	CreateAdminMerchant(ctx context.Context, req *CreateMerchantRequest) (CreateAdminMerchantRes, error)
+	// CreateAdminOffer implements createAdminOffer operation.
+	//
+	// Создать новый оффер или промокод в каталоге (editor/admin).
+	//
+	// POST /api/v1/admin/offers
+	CreateAdminOffer(ctx context.Context, req *CreateOfferRequest) (CreateAdminOfferRes, error)
+	// CreateSubmission implements createSubmission operation.
+	//
+	// Публичная отправка предложенного пользователем
+	// промокода на модерацию. Лениво создаёт гостевую
+	// сессию pc_guest в одной транзакции при прохождении
+	// валидации и лимитов.
+	//
+	// POST /api/v1/submissions
+	CreateSubmission(ctx context.Context, req *SubmissionCreateRequest) (CreateSubmissionRes, error)
 	// EnsureGuestSession implements ensureGuestSession operation.
 	//
 	// Идемпотентная инициализация или подтверждение
@@ -28,6 +56,12 @@ type Handler interface {
 	//
 	// GET /api/v1/admin/merchants/{id}
 	GetAdminMerchant(ctx context.Context, params GetAdminMerchantParams) (GetAdminMerchantRes, error)
+	// GetAdminSubmission implements getAdminSubmission operation.
+	//
+	// Карточка заявки модерации.
+	//
+	// GET /api/v1/admin/submissions/{id}
+	GetAdminSubmission(ctx context.Context, params GetAdminSubmissionParams) (GetAdminSubmissionRes, error)
 	// GetMerchant implements getMerchant operation.
 	//
 	// GET /api/v1/merchants/{id}
@@ -56,6 +90,12 @@ type Handler interface {
 	//
 	// GET /api/v1/admin/merchants
 	ListAdminMerchants(ctx context.Context, params ListAdminMerchantsParams) (ListAdminMerchantsRes, error)
+	// ListAdminSubmissions implements listAdminSubmissions operation.
+	//
+	// Список заявок пользователей в очереди модерации.
+	//
+	// GET /api/v1/admin/submissions
+	ListAdminSubmissions(ctx context.Context, params ListAdminSubmissionsParams) (ListAdminSubmissionsRes, error)
 	// ListMerchantOffers implements listMerchantOffers operation.
 	//
 	// GET /api/v1/merchants/{id}/offers
@@ -72,6 +112,25 @@ type Handler interface {
 	//
 	// GET /api/v1/promocodes
 	ListPromoCodes(ctx context.Context, params ListPromoCodesParams) (ListPromoCodesRes, error)
+	// PublishAdminSubmission implements publishAdminSubmission operation.
+	//
+	// Опубликовать заявку в каталог (создаёт promo_codes и запись
+	// в offer_history).
+	//
+	// POST /api/v1/admin/submissions/{id}/publish
+	PublishAdminSubmission(ctx context.Context, req *PublishSubmissionRequest, params PublishAdminSubmissionParams) (PublishAdminSubmissionRes, error)
+	// RecordManualOfferCheck implements recordManualOfferCheck operation.
+	//
+	// Ручная фиксация результата проверки оффера (editor/admin).
+	//
+	// POST /api/v1/admin/offers/{id}/checks/manual
+	RecordManualOfferCheck(ctx context.Context, req *ManualCheckRequest, params RecordManualOfferCheckParams) (RecordManualOfferCheckRes, error)
+	// RejectAdminSubmission implements rejectAdminSubmission operation.
+	//
+	// Отклонить заявку с указанием причины.
+	//
+	// POST /api/v1/admin/submissions/{id}/reject
+	RejectAdminSubmission(ctx context.Context, req *RejectSubmissionRequest, params RejectAdminSubmissionParams) (RejectAdminSubmissionRes, error)
 	// SearchCatalog implements searchCatalog operation.
 	//
 	// GET /api/v1/search
