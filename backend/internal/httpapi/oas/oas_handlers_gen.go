@@ -417,6 +417,104 @@ func (s *Server) handleGetMerchantRequest(args [1]string, argsEscaped bool, w ht
 	}
 }
 
+// handleGetOfferRequest handles getOffer operation.
+//
+// GET /api/v1/offers/{id}
+func (s *Server) handleGetOfferRequest(args [1]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
+	// Set the matched route, so that instrumentation like otelhttp can use it
+	// as http.route.
+	r.Pattern = "/api/v1/offers/{id}"
+	statusWriter := &codeRecorder{ResponseWriter: w}
+	w = statusWriter
+	ctx := r.Context()
+
+	var (
+		err          error
+		opErrContext = ogenerrors.OperationContext{
+			Name: GetOfferOperation,
+			ID:   "getOffer",
+		}
+	)
+	params, err := decodeGetOfferParams(args, argsEscaped, r)
+	if err != nil {
+		err = &ogenerrors.DecodeParamsError{
+			OperationContext: opErrContext,
+			Err:              err,
+		}
+		if encodeErr := encodeErrorResponse(s.h.NewError(ctx, err), w); encodeErr != nil {
+			defer recordError("DecodeParams", err)
+		}
+		return
+	}
+
+	var rawBody []byte
+
+	var response GetOfferRes
+	if m := s.cfg.Middleware; m != nil {
+		mreq := middleware.Request{
+			Context:          ctx,
+			OperationName:    GetOfferOperation,
+			OperationSummary: "",
+			OperationID:      "getOffer",
+			Body:             nil,
+			RawBody:          rawBody,
+			Params: middleware.Parameters{
+				{
+					Name: "id",
+					In:   "path",
+				}: params.ID,
+			},
+			ParamsStruct: params,
+			Raw:          r,
+		}
+
+		type (
+			Request  = struct{}
+			Params   = GetOfferParams
+			Response = GetOfferRes
+		)
+		response, err = middleware.HookMiddleware[
+			Request,
+			Params,
+			Response,
+		](
+			m,
+			mreq,
+			unpackGetOfferParams,
+			func(ctx context.Context, request Request, params Params) (response Response, err error) {
+				response, err = s.h.GetOffer(ctx, params)
+				return response, err
+			},
+		)
+	} else {
+		response, err = s.h.GetOffer(ctx, params)
+	}
+	if err != nil {
+		if errRes, ok := errors.Into[*DefaultErrorStatusCodeWithHeaders](err); ok {
+			if err := encodeErrorResponse(errRes, w); err != nil {
+				defer recordError("Internal", err)
+			}
+			return
+		}
+		if errors.Is(err, ht.ErrNotImplemented) {
+			s.cfg.ErrorHandler(ctx, w, r, err)
+			return
+		}
+		if err := encodeErrorResponse(s.h.NewError(ctx, err), w); err != nil {
+			defer recordError("Internal", err)
+		}
+		return
+	}
+
+	if err := encodeGetOfferResponse(response, w); err != nil {
+		defer recordError("EncodeResponse", err)
+		if !errors.Is(err, ht.ErrInternalServerErrorResponse) {
+			s.cfg.ErrorHandler(ctx, w, r, err)
+		}
+		return
+	}
+}
+
 // handleGetPromoCodeRequest handles getPromoCode operation.
 //
 // GET /api/v1/promocodes/{id}
@@ -507,6 +605,84 @@ func (s *Server) handleGetPromoCodeRequest(args [1]string, argsEscaped bool, w h
 	}
 
 	if err := encodeGetPromoCodeResponse(response, w); err != nil {
+		defer recordError("EncodeResponse", err)
+		if !errors.Is(err, ht.ErrInternalServerErrorResponse) {
+			s.cfg.ErrorHandler(ctx, w, r, err)
+		}
+		return
+	}
+}
+
+// handleGetRecentOffersRequest handles getRecentOffers operation.
+//
+// GET /api/v1/offers/recent
+func (s *Server) handleGetRecentOffersRequest(args [0]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
+	// Set the matched route, so that instrumentation like otelhttp can use it
+	// as http.route.
+	r.Pattern = "/api/v1/offers/recent"
+	statusWriter := &codeRecorder{ResponseWriter: w}
+	w = statusWriter
+	ctx := r.Context()
+
+	var (
+		err error
+	)
+
+	var rawBody []byte
+
+	var response GetRecentOffersRes
+	if m := s.cfg.Middleware; m != nil {
+		mreq := middleware.Request{
+			Context:          ctx,
+			OperationName:    GetRecentOffersOperation,
+			OperationSummary: "",
+			OperationID:      "getRecentOffers",
+			Body:             nil,
+			RawBody:          rawBody,
+			Params:           middleware.Parameters{},
+			ParamsStruct:     nil,
+			Raw:              r,
+		}
+
+		type (
+			Request  = struct{}
+			Params   = struct{}
+			Response = GetRecentOffersRes
+		)
+		response, err = middleware.HookMiddleware[
+			Request,
+			Params,
+			Response,
+		](
+			m,
+			mreq,
+			nil,
+			func(ctx context.Context, request Request, params Params) (response Response, err error) {
+				response, err = s.h.GetRecentOffers(ctx)
+				return response, err
+			},
+		)
+	} else {
+		response, err = s.h.GetRecentOffers(ctx)
+	}
+	if err != nil {
+		if errRes, ok := errors.Into[*DefaultErrorStatusCodeWithHeaders](err); ok {
+			if err := encodeErrorResponse(errRes, w); err != nil {
+				defer recordError("Internal", err)
+			}
+			return
+		}
+		if errors.Is(err, ht.ErrNotImplemented) {
+			s.cfg.ErrorHandler(ctx, w, r, err)
+			return
+		}
+		if err := encodeErrorResponse(s.h.NewError(ctx, err), w); err != nil {
+			defer recordError("Internal", err)
+		}
+		return
+	}
+
+	if err := encodeGetRecentOffersResponse(response, w); err != nil {
 		defer recordError("EncodeResponse", err)
 		if !errors.Is(err, ht.ErrInternalServerErrorResponse) {
 			s.cfg.ErrorHandler(ctx, w, r, err)
@@ -963,6 +1139,176 @@ func (s *Server) handleListAdminMerchantsRequest(args [0]string, argsEscaped boo
 	}
 }
 
+// handleListMerchantOffersRequest handles listMerchantOffers operation.
+//
+// GET /api/v1/merchants/{id}/offers
+func (s *Server) handleListMerchantOffersRequest(args [1]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
+	// Set the matched route, so that instrumentation like otelhttp can use it
+	// as http.route.
+	r.Pattern = "/api/v1/merchants/{id}/offers"
+	statusWriter := &codeRecorder{ResponseWriter: w}
+	w = statusWriter
+	ctx := r.Context()
+
+	var (
+		err          error
+		opErrContext = ogenerrors.OperationContext{
+			Name: ListMerchantOffersOperation,
+			ID:   "listMerchantOffers",
+		}
+	)
+	params, err := decodeListMerchantOffersParams(args, argsEscaped, r)
+	if err != nil {
+		err = &ogenerrors.DecodeParamsError{
+			OperationContext: opErrContext,
+			Err:              err,
+		}
+		if encodeErr := encodeErrorResponse(s.h.NewError(ctx, err), w); encodeErr != nil {
+			defer recordError("DecodeParams", err)
+		}
+		return
+	}
+
+	var rawBody []byte
+
+	var response ListMerchantOffersRes
+	if m := s.cfg.Middleware; m != nil {
+		mreq := middleware.Request{
+			Context:          ctx,
+			OperationName:    ListMerchantOffersOperation,
+			OperationSummary: "",
+			OperationID:      "listMerchantOffers",
+			Body:             nil,
+			RawBody:          rawBody,
+			Params: middleware.Parameters{
+				{
+					Name: "id",
+					In:   "path",
+				}: params.ID,
+				{
+					Name: "limit",
+					In:   "query",
+				}: params.Limit,
+				{
+					Name: "offset",
+					In:   "query",
+				}: params.Offset,
+				{
+					Name: "type",
+					In:   "query",
+				}: params.Type,
+				{
+					Name: "kind",
+					In:   "query",
+				}: params.Kind,
+				{
+					Name: "customer_type",
+					In:   "query",
+				}: params.CustomerType,
+				{
+					Name: "min_order_max",
+					In:   "query",
+				}: params.MinOrderMax,
+				{
+					Name: "available_in_rf",
+					In:   "query",
+				}: params.AvailableInRf,
+				{
+					Name: "no_card",
+					In:   "query",
+				}: params.NoCard,
+				{
+					Name: "no_foreign_card",
+					In:   "query",
+				}: params.NoForeignCard,
+				{
+					Name: "no_kyc",
+					In:   "query",
+				}: params.NoKyc,
+				{
+					Name: "no_phone",
+					In:   "query",
+				}: params.NoPhone,
+				{
+					Name: "forever",
+					In:   "query",
+				}: params.Forever,
+				{
+					Name: "reliable_only",
+					In:   "query",
+				}: params.ReliableOnly,
+				{
+					Name: "audience",
+					In:   "query",
+				}: params.Audience,
+				{
+					Name: "lifecycle",
+					In:   "query",
+				}: params.Lifecycle,
+				{
+					Name: "include_ended",
+					In:   "query",
+				}: params.IncludeEnded,
+				{
+					Name: "search",
+					In:   "query",
+				}: params.Search,
+				{
+					Name: "sort",
+					In:   "query",
+				}: params.Sort,
+			},
+			ParamsStruct: params,
+			Raw:          r,
+		}
+
+		type (
+			Request  = struct{}
+			Params   = ListMerchantOffersParams
+			Response = ListMerchantOffersRes
+		)
+		response, err = middleware.HookMiddleware[
+			Request,
+			Params,
+			Response,
+		](
+			m,
+			mreq,
+			unpackListMerchantOffersParams,
+			func(ctx context.Context, request Request, params Params) (response Response, err error) {
+				response, err = s.h.ListMerchantOffers(ctx, params)
+				return response, err
+			},
+		)
+	} else {
+		response, err = s.h.ListMerchantOffers(ctx, params)
+	}
+	if err != nil {
+		if errRes, ok := errors.Into[*DefaultErrorStatusCodeWithHeaders](err); ok {
+			if err := encodeErrorResponse(errRes, w); err != nil {
+				defer recordError("Internal", err)
+			}
+			return
+		}
+		if errors.Is(err, ht.ErrNotImplemented) {
+			s.cfg.ErrorHandler(ctx, w, r, err)
+			return
+		}
+		if err := encodeErrorResponse(s.h.NewError(ctx, err), w); err != nil {
+			defer recordError("Internal", err)
+		}
+		return
+	}
+
+	if err := encodeListMerchantOffersResponse(response, w); err != nil {
+		defer recordError("EncodeResponse", err)
+		if !errors.Is(err, ht.ErrInternalServerErrorResponse) {
+			s.cfg.ErrorHandler(ctx, w, r, err)
+		}
+		return
+	}
+}
+
 // handleListMerchantsRequest handles listMerchants operation.
 //
 // GET /api/v1/merchants
@@ -1013,6 +1359,18 @@ func (s *Server) handleListMerchantsRequest(args [0]string, argsEscaped bool, w 
 					Name: "offset",
 					In:   "query",
 				}: params.Offset,
+				{
+					Name: "category",
+					In:   "query",
+				}: params.Category,
+				{
+					Name: "featured",
+					In:   "query",
+				}: params.Featured,
+				{
+					Name: "search",
+					In:   "query",
+				}: params.Search,
 			},
 			ParamsStruct: params,
 			Raw:          r,
@@ -1057,6 +1415,180 @@ func (s *Server) handleListMerchantsRequest(args [0]string, argsEscaped bool, w 
 	}
 
 	if err := encodeListMerchantsResponse(response, w); err != nil {
+		defer recordError("EncodeResponse", err)
+		if !errors.Is(err, ht.ErrInternalServerErrorResponse) {
+			s.cfg.ErrorHandler(ctx, w, r, err)
+		}
+		return
+	}
+}
+
+// handleListOffersRequest handles listOffers operation.
+//
+// GET /api/v1/offers
+func (s *Server) handleListOffersRequest(args [0]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
+	// Set the matched route, so that instrumentation like otelhttp can use it
+	// as http.route.
+	r.Pattern = "/api/v1/offers"
+	statusWriter := &codeRecorder{ResponseWriter: w}
+	w = statusWriter
+	ctx := r.Context()
+
+	var (
+		err          error
+		opErrContext = ogenerrors.OperationContext{
+			Name: ListOffersOperation,
+			ID:   "listOffers",
+		}
+	)
+	params, err := decodeListOffersParams(args, argsEscaped, r)
+	if err != nil {
+		err = &ogenerrors.DecodeParamsError{
+			OperationContext: opErrContext,
+			Err:              err,
+		}
+		if encodeErr := encodeErrorResponse(s.h.NewError(ctx, err), w); encodeErr != nil {
+			defer recordError("DecodeParams", err)
+		}
+		return
+	}
+
+	var rawBody []byte
+
+	var response ListOffersRes
+	if m := s.cfg.Middleware; m != nil {
+		mreq := middleware.Request{
+			Context:          ctx,
+			OperationName:    ListOffersOperation,
+			OperationSummary: "",
+			OperationID:      "listOffers",
+			Body:             nil,
+			RawBody:          rawBody,
+			Params: middleware.Parameters{
+				{
+					Name: "limit",
+					In:   "query",
+				}: params.Limit,
+				{
+					Name: "offset",
+					In:   "query",
+				}: params.Offset,
+				{
+					Name: "merchant_id",
+					In:   "query",
+				}: params.MerchantID,
+				{
+					Name: "type",
+					In:   "query",
+				}: params.Type,
+				{
+					Name: "kind",
+					In:   "query",
+				}: params.Kind,
+				{
+					Name: "category",
+					In:   "query",
+				}: params.Category,
+				{
+					Name: "customer_type",
+					In:   "query",
+				}: params.CustomerType,
+				{
+					Name: "min_order_max",
+					In:   "query",
+				}: params.MinOrderMax,
+				{
+					Name: "available_in_rf",
+					In:   "query",
+				}: params.AvailableInRf,
+				{
+					Name: "no_card",
+					In:   "query",
+				}: params.NoCard,
+				{
+					Name: "no_foreign_card",
+					In:   "query",
+				}: params.NoForeignCard,
+				{
+					Name: "no_kyc",
+					In:   "query",
+				}: params.NoKyc,
+				{
+					Name: "no_phone",
+					In:   "query",
+				}: params.NoPhone,
+				{
+					Name: "forever",
+					In:   "query",
+				}: params.Forever,
+				{
+					Name: "reliable_only",
+					In:   "query",
+				}: params.ReliableOnly,
+				{
+					Name: "audience",
+					In:   "query",
+				}: params.Audience,
+				{
+					Name: "lifecycle",
+					In:   "query",
+				}: params.Lifecycle,
+				{
+					Name: "include_ended",
+					In:   "query",
+				}: params.IncludeEnded,
+				{
+					Name: "search",
+					In:   "query",
+				}: params.Search,
+				{
+					Name: "sort",
+					In:   "query",
+				}: params.Sort,
+			},
+			ParamsStruct: params,
+			Raw:          r,
+		}
+
+		type (
+			Request  = struct{}
+			Params   = ListOffersParams
+			Response = ListOffersRes
+		)
+		response, err = middleware.HookMiddleware[
+			Request,
+			Params,
+			Response,
+		](
+			m,
+			mreq,
+			unpackListOffersParams,
+			func(ctx context.Context, request Request, params Params) (response Response, err error) {
+				response, err = s.h.ListOffers(ctx, params)
+				return response, err
+			},
+		)
+	} else {
+		response, err = s.h.ListOffers(ctx, params)
+	}
+	if err != nil {
+		if errRes, ok := errors.Into[*DefaultErrorStatusCodeWithHeaders](err); ok {
+			if err := encodeErrorResponse(errRes, w); err != nil {
+				defer recordError("Internal", err)
+			}
+			return
+		}
+		if errors.Is(err, ht.ErrNotImplemented) {
+			s.cfg.ErrorHandler(ctx, w, r, err)
+			return
+		}
+		if err := encodeErrorResponse(s.h.NewError(ctx, err), w); err != nil {
+			defer recordError("Internal", err)
+		}
+		return
+	}
+
+	if err := encodeListOffersResponse(response, w); err != nil {
 		defer recordError("EncodeResponse", err)
 		if !errors.Is(err, ht.ErrInternalServerErrorResponse) {
 			s.cfg.ErrorHandler(ctx, w, r, err)
@@ -1127,6 +1659,18 @@ func (s *Server) handleListPromoCodesRequest(args [0]string, argsEscaped bool, w
 					Name: "search",
 					In:   "query",
 				}: params.Search,
+				{
+					Name: "customer_type",
+					In:   "query",
+				}: params.CustomerType,
+				{
+					Name: "min_order_max",
+					In:   "query",
+				}: params.MinOrderMax,
+				{
+					Name: "sort",
+					In:   "query",
+				}: params.Sort,
 			},
 			ParamsStruct: params,
 			Raw:          r,
@@ -1171,6 +1715,176 @@ func (s *Server) handleListPromoCodesRequest(args [0]string, argsEscaped bool, w
 	}
 
 	if err := encodeListPromoCodesResponse(response, w); err != nil {
+		defer recordError("EncodeResponse", err)
+		if !errors.Is(err, ht.ErrInternalServerErrorResponse) {
+			s.cfg.ErrorHandler(ctx, w, r, err)
+		}
+		return
+	}
+}
+
+// handleSearchCatalogRequest handles searchCatalog operation.
+//
+// GET /api/v1/search
+func (s *Server) handleSearchCatalogRequest(args [0]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
+	// Set the matched route, so that instrumentation like otelhttp can use it
+	// as http.route.
+	r.Pattern = "/api/v1/search"
+	statusWriter := &codeRecorder{ResponseWriter: w}
+	w = statusWriter
+	ctx := r.Context()
+
+	var (
+		err          error
+		opErrContext = ogenerrors.OperationContext{
+			Name: SearchCatalogOperation,
+			ID:   "searchCatalog",
+		}
+	)
+	params, err := decodeSearchCatalogParams(args, argsEscaped, r)
+	if err != nil {
+		err = &ogenerrors.DecodeParamsError{
+			OperationContext: opErrContext,
+			Err:              err,
+		}
+		if encodeErr := encodeErrorResponse(s.h.NewError(ctx, err), w); encodeErr != nil {
+			defer recordError("DecodeParams", err)
+		}
+		return
+	}
+
+	var rawBody []byte
+
+	var response SearchCatalogRes
+	if m := s.cfg.Middleware; m != nil {
+		mreq := middleware.Request{
+			Context:          ctx,
+			OperationName:    SearchCatalogOperation,
+			OperationSummary: "",
+			OperationID:      "searchCatalog",
+			Body:             nil,
+			RawBody:          rawBody,
+			Params: middleware.Parameters{
+				{
+					Name: "q",
+					In:   "query",
+				}: params.Q,
+				{
+					Name: "limit",
+					In:   "query",
+				}: params.Limit,
+				{
+					Name: "offset",
+					In:   "query",
+				}: params.Offset,
+				{
+					Name: "type",
+					In:   "query",
+				}: params.Type,
+				{
+					Name: "kind",
+					In:   "query",
+				}: params.Kind,
+				{
+					Name: "category",
+					In:   "query",
+				}: params.Category,
+				{
+					Name: "customer_type",
+					In:   "query",
+				}: params.CustomerType,
+				{
+					Name: "min_order_max",
+					In:   "query",
+				}: params.MinOrderMax,
+				{
+					Name: "available_in_rf",
+					In:   "query",
+				}: params.AvailableInRf,
+				{
+					Name: "no_card",
+					In:   "query",
+				}: params.NoCard,
+				{
+					Name: "no_foreign_card",
+					In:   "query",
+				}: params.NoForeignCard,
+				{
+					Name: "no_kyc",
+					In:   "query",
+				}: params.NoKyc,
+				{
+					Name: "no_phone",
+					In:   "query",
+				}: params.NoPhone,
+				{
+					Name: "forever",
+					In:   "query",
+				}: params.Forever,
+				{
+					Name: "reliable_only",
+					In:   "query",
+				}: params.ReliableOnly,
+				{
+					Name: "audience",
+					In:   "query",
+				}: params.Audience,
+				{
+					Name: "lifecycle",
+					In:   "query",
+				}: params.Lifecycle,
+				{
+					Name: "include_ended",
+					In:   "query",
+				}: params.IncludeEnded,
+				{
+					Name: "sort",
+					In:   "query",
+				}: params.Sort,
+			},
+			ParamsStruct: params,
+			Raw:          r,
+		}
+
+		type (
+			Request  = struct{}
+			Params   = SearchCatalogParams
+			Response = SearchCatalogRes
+		)
+		response, err = middleware.HookMiddleware[
+			Request,
+			Params,
+			Response,
+		](
+			m,
+			mreq,
+			unpackSearchCatalogParams,
+			func(ctx context.Context, request Request, params Params) (response Response, err error) {
+				response, err = s.h.SearchCatalog(ctx, params)
+				return response, err
+			},
+		)
+	} else {
+		response, err = s.h.SearchCatalog(ctx, params)
+	}
+	if err != nil {
+		if errRes, ok := errors.Into[*DefaultErrorStatusCodeWithHeaders](err); ok {
+			if err := encodeErrorResponse(errRes, w); err != nil {
+				defer recordError("Internal", err)
+			}
+			return
+		}
+		if errors.Is(err, ht.ErrNotImplemented) {
+			s.cfg.ErrorHandler(ctx, w, r, err)
+			return
+		}
+		if err := encodeErrorResponse(s.h.NewError(ctx, err), w); err != nil {
+			defer recordError("Internal", err)
+		}
+		return
+	}
+
+	if err := encodeSearchCatalogResponse(response, w); err != nil {
 		defer recordError("EncodeResponse", err)
 		if !errors.Is(err, ht.ErrInternalServerErrorResponse) {
 			s.cfg.ErrorHandler(ctx, w, r, err)
@@ -1499,6 +2213,108 @@ func (s *Server) handleSetAdminMerchantVisibilityRequest(args [1]string, argsEsc
 	}
 
 	if err := encodeSetAdminMerchantVisibilityResponse(response, w); err != nil {
+		defer recordError("EncodeResponse", err)
+		if !errors.Is(err, ht.ErrInternalServerErrorResponse) {
+			s.cfg.ErrorHandler(ctx, w, r, err)
+		}
+		return
+	}
+}
+
+// handleSuggestSearchRequest handles suggestSearch operation.
+//
+// GET /api/v1/search/suggest
+func (s *Server) handleSuggestSearchRequest(args [0]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
+	// Set the matched route, so that instrumentation like otelhttp can use it
+	// as http.route.
+	r.Pattern = "/api/v1/search/suggest"
+	statusWriter := &codeRecorder{ResponseWriter: w}
+	w = statusWriter
+	ctx := r.Context()
+
+	var (
+		err          error
+		opErrContext = ogenerrors.OperationContext{
+			Name: SuggestSearchOperation,
+			ID:   "suggestSearch",
+		}
+	)
+	params, err := decodeSuggestSearchParams(args, argsEscaped, r)
+	if err != nil {
+		err = &ogenerrors.DecodeParamsError{
+			OperationContext: opErrContext,
+			Err:              err,
+		}
+		if encodeErr := encodeErrorResponse(s.h.NewError(ctx, err), w); encodeErr != nil {
+			defer recordError("DecodeParams", err)
+		}
+		return
+	}
+
+	var rawBody []byte
+
+	var response SuggestSearchRes
+	if m := s.cfg.Middleware; m != nil {
+		mreq := middleware.Request{
+			Context:          ctx,
+			OperationName:    SuggestSearchOperation,
+			OperationSummary: "",
+			OperationID:      "suggestSearch",
+			Body:             nil,
+			RawBody:          rawBody,
+			Params: middleware.Parameters{
+				{
+					Name: "q",
+					In:   "query",
+				}: params.Q,
+				{
+					Name: "limit",
+					In:   "query",
+				}: params.Limit,
+			},
+			ParamsStruct: params,
+			Raw:          r,
+		}
+
+		type (
+			Request  = struct{}
+			Params   = SuggestSearchParams
+			Response = SuggestSearchRes
+		)
+		response, err = middleware.HookMiddleware[
+			Request,
+			Params,
+			Response,
+		](
+			m,
+			mreq,
+			unpackSuggestSearchParams,
+			func(ctx context.Context, request Request, params Params) (response Response, err error) {
+				response, err = s.h.SuggestSearch(ctx, params)
+				return response, err
+			},
+		)
+	} else {
+		response, err = s.h.SuggestSearch(ctx, params)
+	}
+	if err != nil {
+		if errRes, ok := errors.Into[*DefaultErrorStatusCodeWithHeaders](err); ok {
+			if err := encodeErrorResponse(errRes, w); err != nil {
+				defer recordError("Internal", err)
+			}
+			return
+		}
+		if errors.Is(err, ht.ErrNotImplemented) {
+			s.cfg.ErrorHandler(ctx, w, r, err)
+			return
+		}
+		if err := encodeErrorResponse(s.h.NewError(ctx, err), w); err != nil {
+			defer recordError("Internal", err)
+		}
+		return
+	}
+
+	if err := encodeSuggestSearchResponse(response, w); err != nil {
 		defer recordError("EncodeResponse", err)
 		if !errors.Is(err, ht.ErrInternalServerErrorResponse) {
 			s.cfg.ErrorHandler(ctx, w, r, err)

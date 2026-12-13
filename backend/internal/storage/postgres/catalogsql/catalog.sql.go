@@ -135,20 +135,50 @@ func (q *Queries) ListMerchants(ctx context.Context, arg ListMerchantsParams) ([
 const listPromoCodes = `-- name: ListPromoCodes :many
 SELECT id, merchant_id, code, category, benefit_kind, benefit_value, currency, valid_from, valid_until, customer_type, platform, min_order_minor, min_order_currency, include_products, exclude_products, target_url, site_url, source_url, merchant_name, check_method, check_status, check_finished_at, check_customer_type, check_platform, verification_enabled FROM public_promo_codes
 WHERE ($1::uuid IS NULL OR merchant_id = $1::uuid)
-  AND ($2::text = '' OR category = $2::text)
+  AND (
+      $2::text = ''
+      OR category = $2::text
+      OR category LIKE (
+          replace(replace(replace($2::text, '\', '\\'), '%', '\%'), '_', '\_') || '/%'
+      ) ESCAPE '\'
+  )
   AND ($3::text = ''
        OR strpos(lower(code), lower($3::text)) > 0
        OR strpos(lower(merchant_name), lower($3::text)) > 0)
-ORDER BY merchant_name, code, id
-LIMIT $5::bigint OFFSET $4::bigint
+  AND (
+      $4::text = ''
+      OR ($4::text = 'new' AND customer_type IN ('all', 'new'))
+      OR ($4::text = 'existing' AND customer_type IN ('all', 'existing'))
+      OR ($4::text IN ('all', 'unknown') AND customer_type = $4::text)
+  )
+  AND ($5::bigint IS NULL OR min_order_minor IS NULL OR min_order_minor <= $5::bigint)
+ORDER BY
+    CASE WHEN $6::text = 'reliable' THEN
+        CASE check_status
+            WHEN 'applied' THEN 1
+            WHEN 'inconclusive' THEN 0
+            WHEN 'rejected' THEN -1
+            ELSE 0
+        END
+    END DESC NULLS LAST,
+    CASE WHEN $6::text = 'value' THEN COALESCE(benefit_value::numeric, 0) END DESC NULLS LAST,
+    CASE WHEN $6::text = 'fresh' THEN check_finished_at END DESC NULLS LAST,
+    CASE WHEN $6::text = 'expiring' THEN valid_until END ASC NULLS LAST,
+    merchant_name ASC,
+    code ASC,
+    id ASC
+LIMIT $8::bigint OFFSET $7::bigint
 `
 
 type ListPromoCodesParams struct {
-	MerchantID *uuid.UUID
-	Category   string
-	Search     string
-	PageOffset int64
-	PageSize   int64
+	MerchantID   *uuid.UUID
+	Category     string
+	Search       string
+	CustomerType string
+	MinOrderMax  *int64
+	Sort         string
+	PageOffset   int64
+	PageSize     int64
 }
 
 func (q *Queries) ListPromoCodes(ctx context.Context, arg ListPromoCodesParams) ([]PublicPromoCode, error) {
@@ -156,6 +186,9 @@ func (q *Queries) ListPromoCodes(ctx context.Context, arg ListPromoCodesParams) 
 		arg.MerchantID,
 		arg.Category,
 		arg.Search,
+		arg.CustomerType,
+		arg.MinOrderMax,
+		arg.Sort,
 		arg.PageOffset,
 		arg.PageSize,
 	)
@@ -203,6 +236,53 @@ func (q *Queries) ListPromoCodes(ctx context.Context, arg ListPromoCodesParams) 
 	return items, nil
 }
 
+const lockPromoCodeForUpdate = `-- name: LockPromoCodeForUpdate :one
+SELECT id, benefit_kind, COALESCE(benefit_value::text, '')::text AS benefit_value, currency,
+       customer_type, platform, min_order_minor, min_order_currency,
+       include_products, exclude_products, valid_from, valid_until, terms_updated_at
+FROM promo_codes
+WHERE id = $1
+  AND offer_type = 'promo_code'
+FOR UPDATE
+`
+
+type LockPromoCodeForUpdateRow struct {
+	ID               uuid.UUID
+	BenefitKind      *string
+	BenefitValue     string
+	Currency         *string
+	CustomerType     string
+	Platform         string
+	MinOrderMinor    *int64
+	MinOrderCurrency *string
+	IncludeProducts  []string
+	ExcludeProducts  []string
+	ValidFrom        *time.Time
+	ValidUntil       *time.Time
+	TermsUpdatedAt   time.Time
+}
+
+func (q *Queries) LockPromoCodeForUpdate(ctx context.Context, id uuid.UUID) (LockPromoCodeForUpdateRow, error) {
+	row := q.db.QueryRow(ctx, lockPromoCodeForUpdate, id)
+	var i LockPromoCodeForUpdateRow
+	err := row.Scan(
+		&i.ID,
+		&i.BenefitKind,
+		&i.BenefitValue,
+		&i.Currency,
+		&i.CustomerType,
+		&i.Platform,
+		&i.MinOrderMinor,
+		&i.MinOrderCurrency,
+		&i.IncludeProducts,
+		&i.ExcludeProducts,
+		&i.ValidFrom,
+		&i.ValidUntil,
+		&i.TermsUpdatedAt,
+	)
+	return i, err
+}
+
 const updateMerchant = `-- name: UpdateMerchant :execrows
 UPDATE merchants AS m
 SET name = COALESCE($1::text, m.name),
@@ -233,7 +313,7 @@ func (q *Queries) UpdateMerchant(ctx context.Context, arg UpdateMerchantParams) 
 	return result.RowsAffected(), nil
 }
 
-const updatePromoCode = `-- name: UpdatePromoCode :execrows
+const updatePromoCode = `-- name: UpdatePromoCode :one
 UPDATE promo_codes AS p
 SET benefit_kind = CASE WHEN $1::boolean THEN $2::text ELSE p.benefit_kind END,
     benefit_value = CASE WHEN $1::boolean THEN $3::numeric ELSE p.benefit_value END,
@@ -262,6 +342,8 @@ SET benefit_kind = CASE WHEN $1::boolean THEN $2::text ELSE p.benefit_kind END,
         ELSE p.terms_updated_at
     END
 WHERE p.id = $18
+  AND p.offer_type = 'promo_code'
+RETURNING p.id, p.terms_updated_at
 `
 
 type UpdatePromoCodeParams struct {
@@ -285,8 +367,13 @@ type UpdatePromoCodeParams struct {
 	ID               uuid.UUID
 }
 
-func (q *Queries) UpdatePromoCode(ctx context.Context, arg UpdatePromoCodeParams) (int64, error) {
-	result, err := q.db.Exec(ctx, updatePromoCode,
+type UpdatePromoCodeRow struct {
+	ID             uuid.UUID
+	TermsUpdatedAt time.Time
+}
+
+func (q *Queries) UpdatePromoCode(ctx context.Context, arg UpdatePromoCodeParams) (UpdatePromoCodeRow, error) {
+	row := q.db.QueryRow(ctx, updatePromoCode,
 		arg.SetBenefit,
 		arg.BenefitKind,
 		arg.BenefitValue,
@@ -306,8 +393,7 @@ func (q *Queries) UpdatePromoCode(ctx context.Context, arg UpdatePromoCodeParams
 		arg.TargetURL,
 		arg.ID,
 	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+	var i UpdatePromoCodeRow
+	err := row.Scan(&i.ID, &i.TermsUpdatedAt)
+	return i, err
 }

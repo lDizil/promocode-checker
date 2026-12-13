@@ -44,11 +44,11 @@
 
 Цель фазы: рабочий продакшн-сайт с реальным бэкендом, каталогом из партнёрских API, краудсорс-проверкой и админкой — без блокировки на разработку фермы.
 
-- [ ] **Реализовать слой хранения (`internal/storage`) и тестовые сиды** — репозитории на `pgxpool`, транзакции, начальные данные для локального запуска и `test`-стенда
-- [ ] **Реализовать Public REST API каталога и поиска** (11 эндпоинтов строго по Zod-DTO фронтенда):
-  - `GET /api/merchants` (`?category=&featured=`), `GET /api/merchants/:slug`, `GET /api/merchants/:slug/offers`
-  - `GET /api/offers` (`?category=&kind=&q=`), `GET /api/offers/recent`, `GET /api/offers/:id`
-  - `GET /api/search?q=`, `GET /api/search/suggest?q=`
+- [x] **Реализовать слой хранения (`internal/storage`) и тестовые сиды** (`BR-819`) — репозитории на `pgxpool`, транзакции, хранение всех типов офферов и `offer_history`, начальные данные для локального запуска и `test`-стенда (`backend/testdata/demo_catalog.sql`)
+- [~] **Реализовать Public REST API каталога и поиска** (`BR-819` на `/api/v1/*`; переключение фронтенда с `promocodes` на `/api/v1/offers*` и `/api/v1/search*` в следующих задачах):
+  - `GET /api/v1/merchants` (`?category=&featured=&search=`), `GET /api/v1/merchants/{id}`, `GET /api/v1/merchants/{id}/offers`
+  - `GET /api/v1/offers` (`?category=&kind=&type=&customer_type=&min_order_max=&available_in_rf=&sort=&search=`), `GET /api/v1/offers/recent`, `GET /api/v1/offers/{id}`
+  - `GET /api/v1/search?q=`, `GET /api/v1/search/suggest?q=` (+ совместимые `/api/v1/promocodes*`)
 - [ ] **Реализовать API отзывов и движок расчёта `Score`** — `POST /api/offers/:id/feedback`, привязка к гостевой сессии, rate-limit, пересчёт `score` (0–100), экспоненциальное затухание свежести, агрегация `fail_reasons`
 - [ ] **Реализовать приём присланных кодов (`Submission`) и проверку дублей** — `POST /api/submissions`, `GET /api/offers/check-duplicate`, очередь модерации
 - [~] **Реализовать админку каталога и управления магазинами** (`BR-814`):

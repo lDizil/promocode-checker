@@ -5,6 +5,7 @@ sql:
     queries:
       - internal/storage/postgres/catalog.sql
       - internal/storage/postgres/admin.sql
+      - internal/storage/postgres/offers.sql
     gen:
       go:
         package: catalogsql
@@ -24,7 +25,9 @@ sql:
           - db_type: "timestamptz"
             nullable: true
             go_type: {import: "time", type: "Time", pointer: true}
-          # Published rows require a category and benefit kind.
+          # Published rows require a category, benefit kind, and non-null code in public_promo_codes.
+          - column: "public_promo_codes.code"
+            go_type: "string"
           - column: "public_promo_codes.category"
             go_type: "string"
           - column: "public_promo_codes.benefit_kind"
@@ -51,3 +54,47 @@ sql:
             go_type: "bool"
           - column: "public_promo_codes.verification_enabled"
             go_type: "bool"
+          # public_offers view overrides for non-inferred expressions and lateral columns.
+          - column: "public_offers.merchant_logo_url"
+            go_type: {type: "string", pointer: true}
+          - column: "public_offers.benefit_kind"
+            go_type: "string"
+          - column: "public_offers.benefit_value"
+            go_type: {type: "string", pointer: true}
+          - column: "public_offers.valid_from"
+            go_type: {import: "time", type: "Time", pointer: true}
+          - column: "public_offers.valid_until"
+            go_type: {import: "time", type: "Time", pointer: true}
+          - column: "public_offers.ended_at"
+            go_type: {import: "time", type: "Time", pointer: true}
+          - column: "public_offers.source_seen_at"
+            go_type: {import: "time", type: "Time", pointer: true}
+          - column: "public_offers.effective_last_checked_at"
+            go_type: {import: "time", type: "Time", pointer: true}
+          - column: "public_offers.effective_verification_method"
+            go_type: {type: "string", pointer: true}
+          - column: "public_offers.check_status"
+            go_type: {type: "string", pointer: true}
+          - column: "public_offers.check_customer_type"
+            go_type: {type: "string", pointer: true}
+          - column: "public_offers.check_platform"
+            go_type: {type: "string", pointer: true}
+          - column: "public_offers.verification_enabled"
+            go_type: "bool"
+          - column: "public_offers.effective_lifecycle"
+            go_type: "string"
+          - column: "public_offers.category"
+            go_type: "string"
+          # public_merchant_profiles view overrides.
+          - column: "public_merchant_profiles.verification_enabled"
+            go_type: "bool"
+          - column: "public_merchant_profiles.logo_url"
+            go_type: {type: "string", pointer: true}
+          - column: "public_merchant_profiles.category_slug"
+            go_type: "string"
+          - column: "public_merchant_profiles.offer_count"
+            go_type: "int64"
+          - column: "public_merchant_profiles.updated_at"
+            go_type: {import: "time", type: "Time", pointer: true}
+          - column: "public_merchant_profiles.last_working_code_at"
+            go_type: {import: "time", type: "Time", pointer: true}

@@ -9,6 +9,13 @@ paths:
       parameters:
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Offset'
+        - $ref: '#/components/parameters/CategoryFilter'
+        - name: featured
+          in: query
+          description: Фильтр по признаку featured-магазина.
+          schema:
+            type: boolean
+        - $ref: '#/components/parameters/SearchFilter'
       responses:
         '200':
           description: Страница магазинов
@@ -99,28 +106,197 @@ paths:
           $ref: '#/components/responses/Error'
         default:
           $ref: '#/components/responses/DefaultError'
+  /api/v1/merchants/{id}/offers:
+    get:
+      operationId: listMerchantOffers
+      parameters:
+        - $ref: '#/components/parameters/ID'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+        - $ref: '#/components/parameters/OfferTypeFilter'
+        - $ref: '#/components/parameters/OfferKindFilter'
+        - $ref: '#/components/parameters/CustomerTypeFilter'
+        - $ref: '#/components/parameters/MinOrderMaxFilter'
+        - $ref: '#/components/parameters/AvailableInRFFilter'
+        - $ref: '#/components/parameters/NoCardFilter'
+        - $ref: '#/components/parameters/NoForeignCardFilter'
+        - $ref: '#/components/parameters/NoKYCFilter'
+        - $ref: '#/components/parameters/NoPhoneFilter'
+        - $ref: '#/components/parameters/ForeverFilter'
+        - $ref: '#/components/parameters/ReliableOnlyFilter'
+        - $ref: '#/components/parameters/AudienceFilter'
+        - $ref: '#/components/parameters/LifecycleFilter'
+        - $ref: '#/components/parameters/IncludeEndedFilter'
+        - $ref: '#/components/parameters/SearchFilter'
+        - $ref: '#/components/parameters/OfferSortFilter'
+      responses:
+        '200':
+          description: Страница офферов магазина с профилем магазина.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MerchantOffersPage'
+        '400':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/DefaultError'
+  /api/v1/offers:
+    get:
+      operationId: listOffers
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+        - $ref: '#/components/parameters/MerchantIDFilter'
+        - $ref: '#/components/parameters/OfferTypeFilter'
+        - $ref: '#/components/parameters/OfferKindFilter'
+        - $ref: '#/components/parameters/CategoryFilter'
+        - $ref: '#/components/parameters/CustomerTypeFilter'
+        - $ref: '#/components/parameters/MinOrderMaxFilter'
+        - $ref: '#/components/parameters/AvailableInRFFilter'
+        - $ref: '#/components/parameters/NoCardFilter'
+        - $ref: '#/components/parameters/NoForeignCardFilter'
+        - $ref: '#/components/parameters/NoKYCFilter'
+        - $ref: '#/components/parameters/NoPhoneFilter'
+        - $ref: '#/components/parameters/ForeverFilter'
+        - $ref: '#/components/parameters/ReliableOnlyFilter'
+        - $ref: '#/components/parameters/AudienceFilter'
+        - $ref: '#/components/parameters/LifecycleFilter'
+        - $ref: '#/components/parameters/IncludeEndedFilter'
+        - $ref: '#/components/parameters/SearchFilter'
+        - $ref: '#/components/parameters/OfferSortFilter'
+      responses:
+        '200':
+          description: Страница офферов с серверной фильтрацией и сортировкой.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OfferPage'
+        '400':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/DefaultError'
+  /api/v1/offers/recent:
+    get:
+      operationId: getRecentOffers
+      responses:
+        '200':
+          description: Недавно проверенные офферы и статистика каталога.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecentOffersResponse'
+        '500':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/DefaultError'
+  /api/v1/offers/{id}:
+    get:
+      operationId: getOffer
+      parameters:
+        - $ref: '#/components/parameters/ID'
+      responses:
+        '200':
+          description: Полная карточка оффера с историей изменений.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Offer'
+        '400':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/DefaultError'
+  /api/v1/search:
+    get:
+      operationId: searchCatalog
+      parameters:
+        - name: q
+          in: query
+          description: Поисковый запрос (до 100 символов после обрезки пробелов).
+          schema:
+            type: string
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+        - $ref: '#/components/parameters/OfferTypeFilter'
+        - $ref: '#/components/parameters/OfferKindFilter'
+        - $ref: '#/components/parameters/CategoryFilter'
+        - $ref: '#/components/parameters/CustomerTypeFilter'
+        - $ref: '#/components/parameters/MinOrderMaxFilter'
+        - $ref: '#/components/parameters/AvailableInRFFilter'
+        - $ref: '#/components/parameters/NoCardFilter'
+        - $ref: '#/components/parameters/NoForeignCardFilter'
+        - $ref: '#/components/parameters/NoKYCFilter'
+        - $ref: '#/components/parameters/NoPhoneFilter'
+        - $ref: '#/components/parameters/ForeverFilter'
+        - $ref: '#/components/parameters/ReliableOnlyFilter'
+        - $ref: '#/components/parameters/AudienceFilter'
+        - $ref: '#/components/parameters/LifecycleFilter'
+        - $ref: '#/components/parameters/IncludeEndedFilter'
+        - $ref: '#/components/parameters/OfferSortFilter'
+      responses:
+        '200':
+          description: Результаты поиска по магазинам и офферам.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SearchResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/DefaultError'
+  /api/v1/search/suggest:
+    get:
+      operationId: suggestSearch
+      parameters:
+        - name: q
+          in: query
+          description: Префикс/запрос автодополнения (до 100 символов после обрезки пробелов).
+          schema:
+            type: string
+        - name: limit
+          in: query
+          description: Максимальное число подсказок.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 20
+            default: 6
+      responses:
+        '200':
+          description: Подсказки автодополнения и исправление опечатки.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SearchSuggestResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/DefaultError'
   /api/v1/promocodes:
     get:
       operationId: listPromoCodes
       parameters:
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Offset'
-        - name: merchant_id
-          in: query
-          description: UUID магазина. Если параметр не передан, фильтр не применяется.
-          schema:
-            type: string
-            format: uuid
-        - name: category
-          in: query
-          description: Категория, до 64 символов после обрезки пробелов по краям.
-          schema:
-            type: string
-        - name: search
-          in: query
-          description: Буквальный поиск по коду или названию без учёта регистра, до 100 символов после обрезки пробелов по краям.
-          schema:
-            type: string
+        - $ref: '#/components/parameters/MerchantIDFilter'
+        - $ref: '#/components/parameters/CategoryFilter'
+        - $ref: '#/components/parameters/SearchFilter'
+        - $ref: '#/components/parameters/CustomerTypeFilter'
+        - $ref: '#/components/parameters/MinOrderMaxFilter'
+        - $ref: '#/components/parameters/OfferSortFilter'
       responses:
         '200':
           description: Страница промокодов
@@ -419,6 +595,130 @@ components:
         minimum: 0
         maximum: 10000
         default: 0
+    MerchantIDFilter:
+      name: merchant_id
+      in: query
+      description: UUID магазина. Если параметр не передан, фильтр не применяется.
+      schema:
+        type: string
+        format: uuid
+    OfferTypeFilter:
+      name: type
+      in: query
+      style: form
+      explode: true
+      description: Фильтр по типу оффера (допускается несколько значений).
+      schema:
+        type: array
+        items:
+          $ref: '#/components/schemas/OfferType'
+    OfferKindFilter:
+      name: kind
+      in: query
+      description: Групповой фильтр по виду оффера (code, sale, cashback, free).
+      schema:
+        $ref: '#/components/schemas/OfferKind'
+    CategoryFilter:
+      name: category
+      in: query
+      description: Категория (включая ветки вроде free/cloud), до 64 символов после обрезки пробелов по краям.
+      schema:
+        type: string
+    CustomerTypeFilter:
+      name: customer_type
+      in: query
+      description: Фильтр по типу клиента (unknown, all, new, existing).
+      schema:
+        $ref: '#/components/schemas/CustomerType'
+    MinOrderMaxFilter:
+      name: min_order_max
+      in: query
+      description: Максимальная сумма заказа пользователя в минимальных единицах валюты (возвращаются офферы с min_order_minor <= min_order_max или без порога).
+      schema:
+        type: integer
+        format: int64
+        minimum: 0
+    AvailableInRFFilter:
+      name: available_in_rf
+      in: query
+      description: Доступность из РФ (true скрывает недоступные; false возвращает только недоступные).
+      schema:
+        type: boolean
+    NoCardFilter:
+      name: no_card
+      in: query
+      description: Исключить офферы, требующие карту или зарубежную карту.
+      schema:
+        type: boolean
+    NoForeignCardFilter:
+      name: no_foreign_card
+      in: query
+      description: Исключить офферы, требующие зарубежную карту.
+      schema:
+        type: boolean
+    NoKYCFilter:
+      name: no_kyc
+      in: query
+      description: Исключить офферы, требующие KYC.
+      schema:
+        type: boolean
+    NoPhoneFilter:
+      name: no_phone
+      in: query
+      description: Исключить офферы, требующие номер телефона.
+      schema:
+        type: boolean
+    ForeverFilter:
+      name: forever
+      in: query
+      description: Только бессрочные офферы без даты окончания и срока действия.
+      schema:
+        type: boolean
+    ReliableOnlyFilter:
+      name: reliable_only
+      in: query
+      description: Только надёжные офферы (score >= 40 или последняя проверка applied).
+      schema:
+        type: boolean
+    AudienceFilter:
+      name: audience
+      in: query
+      style: form
+      explode: true
+      description: Фильтр по аудитории оффера (individual, student, business).
+      schema:
+        type: array
+        items:
+          $ref: '#/components/schemas/OfferAudience'
+    LifecycleFilter:
+      name: lifecycle
+      in: query
+      style: form
+      explode: true
+      description: Фильтр по статусу жизненного цикла (active, changed, expired, ended).
+      schema:
+        type: array
+        items:
+          $ref: '#/components/schemas/OfferLifecycle'
+    IncludeEndedFilter:
+      name: include_ended
+      in: query
+      description: Включать завершённые/истёкшие офферы (по умолчанию true, если не задан lifecycle).
+      schema:
+        type: boolean
+        default: true
+    SearchFilter:
+      name: search
+      in: query
+      description: Поиск по коду, заголовку, описанию или названию магазина без учёта регистра, до 100 символов после обрезки пробелов по краям.
+      schema:
+        type: string
+    OfferSortFilter:
+      name: sort
+      in: query
+      description: Порядок сортировки (reliable, value, fresh, expiring).
+      schema:
+        $ref: '#/components/schemas/OfferSort'
   responses:
     Error:
       description: Запрос не удалось обработать.
@@ -513,6 +813,34 @@ components:
           type: string
           description: Пустая строка, если у магазина нет безопасного HTTP(S)-адреса.
         description: { type: string }
+        slug: { type: string }
+        logo_url:
+          type: string
+          nullable: true
+        category: { type: string }
+        category_slug: { type: string }
+        offer_count:
+          type: integer
+          format: int64
+          minimum: 0
+        featured: { type: boolean }
+        updated_at:
+          type: string
+          format: date-time
+          nullable: true
+          x-ogen-time-format: '2006-01-02T15:04:05.999999999Z07:00'
+        how_to_apply:
+          type: array
+          items: { type: string }
+        faq:
+          type: array
+          items:
+            $ref: '#/components/schemas/MerchantFAQItem'
+        last_working_code_at:
+          type: string
+          format: date-time
+          nullable: true
+          x-ogen-time-format: '2006-01-02T15:04:05.999999999Z07:00'
         verification_enabled:
           type: boolean
           description: Доступна ли проверка промокодов для этого магазина.
@@ -552,6 +880,10 @@ components:
         limit: { type: integer }
         offset: { type: integer }
         has_more: { type: boolean }
+        total:
+          type: integer
+          format: int64
+          minimum: 0
     AdminMerchant:
       type: object
       additionalProperties: false
@@ -800,3 +1132,654 @@ components:
           $ref: '#/components/schemas/CustomerType'
         platform:
           $ref: '#/components/schemas/Platform'
+    OfferType:
+      type: string
+      enum: [promo_code, sale, cashback, free_credit, free_tier, trial, student, startup]
+    OfferKind:
+      type: string
+      enum: [code, sale, cashback, free]
+    OfferValueKind:
+      type: string
+      enum: [fixed, percent, credit, quota]
+    OfferRequirement:
+      type: string
+      enum: [card, foreign_card, phone, kyc, corporate_domain, student_status]
+    OfferAudience:
+      type: string
+      enum: [individual, student, business]
+    OfferAvailabilityStatus:
+      type: string
+      enum: [yes, partial, no]
+    ClockStart:
+      type: string
+      enum: [registration, activation]
+    OfferSourceKind:
+      type: string
+      enum: [partner_api, official_page, partner_channel, user_submission, user_forward]
+    VerificationMethod:
+      type: string
+      enum: [api, cart_test, crowd, manual]
+    CheckStatus:
+      type: string
+      enum: [applied, rejected, inconclusive]
+    OfferLifecycle:
+      type: string
+      enum: [active, changed, expired, ended]
+    OfferHistoryEventType:
+      type: string
+      enum: [created, terms_changed, verified, expired, ended, reactivated]
+    OfferHistoryState:
+      type: string
+      enum: [done, current]
+    OfferSort:
+      type: string
+      enum: [reliable, value, fresh, expiring]
+    OfferMerchant:
+      type: object
+      additionalProperties: false
+      required: [id, slug, name, site_url, logo_url]
+      properties:
+        id:
+          type: string
+          format: uuid
+        slug: { type: string }
+        name: { type: string }
+        site_url: { type: string }
+        logo_url:
+          type: string
+          nullable: true
+    OfferValue:
+      type: object
+      additionalProperties: false
+      required: [kind, amount, value, currency, duration_days, label]
+      properties:
+        kind:
+          $ref: '#/components/schemas/OfferValueKind'
+        amount:
+          type: number
+          format: double
+        value:
+          type: string
+          nullable: true
+          description: Десятичное значение выгоды строкой без потери точности.
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+          nullable: true
+        duration_days:
+          type: integer
+          minimum: 1
+          nullable: true
+        label:
+          type: string
+          nullable: true
+    OfferConditions:
+      type: object
+      additionalProperties: false
+      required:
+        - customer_type
+        - platform
+        - min_order
+        - min_order_minor
+        - min_order_currency
+        - categories_include
+        - categories_exclude
+        - stackable_with
+        - region_allow
+        - region_deny
+        - requirements
+      properties:
+        customer_type:
+          $ref: '#/components/schemas/CustomerType'
+        platform:
+          $ref: '#/components/schemas/Platform'
+        min_order:
+          type: number
+          format: double
+          nullable: true
+        min_order_minor:
+          type: integer
+          format: int64
+          minimum: 0
+          nullable: true
+        min_order_currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+          nullable: true
+        categories_include:
+          type: array
+          items: { type: string }
+        categories_exclude:
+          type: array
+          items: { type: string }
+        stackable_with:
+          type: array
+          nullable: true
+          items: { type: string }
+        region_allow:
+          type: array
+          items: { type: string }
+        region_deny:
+          type: array
+          items: { type: string }
+        requirements:
+          type: array
+          items:
+            $ref: '#/components/schemas/OfferRequirement'
+    OfferAvailability:
+      type: object
+      additionalProperties: false
+      required: [status, reason]
+      properties:
+        status:
+          $ref: '#/components/schemas/OfferAvailabilityStatus'
+        reason:
+          type: string
+          nullable: true
+    OfferSource:
+      type: object
+      additionalProperties: false
+      required: [kind, name, url, seen_at]
+      properties:
+        kind:
+          $ref: '#/components/schemas/OfferSourceKind'
+        name:
+          type: string
+          nullable: true
+        url:
+          type: string
+          nullable: true
+        seen_at:
+          type: string
+          format: date-time
+          nullable: true
+          x-ogen-time-format: '2006-01-02T15:04:05.999999999Z07:00'
+    AdMarking:
+      type: object
+      additionalProperties: false
+      required: [advertiser, inn, erid]
+      properties:
+        advertiser: { type: string }
+        inn: { type: string }
+        erid: { type: string }
+    FailReasonStat:
+      type: object
+      additionalProperties: false
+      required: [reason, count]
+      properties:
+        reason: { type: string }
+        count:
+          type: integer
+          minimum: 0
+    OfferCheckContext:
+      type: object
+      additionalProperties: false
+      required: [customer_type, platform]
+      properties:
+        customer_type:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/CustomerType'
+        platform:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/Platform'
+    OfferEligibility:
+      type: object
+      additionalProperties: false
+      required: [region, account_type, account_rule, duration, requirements_note]
+      properties:
+        region: { type: string }
+        account_type: { type: string }
+        account_rule: { type: string }
+        duration: { type: string }
+        requirements_note:
+          type: string
+          nullable: true
+    OfferHowToGetStep:
+      type: object
+      additionalProperties: false
+      required: [title, description]
+      properties:
+        title: { type: string }
+        description:
+          type: string
+          nullable: true
+    OfferVerification:
+      type: object
+      additionalProperties: false
+      required:
+        - last_checked_at
+        - method
+        - score
+        - success_7d
+        - fail_7d
+        - check_status
+        - check_context
+      properties:
+        last_checked_at:
+          type: string
+          format: date-time
+          nullable: true
+          x-ogen-time-format: '2006-01-02T15:04:05.999999999Z07:00'
+        method:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/VerificationMethod'
+        score:
+          type: integer
+          minimum: 0
+          maximum: 100
+          nullable: true
+        success_7d:
+          type: integer
+          minimum: 0
+        fail_7d:
+          type: integer
+          minimum: 0
+        check_status:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/CheckStatus'
+        check_context:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/OfferCheckContext'
+    OfferHistoryItem:
+      type: object
+      additionalProperties: false
+      required: [id, date, event_type, title, description, state]
+      properties:
+        id:
+          type: string
+          format: uuid
+        date:
+          type: string
+          format: date-time
+          x-ogen-time-format: '2006-01-02T15:04:05.999999999Z07:00'
+        event_type:
+          $ref: '#/components/schemas/OfferHistoryEventType'
+        title: { type: string }
+        description:
+          type: string
+          nullable: true
+        state:
+          $ref: '#/components/schemas/OfferHistoryState'
+        old_values:
+          type: object
+          additionalProperties: true
+        new_values:
+          type: object
+          additionalProperties: true
+    Offer:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - type
+        - merchant_id
+        - merchant
+        - title
+        - description_short
+        - mechanic_text
+        - code
+        - category
+        - category_slug
+        - value
+        - conditions
+        - availability
+        - starts_at
+        - expires_at
+        - ended_at
+        - clock_start
+        - after_end
+        - gotchas
+        - eligibility
+        - how_to_get
+        - fail_reasons
+        - audience
+        - source
+        - apply_url
+        - target_url
+        - ad_marking
+        - verification
+        - verification_enabled
+        - lifecycle
+        - changed_note
+        - history
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          $ref: '#/components/schemas/OfferType'
+        merchant_id:
+          type: string
+          format: uuid
+        merchant:
+          $ref: '#/components/schemas/OfferMerchant'
+        title: { type: string }
+        description_short:
+          type: string
+          nullable: true
+        mechanic_text:
+          type: string
+          nullable: true
+        code:
+          type: string
+          nullable: true
+        category: { type: string }
+        category_slug: { type: string }
+        value:
+          $ref: '#/components/schemas/OfferValue'
+        conditions:
+          $ref: '#/components/schemas/OfferConditions'
+        availability:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/OfferAvailability'
+        starts_at:
+          type: string
+          format: date-time
+          nullable: true
+          x-ogen-time-format: '2006-01-02T15:04:05.999999999Z07:00'
+        expires_at:
+          type: string
+          format: date-time
+          nullable: true
+          x-ogen-time-format: '2006-01-02T15:04:05.999999999Z07:00'
+        ended_at:
+          type: string
+          format: date-time
+          nullable: true
+          x-ogen-time-format: '2006-01-02T15:04:05.999999999Z07:00'
+        clock_start:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/ClockStart'
+        after_end:
+          type: string
+          nullable: true
+        gotchas:
+          type: array
+          items: { type: string }
+        eligibility:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/OfferEligibility'
+        how_to_get:
+          type: array
+          items:
+            $ref: '#/components/schemas/OfferHowToGetStep'
+        fail_reasons:
+          type: array
+          items:
+            $ref: '#/components/schemas/FailReasonStat'
+        audience:
+          type: array
+          items:
+            $ref: '#/components/schemas/OfferAudience'
+        source:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/OfferSource'
+        apply_url: { type: string }
+        target_url: { type: string }
+        ad_marking:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/AdMarking'
+        verification:
+          $ref: '#/components/schemas/OfferVerification'
+        verification_enabled: { type: boolean }
+        verification_message: { type: string }
+        lifecycle:
+          $ref: '#/components/schemas/OfferLifecycle'
+        changed_note:
+          type: string
+          nullable: true
+        history:
+          type: array
+          items:
+            $ref: '#/components/schemas/OfferHistoryItem'
+    OfferPage:
+      type: object
+      additionalProperties: false
+      required: [items, total, limit, offset, has_more]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Offer'
+        total:
+          type: integer
+          format: int64
+          minimum: 0
+        limit: { type: integer }
+        offset: { type: integer }
+        has_more: { type: boolean }
+    MerchantFAQItem:
+      type: object
+      additionalProperties: false
+      required: [question, answer]
+      properties:
+        question: { type: string }
+        answer: { type: string }
+    MerchantSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - slug
+        - name
+        - site_url
+        - logo_url
+        - category
+        - category_slug
+        - offer_count
+        - featured
+        - verification_enabled
+      properties:
+        id:
+          type: string
+          format: uuid
+        slug: { type: string }
+        name: { type: string }
+        site_url: { type: string }
+        logo_url:
+          type: string
+          nullable: true
+        category: { type: string }
+        category_slug: { type: string }
+        offer_count:
+          type: integer
+          format: int64
+          minimum: 0
+        featured: { type: boolean }
+        verification_enabled: { type: boolean }
+        verification_message: { type: string }
+    MerchantProfile:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - slug
+        - name
+        - site_url
+        - logo_url
+        - description
+        - category
+        - category_slug
+        - offer_count
+        - featured
+        - updated_at
+        - how_to_apply
+        - faq
+        - last_working_code_at
+        - verification_enabled
+      properties:
+        id:
+          type: string
+          format: uuid
+        slug: { type: string }
+        name: { type: string }
+        site_url: { type: string }
+        logo_url:
+          type: string
+          nullable: true
+        description:
+          type: string
+          nullable: true
+        category: { type: string }
+        category_slug: { type: string }
+        offer_count:
+          type: integer
+          format: int64
+          minimum: 0
+        featured: { type: boolean }
+        updated_at:
+          type: string
+          format: date-time
+          nullable: true
+          x-ogen-time-format: '2006-01-02T15:04:05.999999999Z07:00'
+        how_to_apply:
+          type: array
+          items: { type: string }
+        faq:
+          type: array
+          items:
+            $ref: '#/components/schemas/MerchantFAQItem'
+        last_working_code_at:
+          type: string
+          format: date-time
+          nullable: true
+          x-ogen-time-format: '2006-01-02T15:04:05.999999999Z07:00'
+        verification_enabled: { type: boolean }
+        verification_message: { type: string }
+    MerchantOffersPage:
+      type: object
+      additionalProperties: false
+      required: [merchant, items, total, limit, offset, has_more]
+      properties:
+        merchant:
+          $ref: '#/components/schemas/MerchantProfile'
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Offer'
+        total:
+          type: integer
+          format: int64
+          minimum: 0
+        limit: { type: integer }
+        offset: { type: integer }
+        has_more: { type: boolean }
+    RecentOffersStats:
+      type: object
+      additionalProperties: false
+      required: [verified_today, merchants_count]
+      properties:
+        verified_today:
+          type: integer
+          format: int64
+          minimum: 0
+        merchants_count:
+          type: integer
+          format: int64
+          minimum: 0
+    RecentOffersResponse:
+      type: object
+      additionalProperties: false
+      required: [stats, just_now, earlier_today]
+      properties:
+        stats:
+          $ref: '#/components/schemas/RecentOffersStats'
+        just_now:
+          type: array
+          items:
+            $ref: '#/components/schemas/Offer'
+        earlier_today:
+          type: array
+          items:
+            $ref: '#/components/schemas/Offer'
+    SearchSuggestKind:
+      type: string
+      enum: [merchant, category, query]
+    SearchSuggestItem:
+      type: object
+      additionalProperties: false
+      required: [kind, id, title, subtitle, slug, logo_url, category_slug, offer_count]
+      properties:
+        kind:
+          $ref: '#/components/schemas/SearchSuggestKind'
+        id: { type: string }
+        title: { type: string }
+        subtitle:
+          type: string
+          nullable: true
+        merchant_id:
+          type: string
+          format: uuid
+          nullable: true
+        slug:
+          type: string
+          nullable: true
+        logo_url:
+          type: string
+          nullable: true
+        category_slug:
+          type: string
+          nullable: true
+        offer_count:
+          type: integer
+          format: int64
+          minimum: 0
+          nullable: true
+    DidYouMean:
+      type: object
+      additionalProperties: false
+      required: [merchant_id, name, slug]
+      properties:
+        merchant_id:
+          type: string
+          format: uuid
+        name: { type: string }
+        slug: { type: string }
+    SearchSuggestResponse:
+      type: object
+      additionalProperties: false
+      required: [items, did_you_mean]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/SearchSuggestItem'
+        did_you_mean:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/DidYouMean'
+    SearchResponse:
+      type: object
+      additionalProperties: false
+      required: [query, merchants, offers, merchants_total, offers_total, limit, offset, has_more]
+      properties:
+        query: { type: string }
+        merchants:
+          type: array
+          items:
+            $ref: '#/components/schemas/MerchantSummary'
+        offers:
+          type: array
+          items:
+            $ref: '#/components/schemas/Offer'
+        merchants_total:
+          type: integer
+          format: int64
+          minimum: 0
+        offers_total:
+          type: integer
+          format: int64
+          minimum: 0
+        limit: { type: integer }
+        offset: { type: integer }
+        has_more: { type: boolean }
