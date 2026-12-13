@@ -153,18 +153,18 @@ func (h *handler) allowRequest(w http.ResponseWriter, r *http.Request, route str
 	return true
 }
 
-func (h *handler) checkAuthFailGuard(w http.ResponseWriter, r *http.Request, route, ipKey string) (bool, error) {
+func (h *handler) checkAuthFailGuard(w http.ResponseWriter, r *http.Request, route, ipKey string) bool {
 	dec, err := h.rateLimiter.Peek(r.Context(), authFailCheck(ipKey))
 	if err != nil {
 		h.logFailure(r.Context(), route, "rate limit peek failed", err)
 		_ = writeJSON(w, http.StatusInternalServerError, oas.Error{Error: "internal server error"})
-		return false, err
+		return false
 	}
 	if !dec.Allowed {
 		writeTooManyRequests(w, dec)
-		return false, nil
+		return false
 	}
-	return true, nil
+	return true
 }
 
 func writeTooManyRequests(w http.ResponseWriter, dec ratelimit.Decision) {
@@ -244,35 +244,48 @@ func authFailCheck(ipKey string) ratelimit.Check {
 	return ratelimit.Check{Scope: ratelimit.ScopeIP, Key: ipKey, Policy: ratelimit.AuthFailIPPolicy}
 }
 
+type operationPolicy uint8
+
+const (
+	opRead operationPolicy = iota
+	opProtected
+	opPublicStatefulPost
+	opSearch
+	opSearchIfQuery
+)
+
+var operationPolicies = map[string]operationPolicy{
+	oas.UpdateMerchantOperation:               opProtected,
+	oas.HideMerchantOperation:                 opProtected,
+	oas.UpdatePromoCodeOperation:              opProtected,
+	oas.HidePromoCodeOperation:                opProtected,
+	oas.ListAdminMerchantsOperation:           opProtected,
+	oas.GetAdminMerchantOperation:             opProtected,
+	oas.SetAdminMerchantVisibilityOperation:   opProtected,
+	oas.SetAdminMerchantVerificationOperation: opProtected,
+	oas.ArchiveAdminMerchantOperation:         opProtected,
+	oas.EnsureGuestSessionOperation:           opPublicStatefulPost,
+	oas.SearchCatalogOperation:                opSearch,
+	oas.SuggestSearchOperation:                opSearch,
+	oas.ListMerchantsOperation:                opSearchIfQuery,
+	oas.ListOffersOperation:                   opSearchIfQuery,
+	oas.ListMerchantOffersOperation:           opSearchIfQuery,
+	oas.ListPromoCodesOperation:               opSearchIfQuery,
+}
+
 func isProtectedOperation(name string) bool {
-	switch name {
-	case oas.UpdateMerchantOperation,
-		oas.HideMerchantOperation,
-		oas.UpdatePromoCodeOperation,
-		oas.HidePromoCodeOperation,
-		oas.ListAdminMerchantsOperation,
-		oas.GetAdminMerchantOperation,
-		oas.SetAdminMerchantVisibilityOperation,
-		oas.SetAdminMerchantVerificationOperation,
-		oas.ArchiveAdminMerchantOperation:
-		return true
-	default:
-		return false
-	}
+	return operationPolicies[name] == opProtected
 }
 
 func isPublicStatefulPostOperation(name string) bool {
-	return name == oas.EnsureGuestSessionOperation
+	return operationPolicies[name] == opPublicStatefulPost
 }
 
 func isSearchOperation(name string, r *http.Request) bool {
-	switch name {
-	case oas.SearchCatalogOperation, oas.SuggestSearchOperation:
+	switch operationPolicies[name] {
+	case opSearch:
 		return true
-	case oas.ListMerchantsOperation,
-		oas.ListOffersOperation,
-		oas.ListMerchantOffersOperation,
-		oas.ListPromoCodesOperation:
+	case opSearchIfQuery:
 		return strings.TrimSpace(r.URL.Query().Get("search")) != ""
 	default:
 		return false

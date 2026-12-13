@@ -212,6 +212,41 @@ describe('proxyApiRequest', () => {
     expect(res?.headers.get('ratelimit-policy')).toBe('30;w=60')
   })
 
+  it('forwards non-empty POST body with content-type, upstream Allow header, and trusts same-origin Sec-Fetch-Site behind TLS proxy', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: 'method not allowed' }), {
+        status: 405,
+        headers: {
+          'content-type': 'application/json',
+          allow: 'POST, OPTIONS',
+        },
+      }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    const payload = JSON.stringify({ probe: true })
+    const res = await proxyApiRequest(
+      new Request('http://127.0.0.1:3011/api/v1/guest/session', {
+        method: 'POST',
+        headers: {
+          origin: 'https://promocode.example',
+          'sec-fetch-site': 'same-origin',
+          'content-type': 'application/json',
+        },
+        body: payload,
+      }),
+      'http://127.0.0.1:8080',
+    )
+
+    expect(res?.status).toBe(405)
+    expect(res?.headers.get('allow')).toBe('POST, OPTIONS')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const [, init] = fetchMock.mock.calls[0]!
+    const forwardedHeaders = new Headers(init?.headers)
+    expect(forwardedHeaders.get('content-type')).toBe('application/json')
+    expect(new TextDecoder().decode(init?.body as Uint8Array)).toBe(payload)
+  })
+
   it('rejects cross-origin POST and payloads exceeding 64 KiB without calling fetch', async () => {
     const fetchSpy = vi.fn<typeof fetch>()
     vi.stubGlobal('fetch', fetchSpy)

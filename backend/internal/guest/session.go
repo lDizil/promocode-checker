@@ -174,7 +174,7 @@ func (s *Service) Resolve(ctx context.Context, rawToken string) (ResolveResult, 
 	clearPrev := sess.PrevTokenExpiresAt != nil && !sess.PrevTokenExpiresAt.After(now)
 
 	if !now.Before(sess.TokenRotatedAt.Add(s.cfg.RotateAfter)) {
-		return s.rotate(ctx, sess, hash[:], rawToken, now)
+		return s.rotate(ctx, sess, hash[:], now)
 	}
 
 	if !sess.ExpiresAt.After(now.Add(s.cfg.SessionTTL - s.cfg.RenewAfter)) {
@@ -206,7 +206,7 @@ func (s *Service) Resolve(ctx context.Context, rawToken string) (ResolveResult, 
 	}, nil
 }
 
-func (s *Service) rotate(ctx context.Context, sess Session, currentHash []byte, _ string, now time.Time) (ResolveResult, error) {
+func (s *Service) rotate(ctx context.Context, sess Session, currentHash []byte, now time.Time) (ResolveResult, error) {
 	newRaw, newHash, err := s.generateToken()
 	if err != nil {
 		return ResolveResult{}, err

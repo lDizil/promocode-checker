@@ -37,9 +37,7 @@ function isSameOriginPost(request: Request, url: URL): boolean {
   const secFetchSite = request.headers.get('sec-fetch-site')
   if (secFetchSite !== null) {
     const normalized = secFetchSite.trim().toLowerCase()
-    if (normalized !== 'same-origin' && normalized !== 'none') {
-      return false
-    }
+    return normalized === 'same-origin' || normalized === 'none'
   }
   const originHeader = request.headers.get('origin')
   if (originHeader !== null && originHeader.trim() !== url.origin) {

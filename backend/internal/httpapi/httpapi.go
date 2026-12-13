@@ -202,7 +202,7 @@ func (h *handler) catalogRoutes(server *oas.Server) http.HandlerFunc {
 		sw := &statusResponseWriter{ResponseWriter: w}
 		server.ServeHTTP(sw, req)
 		if sw.status == http.StatusUnauthorized || sw.status == http.StatusForbidden {
-			if _, err := h.rateLimiter.AllowAll(ctx, []ratelimit.Check{authFailCheck(ipKey)}); err != nil {
+			if _, err := h.rateLimiter.AllowAll(context.WithoutCancel(ctx), []ratelimit.Check{authFailCheck(ipKey)}); err != nil {
 				h.logFailure(ctx, route.Name(), "auth failure rate limit update failed", err)
 			}
 		}
@@ -221,8 +221,7 @@ func (h *handler) enforceRoutePolicy(
 		return false, h.allowRequest(w, r, "unmatched", readChecks(ipKey, subnetKey))
 	}
 	if isProtectedOperation(routeName) {
-		allowed, err := h.checkAuthFailGuard(w, r, routeName, ipKey)
-		return true, err == nil && allowed
+		return true, h.checkAuthFailGuard(w, r, routeName, ipKey)
 	}
 	if isPublicStatefulPostOperation(routeName) {
 		if err := cop.Check(r); err != nil {

@@ -190,7 +190,11 @@ func runGuestCleanupBatch(ctx context.Context, svc *guest.Service, logger *slog.
 		deleted, err := svc.CleanupExpired(cleanupCtx, guestGCRetention, guestGCBatchSize)
 		if err != nil {
 			if !errors.Is(err, context.Canceled) {
-				logger.ErrorContext(cleanupCtx, "guest session cleanup failed", "error_type", fmt.Sprintf("%T", err))
+				cause := err
+				for wrapped := errors.Unwrap(cause); wrapped != nil; wrapped = errors.Unwrap(cause) {
+					cause = wrapped
+				}
+				logger.ErrorContext(cleanupCtx, "guest session cleanup failed", "error_type", fmt.Sprintf("%T", cause))
 			}
 			return
 		}

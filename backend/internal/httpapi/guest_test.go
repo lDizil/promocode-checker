@@ -269,6 +269,18 @@ func TestEnsureGuestSessionRenewAndRotateReissuesCookie(t *testing.T) {
 	tok1 := wRotate.Result().Cookies()[0].Value
 	assert.True(t, guest.ValidateRawToken(tok1))
 	assert.NotEqual(t, tok0, tok1)
+
+	// Advance past 90-day TTL -> valid-format expired cookie falls back to creating a fresh session (201 + new Set-Cookie).
+	curNow = curNow.Add(91 * 24 * time.Hour)
+	reqExpired := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/v1/guest/session", http.NoBody)
+	addTestGuestCookie(reqExpired, tok1)
+	wExpired := httptest.NewRecorder()
+	h.ServeHTTP(wExpired, reqExpired)
+	require.Equal(t, http.StatusCreated, wExpired.Code)
+	require.Len(t, wExpired.Result().Cookies(), 1)
+	tok2 := wExpired.Result().Cookies()[0].Value
+	assert.True(t, guest.ValidateRawToken(tok2))
+	assert.NotEqual(t, tok1, tok2)
 }
 
 func TestEnsureGuestSessionCrossOriginRejectedWithoutBurningQuota(t *testing.T) {
@@ -562,6 +574,60 @@ func TestAuthFailGuardTwoPhaseLimiting(t *testing.T) {
 	h.ServeHTTP(wBlocked, reqBlocked)
 	assertTooManyRequests(t, wBlocked, "20;w=300", 20)
 	assert.Equal(t, lookupsBefore, authLookupCalls, "blocked IP must not hit DB user lookup")
+}
+
+func TestAuthFailGuardDebitsOnCanceledContext(t *testing.T) {
+	now := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
+	limiter, err := ratelimit.NewMemoryLimiter(1000, time.Minute, func() time.Time { return now })
+	require.NoError(t, err)
+	defer limiter.Close()
+
+	var cancelReq context.CancelFunc
+	store := userStoreStub{
+		lookup: func(_ context.Context, _ string) (auth.User, error) {
+			if cancelReq != nil {
+				cancelReq()
+			}
+			return auth.User{ID: testEditorAcctID, AuthSubject: testEditorSub, Role: auth.RoleEditor}, nil
+		},
+	}
+	authenticator, err := auth.NewAuthenticator(auth.Config{
+		TokenSecret: testHTTPJWTSecret,
+		Users:       store,
+		Now:         func() time.Time { return now },
+	})
+	require.NoError(t, err)
+
+	editorTok, err := auth.SignHS256Token(testHTTPJWTSecret, testEditorSub, now.Add(time.Hour))
+	require.NoError(t, err)
+
+	h, err := New(Dependencies{
+		Writer:         writerStub{},
+		AdminMerchants: adminMerchantsStub{},
+		Auth:           authenticator,
+		RateLimiter:    limiter,
+	})
+	require.NoError(t, err)
+
+	const ip = "198.51.100.88:5555"
+	for range 20 {
+		reqCtx, cancel := context.WithCancel(t.Context())
+		cancelReq = cancel
+		req := httptest.NewRequestWithContext(reqCtx, http.MethodGet, "/api/v1/admin/merchants", http.NoBody)
+		req.RemoteAddr = ip
+		req.Header.Set("Authorization", "Bearer "+editorTok)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		cancel()
+		require.Equal(t, http.StatusForbidden, w.Code)
+	}
+
+	reqBlocked := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/admin/merchants", http.NoBody)
+	reqBlocked.RemoteAddr = ip
+	reqBlocked.Header.Set("Authorization", "Bearer "+editorTok)
+	wBlocked := httptest.NewRecorder()
+	h.ServeHTTP(wBlocked, reqBlocked)
+	assertTooManyRequests(t, wBlocked, "20;w=300", 20)
 }
 
 func TestGuestSessionAndRateLimitLogsLeakNothingSensitive(t *testing.T) {

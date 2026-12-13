@@ -157,21 +157,18 @@ func (m *MemoryLimiter) Peek(ctx context.Context, check Check) (Decision, error)
 			return Decision{}, err
 		}
 	}
-	if err := ValidatePolicy(check.Policy); err != nil {
+	prep, err := m.prepareCheck(check)
+	if err != nil {
 		return Decision{}, err
 	}
 
-	interval := check.Policy.Window / time.Duration(check.Policy.Limit)
-	tau := time.Duration(check.Policy.Burst-1) * interval
-	key := m.bucketKey(check.Scope, check.Policy.Name, check.Key)
-	sh := &m.shards[int(key[0]&(numShards-1))]
-
+	sh := &m.shards[prep.shardIdx]
 	sh.mu.Lock()
-	storedTAT, exists := sh.entries[key]
+	storedTAT, exists := sh.entries[prep.key]
 	sh.mu.Unlock()
 
 	nowNs := m.now().UTC().UnixNano()
-	dec, _ := evaluateGCRA(check.Policy, interval, tau, nowNs, storedTAT, exists, true)
+	dec, _ := evaluateGCRA(check.Policy, prep.interval, prep.tau, nowNs, storedTAT, exists, true)
 	return dec, nil
 }
 
@@ -200,13 +197,33 @@ func (m *MemoryLimiter) cleanup(nowNs int64) {
 	for i := range numShards {
 		sh := &m.shards[i]
 		sh.mu.Lock()
-		for k, tat := range sh.entries {
-			if tat <= nowNs {
-				delete(sh.entries, k)
-			}
-		}
+		evictExpired(sh, nowNs)
 		sh.mu.Unlock()
 	}
+}
+
+func evictExpired(sh *shard, nowNs int64) {
+	for k, tat := range sh.entries {
+		if tat <= nowNs {
+			delete(sh.entries, k)
+		}
+	}
+}
+
+func (m *MemoryLimiter) prepareCheck(c Check) (preparedCheck, error) {
+	if err := ValidatePolicy(c.Policy); err != nil {
+		return preparedCheck{}, err
+	}
+	interval := c.Policy.Window / time.Duration(c.Policy.Limit)
+	tau := time.Duration(c.Policy.Burst-1) * interval
+	key := m.bucketKey(c.Scope, c.Policy.Name, c.Key)
+	return preparedCheck{
+		check:    c,
+		key:      key,
+		shardIdx: int(key[0] & (numShards - 1)),
+		interval: interval,
+		tau:      tau,
+	}, nil
 }
 
 func (m *MemoryLimiter) prepareChecks(checks []Check) ([]preparedCheck, []int, error) {
@@ -214,23 +231,13 @@ func (m *MemoryLimiter) prepareChecks(checks []Check) ([]preparedCheck, []int, e
 	shardOrder := make([]int, 0, len(checks))
 
 	for i, c := range checks {
-		if err := ValidatePolicy(c.Policy); err != nil {
+		prep, err := m.prepareCheck(c)
+		if err != nil {
 			return nil, nil, err
 		}
-		interval := c.Policy.Window / time.Duration(c.Policy.Limit)
-		tau := time.Duration(c.Policy.Burst-1) * interval
-		key := m.bucketKey(c.Scope, c.Policy.Name, c.Key)
-		idx := int(key[0] & (numShards - 1))
-
-		prepared[i] = preparedCheck{
-			check:    c,
-			key:      key,
-			shardIdx: idx,
-			interval: interval,
-			tau:      tau,
-		}
-		if !slices.Contains(shardOrder, idx) {
-			shardOrder = append(shardOrder, idx)
+		prepared[i] = prep
+		if !slices.Contains(shardOrder, prep.shardIdx) {
+			shardOrder = append(shardOrder, prep.shardIdx)
 		}
 	}
 
@@ -244,11 +251,7 @@ func (m *MemoryLimiter) setShardEntry(sh *shard, key [16]byte, tat, nowNs int64)
 		return
 	}
 	if len(sh.entries) >= m.maxPerShard {
-		for k, existingTAT := range sh.entries {
-			if existingTAT <= nowNs {
-				delete(sh.entries, k)
-			}
-		}
+		evictExpired(sh, nowNs)
 	}
 	if len(sh.entries) >= m.maxPerShard {
 		var (
