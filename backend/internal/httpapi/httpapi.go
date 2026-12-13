@@ -265,6 +265,26 @@ func (h *handler) enforceRoutePolicy(
 	return r, false, h.allowRequest(w, r, routeName, readChecks(ipKey, subnetKey))
 }
 
+func isBodyLimitOperation(method, routeName string) bool {
+	if method == http.MethodPatch || method == http.MethodPut {
+		return true
+	}
+	if method != http.MethodPost {
+		return false
+	}
+	switch routeName {
+	case oas.CreateSubmissionOperation,
+		oas.PublishAdminSubmissionOperation,
+		oas.RejectAdminSubmissionOperation,
+		oas.CreateAdminMerchantOperation,
+		oas.CreateAdminOfferOperation,
+		oas.RecordManualOfferCheckOperation:
+		return true
+	default:
+		return false
+	}
+}
+
 func prepareCatalogRequest(w http.ResponseWriter, r *http.Request, routeName string, matched bool) bool {
 	if r.Method == http.MethodGet && r.URL.RawQuery != "" && matched && isPublicQueryOperation(routeName) {
 		// The generated query decoder uses URL.Query, which discards malformed pairs.

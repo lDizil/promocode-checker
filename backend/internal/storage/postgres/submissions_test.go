@@ -350,10 +350,12 @@ func TestAdminSubmissionsListPublishAndRejectPostgres(t *testing.T) {
 	// Publishing into an archived merchant is rejected with ErrMerchantArchived and keeps submission pending.
 	publishBase := catalog.PublishSubmissionInput{
 		MerchantID: &merchantID,
-		OfferType:  "promo_code",
-		Code:       new("STYLE20"),
-		Category:   "fashion",
-		Benefit:    catalog.OfferBenefitInput{Kind: "percent", Value: new("20")},
+		OfferCoreInput: catalog.OfferCoreInput{
+			OfferType: "promo_code",
+			Code:      new("STYLE20"),
+			Category:  "fashion",
+			Benefit:   catalog.OfferBenefitInput{Kind: "percent", Value: new("20")},
+		},
 		Conditions: &catalog.OfferConditionsInput{CustomerType: "all", Platform: "both"},
 		OfferDetails: catalog.OfferDetails{
 			Title: new("Скидка 20% в Lamoda"),
@@ -436,10 +438,12 @@ func TestAdminSubmissionConcurrentModerationPostgres(t *testing.T) {
 	wg.Go(func() {
 		<-start
 		_, pubErr := store.PublishSubmission(ctx, sub.ID, catalog.PublishSubmissionInput{
-			OfferType:  "promo_code",
-			Code:       new("CONC10"),
-			Category:   "groceries",
-			Benefit:    catalog.OfferBenefitInput{Kind: "percent", Value: new("10")},
+			OfferCoreInput: catalog.OfferCoreInput{
+				OfferType: "promo_code",
+				Code:      new("CONC10"),
+				Category:  "groceries",
+				Benefit:   catalog.OfferBenefitInput{Kind: "percent", Value: new("10")},
+			},
 			Conditions: &catalog.OfferConditionsInput{CustomerType: "all", Platform: "both"},
 		}, catalog.ModerationActor{Subject: "static-admin"})
 		errs <- pubErr
@@ -492,26 +496,30 @@ func TestAdminCreateMerchantOfferAndManualCheckPostgres(t *testing.T) {
 
 	// ADR-02: published personal offer is rejected by DB constraint.
 	_, err = db.store.CreateAdminOffer(db.ctx, catalog.CreateOfferInput{
-		MerchantID:        merchant.ID,
-		OfferType:         "promo_code",
-		Code:              new("PERS10"),
-		Category:          "groceries",
-		Benefit:           catalog.OfferBenefitInput{Kind: "percent", Value: new("10")},
+		MerchantID: merchant.ID,
+		OfferCoreInput: catalog.OfferCoreInput{
+			OfferType:  "promo_code",
+			Code:       new("PERS10"),
+			Category:   "groceries",
+			Benefit:    catalog.OfferBenefitInput{Kind: "percent", Value: new("10")},
+			IsPersonal: true,
+		},
 		Conditions:        catalog.OfferConditionsInput{CustomerType: "all", Platform: "both"},
-		IsPersonal:        true,
 		PublicationStatus: catalog.PublicationStatusPublished,
 	})
 	require.ErrorIs(t, err, catalog.ErrInvalidInput)
 
 	// Personal check_only offer is allowed.
 	checkOnly, err := db.store.CreateAdminOffer(db.ctx, catalog.CreateOfferInput{
-		MerchantID:        merchant.ID,
-		OfferType:         "promo_code",
-		Code:              new("CHK10"),
-		Category:          "groceries",
-		Benefit:           catalog.OfferBenefitInput{Kind: "percent", Value: new("10")},
+		MerchantID: merchant.ID,
+		OfferCoreInput: catalog.OfferCoreInput{
+			OfferType:  "promo_code",
+			Code:       new("CHK10"),
+			Category:   "groceries",
+			Benefit:    catalog.OfferBenefitInput{Kind: "percent", Value: new("10")},
+			IsPersonal: true,
+		},
 		Conditions:        catalog.OfferConditionsInput{CustomerType: "all", Platform: "both"},
-		IsPersonal:        true,
 		PublicationStatus: catalog.PublicationStatusCheckOnly,
 	})
 	require.NoError(t, err)
@@ -525,11 +533,13 @@ func TestAdminCreateMerchantOfferAndManualCheckPostgres(t *testing.T) {
 
 	// Published non-personal offer logs offer_history.
 	offer, err := db.store.CreateAdminOffer(db.ctx, catalog.CreateOfferInput{
-		MerchantID:        merchant.ID,
-		OfferType:         "promo_code",
-		Code:              new("FRESH15"),
-		Category:          "groceries",
-		Benefit:           catalog.OfferBenefitInput{Kind: "percent", Value: new("15")},
+		MerchantID: merchant.ID,
+		OfferCoreInput: catalog.OfferCoreInput{
+			OfferType: "promo_code",
+			Code:      new("FRESH15"),
+			Category:  "groceries",
+			Benefit:   catalog.OfferBenefitInput{Kind: "percent", Value: new("15")},
+		},
 		Conditions:        catalog.OfferConditionsInput{CustomerType: "new", Platform: "app"},
 		PublicationStatus: catalog.PublicationStatusPublished,
 	})
@@ -651,11 +661,13 @@ func TestAdminCreateMerchantOfferAndManualCheckPostgres(t *testing.T) {
 	require.ErrorIs(t, err, catalog.ErrMerchantArchived)
 
 	_, err = db.store.CreateAdminOffer(db.ctx, catalog.CreateOfferInput{
-		MerchantID:        merchant.ID,
-		OfferType:         "promo_code",
-		Code:              new("ARCH10"),
-		Category:          "groceries",
-		Benefit:           catalog.OfferBenefitInput{Kind: "percent", Value: new("10")},
+		MerchantID: merchant.ID,
+		OfferCoreInput: catalog.OfferCoreInput{
+			OfferType: "promo_code",
+			Code:      new("ARCH10"),
+			Category:  "groceries",
+			Benefit:   catalog.OfferBenefitInput{Kind: "percent", Value: new("10")},
+		},
 		Conditions:        catalog.OfferConditionsInput{CustomerType: "all", Platform: "both"},
 		PublicationStatus: catalog.PublicationStatusPublished,
 	})

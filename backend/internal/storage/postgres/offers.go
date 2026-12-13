@@ -477,7 +477,20 @@ func mapOfferValue(row catalogsql.PublicOffer) catalog.OfferValue {
 	}
 }
 
-func mapOfferConditions(row catalogsql.PublicOffer) catalog.OfferConditions {
+type offerConditionsInput struct {
+	CustomerType     string
+	Platform         string
+	MinOrderMinor    *int64
+	MinOrderCurrency *string
+	IncludeProducts  []string
+	ExcludeProducts  []string
+	StackableWith    []string
+	RegionAllow      []string
+	RegionDeny       []string
+	Requirements     []string
+}
+
+func buildOfferConditions(row offerConditionsInput) catalog.OfferConditions {
 	var minOrder *float64
 	if row.MinOrderMinor != nil {
 		currency := "RUB"
@@ -506,6 +519,21 @@ func mapOfferConditions(row catalogsql.PublicOffer) catalog.OfferConditions {
 		RegionDeny:        nonNilStrings(row.RegionDeny),
 		Requirements:      nonNilStrings(row.Requirements),
 	}
+}
+
+func mapOfferConditions(row catalogsql.PublicOffer) catalog.OfferConditions {
+	return buildOfferConditions(offerConditionsInput{
+		CustomerType:     row.CustomerType,
+		Platform:         row.Platform,
+		MinOrderMinor:    row.MinOrderMinor,
+		MinOrderCurrency: row.MinOrderCurrency,
+		IncludeProducts:  row.IncludeProducts,
+		ExcludeProducts:  row.ExcludeProducts,
+		StackableWith:    row.StackableWith,
+		RegionAllow:      row.RegionAllow,
+		RegionDeny:       row.RegionDeny,
+		Requirements:     row.Requirements,
+	})
 }
 
 func mapOfferAvailability(row catalogsql.PublicOffer) *catalog.OfferAvailability {

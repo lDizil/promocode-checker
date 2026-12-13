@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -85,14 +84,6 @@ func (s adminCatalogStub) CreateAdminOffer(ctx context.Context, input catalog.Cr
 
 func (s adminCatalogStub) RecordManualCheck(ctx context.Context, offerID uuid.UUID, input catalog.ManualCheckInput) (catalog.ManualCheckResult, error) {
 	return s.recordManualCheck(ctx, offerID, input)
-}
-
-type failingReader struct {
-	err error
-}
-
-func (r failingReader) Read([]byte) (int, error) {
-	return 0, r.err
 }
 
 func validSubmissionJSON(merchantSlug *string, code string) string {
@@ -619,14 +610,14 @@ func TestStaffSubmissionAndManualRoutesRBACAndTransportLimits(t *testing.T) {
 
 	for _, route := range staffRoutes {
 		// Anonymous -> 401 and unread body.
-		reqAnon := httptest.NewRequestWithContext(t.Context(), route.method, route.target, failingReader{err: errors.New("body read forbidden")})
+		reqAnon := httptest.NewRequestWithContext(t.Context(), route.method, route.target, unreadRequestBody{t: t})
 		wAnon := httptest.NewRecorder()
 		h.ServeHTTP(wAnon, reqAnon)
 		require.Equal(t, http.StatusUnauthorized, wAnon.Code, "%s %s", route.method, route.target)
 		assert.Equal(t, "Bearer", wAnon.Header().Get("WWW-Authenticate"))
 
 		// Unknown user JWT -> 403 and unread body.
-		reqMissing := httptest.NewRequestWithContext(t.Context(), route.method, route.target, failingReader{err: errors.New("body read forbidden")})
+		reqMissing := httptest.NewRequestWithContext(t.Context(), route.method, route.target, unreadRequestBody{t: t})
 		reqMissing.Header.Set("Authorization", "Bearer "+tokens.missing)
 		wMissing := httptest.NewRecorder()
 		h.ServeHTTP(wMissing, reqMissing)
@@ -654,25 +645,7 @@ func TestStaffSubmissionAndManualRoutesRBACAndTransportLimits(t *testing.T) {
 
 func newSubmissionStaffTestHandler(t *testing.T, sub Submissions, adminCat AdminCatalog) (http.Handler, jwtTestTokens) {
 	t.Helper()
-	store := userStoreStub{
-		lookup: func(_ context.Context, subject string) (auth.User, error) {
-			switch subject {
-			case testAdminSub:
-				return auth.User{ID: testAdminAccountID, AuthSubject: testAdminSub, Role: auth.RoleAdmin}, nil
-			case testEditorSub:
-				return auth.User{ID: testEditorAcctID, AuthSubject: testEditorSub, Role: auth.RoleEditor}, nil
-			default:
-				return auth.User{}, auth.ErrUserNotFound
-			}
-		},
-	}
-	authenticator, err := auth.NewAuthenticator(auth.Config{
-		StaticAdminToken: testAdminToken,
-		TokenSecret:      testHTTPJWTSecret,
-		Users:            store,
-		Now:              func() time.Time { return testHTTPNow },
-	})
-	require.NoError(t, err)
+	authenticator, tokens := newTestAuthAndTokens(t)
 
 	h, err := New(Dependencies{
 		Submissions:    sub,
@@ -683,13 +656,7 @@ func newSubmissionStaffTestHandler(t *testing.T, sub Submissions, adminCat Admin
 	})
 	require.NoError(t, err)
 
-	adminTok, err := auth.SignHS256Token(testHTTPJWTSecret, testAdminSub, testHTTPNow.Add(time.Hour))
-	require.NoError(t, err)
-	editorTok, err := auth.SignHS256Token(testHTTPJWTSecret, testEditorSub, testHTTPNow.Add(time.Hour))
-	require.NoError(t, err)
-	missingTok, err := auth.SignHS256Token(testHTTPJWTSecret, testMissingSub, testHTTPNow.Add(time.Hour))
-	require.NoError(t, err)
-	return h, jwtTestTokens{admin: adminTok, editor: editorTok, missing: missingTok}
+	return h, tokens
 }
 
 func testSubmissionGuestConfig(nowFn func() time.Time) guest.Config {

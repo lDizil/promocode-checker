@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"math/big"
 	"net/url"
 	"regexp"
 	"slices"
@@ -24,27 +23,16 @@ const (
 	SubmissionStatusPublished = "published"
 	SubmissionStatusRejected  = "rejected"
 
-	CheckStatusApplied      = "applied"
-	CheckStatusRejected     = "rejected"
-	CheckStatusInconclusive = "inconclusive"
-
-	PublicationStatusPublished = "published"
-	PublicationStatusCheckOnly = "check_only"
-	PublicationStatusPending   = "pending"
-
-	offerTypePromoCode      = "promo_code"
-	maxSubmissionValueLen   = 120
-	maxSubmissionNoteLen    = 500
-	maxOfferCodeLen         = 64
-	maxOfferTitleLen        = 300
-	maxOfferTextLen         = 1000
-	maxFAQItems             = 20
-	maxHowToApplySteps      = 20
-	maxHowToGetSteps        = 20
-	maxGotchas              = 30
-	maxListTagItems         = 50
-	maxMinOrderRub          = 1_000_000_000.0
-	checkedAtClockSkewGrace = 5 * time.Second
+	offerTypePromoCode    = "promo_code"
+	maxSubmissionValueLen = 120
+	maxSubmissionNoteLen  = 500
+	maxOfferCodeLen       = 64
+	maxOfferTitleLen      = 300
+	maxOfferTextLen       = 1000
+	maxHowToGetSteps      = 20
+	maxGotchas            = 30
+	maxListTagItems       = 50
+	maxMinOrderRub        = 1_000_000_000.0
 )
 
 var (
@@ -54,15 +42,11 @@ var (
 	submissionCodePattern         = regexp.MustCompile(`^[A-Z0-9_-]{3,32}$`)
 	adminOfferCodePattern         = regexp.MustCompile(`^[A-Z0-9_-]{2,64}$`)
 	innPattern                    = regexp.MustCompile(`^\d{10}(\d{2})?$`)
-	relativeLogoURLPattern        = regexp.MustCompile(`^/[a-zA-Z0-9/._-]+$`)
 	asciiPersonalTokenPattern     = regexp.MustCompile(`(^|[^a-z])(personal|one[-_ ]?time|single[-_ ]?use)([^a-z]|$)`)
 	validSubmissionSources        = []string{"telegram", "email", "site", "blogger", "other"}
 	validSubmissionStatuses       = []string{SubmissionStatusPending, SubmissionStatusPublished, SubmissionStatusRejected}
-	validManualCheckStatuses      = []string{CheckStatusApplied, CheckStatusRejected, CheckStatusInconclusive}
-	validAdminOfferPubStatuses    = []string{PublicationStatusPublished, PublicationStatusCheckOnly, PublicationStatusPending}
 	validAvailabilityStatuses     = []string{"yes", "partial", "no"}
 	validClockStarts              = []string{"registration", "activation"}
-	validOfferSourceKinds         = []string{"partner_api", "official_page", "partner_channel", "user_submission", "user_forward"}
 	validRequirements             = []string{"card", "foreign_card", "phone", "kyc", "corporate_domain", "student_status"}
 	ruPersonalSubstrings          = []string{
 		"персональн",
@@ -242,18 +226,27 @@ type OfferDetails struct {
 	AdMarking          *AdMarking
 }
 
-type PublishSubmissionInput struct {
-	MerchantID *uuid.UUID
+type OfferCoreInput struct {
 	OfferType  string
 	Code       *string
 	Category   string
 	Benefit    OfferBenefitInput
+	IsPersonal bool
+	IsOneTime  bool
+}
+
+type offerCorePolicy struct {
+	forbidPersonal bool
+	allowNilCode   bool
+}
+
+type PublishSubmissionInput struct {
+	MerchantID *uuid.UUID
+	OfferCoreInput
 	Conditions *OfferConditionsInput
 	ValidFrom  Change[*time.Time]
 	ValidUntil Change[*time.Time]
 	SourceURL  Change[*string]
-	IsPersonal bool
-	IsOneTime  bool
 	OfferDetails
 }
 
@@ -476,11 +469,14 @@ func (s *SubmissionService) RejectSubmission(
 }
 
 func normalizePublishInput(input PublishSubmissionInput) (PublishSubmissionInput, error) {
-	var err error
-	input.OfferType, input.Category, input.Benefit, err = normalizeOfferCore(&input.Code, input.OfferType, input.Category, input.Benefit, input.IsPersonal, input.IsOneTime, true, true)
+	core, err := normalizeOfferCore(input.OfferCoreInput, offerCorePolicy{
+		forbidPersonal: true,
+		allowNilCode:   true,
+	})
 	if err != nil {
 		return PublishSubmissionInput{}, err
 	}
+	input.OfferCoreInput = core
 	if input.Conditions != nil {
 		cond, condErr := normalizeOfferConditions(*input.Conditions)
 		if condErr != nil {
@@ -502,34 +498,27 @@ func normalizePublishInput(input PublishSubmissionInput) (PublishSubmissionInput
 	return input, nil
 }
 
-func normalizeOfferCore(
-	code **string,
-	offerType, category string,
-	benefit OfferBenefitInput,
-	isPersonal, isOneTime, forbidPersonal, allowNilCode bool,
-) (outType, outCategory string, outBenefit OfferBenefitInput, err error) {
-	outType = offerType
-	if outType == "" {
-		outType = offerTypePromoCode
+func normalizeOfferCore(core OfferCoreInput, policy offerCorePolicy) (OfferCoreInput, error) {
+	if core.OfferType == "" {
+		core.OfferType = offerTypePromoCode
 	}
-	if !slices.Contains(validOfferTypes, outType) {
-		return "", "", OfferBenefitInput{}, validationError("offer_type contains an unsupported value")
+	if !slices.Contains(validOfferTypes, core.OfferType) {
+		return OfferCoreInput{}, validationError("offer_type contains an unsupported value")
 	}
-	if forbidPersonal && (isPersonal || isOneTime) {
-		return "", "", OfferBenefitInput{}, validationError("personal and one-time codes cannot be published")
+	if policy.forbidPersonal && (core.IsPersonal || core.IsOneTime) {
+		return OfferCoreInput{}, validationError("personal and one-time codes cannot be published")
 	}
-	if codeErr := normalizeOptionalOfferCode(code, allowNilCode); codeErr != nil {
-		return "", "", OfferBenefitInput{}, codeErr
+	if err := normalizeOptionalOfferCode(&core.Code, policy.allowNilCode); err != nil {
+		return OfferCoreInput{}, err
 	}
-	outCategory, err = requireTrimmedText(category, "category", maxCategoryLen)
-	if err != nil {
-		return "", "", OfferBenefitInput{}, err
+	var err error
+	if core.Category, err = requireTrimmedText(core.Category, "category", maxCategoryLen); err != nil {
+		return OfferCoreInput{}, err
 	}
-	outBenefit, err = normalizeOfferBenefit(benefit, outType)
-	if err != nil {
-		return "", "", OfferBenefitInput{}, err
+	if core.Benefit, err = normalizeOfferBenefit(core.Benefit, core.OfferType); err != nil {
+		return OfferCoreInput{}, err
 	}
-	return outType, outCategory, outBenefit, nil
+	return core, nil
 }
 
 func normalizeOptionalOfferCode(code **string, allowEmptyToNil bool) error {
@@ -565,7 +554,7 @@ func normalizeOfferBenefit(b OfferBenefitInput, offerType string) (OfferBenefitI
 	case "fixed":
 		return normalizeFixedBenefit(b, offerType)
 	case "credit":
-		if err := validatePositiveDecimal(b.Value, "benefit.value"); err != nil {
+		if _, err := parsePositiveDecimal(b.Value, "benefit.value"); err != nil {
 			return OfferBenefitInput{}, err
 		}
 		if b.Currency == nil || !currencyPattern.MatchString(*b.Currency) {
@@ -612,31 +601,6 @@ func normalizeQuotaBenefit(b OfferBenefitInput) (OfferBenefitInput, error) {
 		return OfferBenefitInput{}, validationError("benefit.currency must be three uppercase letters")
 	}
 	return b, nil
-}
-
-func validatePositiveDecimal(raw *string, field string) error {
-	if raw == nil {
-		return validationError(field + " must be a positive decimal")
-	}
-	val, err := parseNonNegativeDecimal(*raw, field)
-	if err != nil {
-		return err
-	}
-	if val.Sign() <= 0 {
-		return validationError(field + " must be a positive decimal")
-	}
-	return nil
-}
-
-func parseNonNegativeDecimal(raw, field string) (*big.Rat, error) {
-	if len(raw) > maxBenefitValueLen || !decimalPattern.MatchString(raw) {
-		return nil, validationError(field + " must be a decimal of at most 64 characters")
-	}
-	val, ok := new(big.Rat).SetString(raw)
-	if !ok || val.Sign() < 0 {
-		return nil, validationError(field + " must be a non-negative decimal")
-	}
-	return val, nil
 }
 
 func normalizeOfferConditions(c OfferConditionsInput) (OfferConditionsInput, error) {

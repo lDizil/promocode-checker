@@ -291,8 +291,7 @@ VALUES (
 )
 RETURNING id;
 
--- name: GetOfferForAdmin :one
-WITH read_clock AS MATERIALIZED (SELECT clock_timestamp() AS as_of)
+-- name: GetHiddenOfferForAdmin :one
 SELECT p.id, merch.id AS merchant_id, merch.name AS merchant_name, merch.site_url AS merchant_site_url,
        merch.logo_url AS merchant_logo_url,
        p.offer_type, p.title, p.description_short, p.mechanic_text, p.code, p.category::text AS category,
@@ -302,55 +301,16 @@ SELECT p.id, merch.id AS merchant_id, merch.name AS merchant_name, merch.site_ur
        p.include_products, p.exclude_products, p.stackable_with, p.region_allow, p.region_deny,
        p.requirements, p.audience,
        p.available_in_rf, p.availability_reason,
-       p.valid_from,
-       p.valid_until,
-       p.ended_at,
+       p.valid_from, p.valid_until, p.ended_at,
        p.clock_start, p.after_end, p.gotchas,
        p.eligibility, p.how_to_get,
-       p.source_kind, p.source_name, p.source_url,
-       p.source_seen_at,
+       p.source_kind, p.source_name, p.source_url, p.source_seen_at,
        p.target_url,
        p.ad_advertiser, p.ad_inn, p.ad_erid,
-       p.verification_score, p.success_7d, p.fail_7d, p.fail_reasons,
-       p.last_checked_at,
-       COALESCE(p.verification_method, '')::text AS verification_method,
-       c.finished_at AS check_finished_at,
-       COALESCE(c.method, '')::text AS check_method,
-       COALESCE(c.status, '')::text AS check_status,
-       COALESCE(c.customer_type, '')::text AS check_customer_type,
-       COALESCE(c.platform, '')::text AS check_platform,
-       (merch.archived_at IS NULL AND NOT EXISTS (
-           SELECT 1
-           FROM feature_flags AS f
-           WHERE f.flag = 'auto_check' AND NOT f.enabled
-             AND (f.scope = 'global'
-                  OR (f.scope = 'merchant' AND f.scope_id = merch.id)
-                  OR (f.scope = 'promo_code' AND f.scope_id = p.id))
-       ))::boolean AS verification_enabled,
-       (CASE
-           WHEN p.lifecycle = 'ended' THEN 'ended'
-           WHEN p.lifecycle = 'expired' OR (p.valid_until IS NOT NULL AND p.valid_until < read_clock.as_of) THEN 'expired'
-           ELSE p.lifecycle
-       END)::text AS effective_lifecycle,
-       p.changed_note
+       p.lifecycle, p.changed_note,
+       (merch.archived_at IS NULL)::boolean AS merchant_active
 FROM promo_codes AS p
 JOIN merchants AS merch ON merch.id = p.merchant_id
-CROSS JOIN read_clock
-LEFT JOIN LATERAL (
-    SELECT pc.method, pc.status, pc.finished_at,
-           CASE WHEN (pc.result #>> '{context,customer_type}') IN ('unknown', 'all', 'new', 'existing')
-                THEN pc.result #>> '{context,customer_type}' END AS customer_type,
-           CASE WHEN (pc.result #>> '{context,platform}') IN ('unknown', 'both', 'web', 'app')
-                THEN pc.result #>> '{context,platform}' END AS platform
-    FROM promo_checks AS pc
-    WHERE pc.promo_code_id = p.id
-      AND pc.method = 'manual'
-      AND pc.started_at >= p.terms_updated_at
-      AND pc.finished_at <= read_clock.as_of
-      AND pc.status IN ('applied', 'rejected')
-    ORDER BY pc.finished_at DESC, pc.id
-    LIMIT 1
-) AS c ON true
 WHERE p.id = sqlc.arg(id);
 
 -- name: LockAnyOfferForUpdate :one

@@ -62,6 +62,7 @@ backend/
 │   │   ├── guest.go                # Репозиторий гостевых сессий (маппинг ErrNoRows -> ErrSessionNotFound)
 │   │   ├── ingest.go               # Транзакционный репозиторий импорта (карантин, change_hash, ingest_sources)
 │   │   ├── submissions.go          # Репозиторий заявок и модерации (promo_submissions)
+│   │   ├── staff_catalog.go        # Репозиторий админского создания магазинов/офферов и manual-проверок
 │   │   ├── users.go                # Адаптер auth.UserStore к таблице users
 │   │   ├── catalog.sql             # Запросы публичного каталога и редактирования
 │   │   ├── offers.sql              # Запросы public_offers, поиска, suggest и offer_history
@@ -78,7 +79,8 @@ backend/
 │       ├── offers.go               # Ручки /api/v1/offers*, /api/v1/search* и Offer DTO
 │       ├── admin_merchants.go      # Ручки /api/v1/admin/merchants* и AdminMerchant DTO
 │       ├── guest.go                # POST /api/v1/guest/session, разбор pc_guest и 429 TooManyRequests
-│       ├── submissions.go          # Ручки /api/v1/offers/check-duplicate, /api/v1/submissions и админской модерации/manual-проверок
+│       ├── submissions.go          # Ручки /api/v1/offers/check-duplicate, /api/v1/submissions и админской модерации
+│       ├── staff_catalog.go        # Ручки админского создания магазинов/офферов и ручных проверок
 │       ├── oas/                    # Сервер и DTO, сгенерированные ogen
 │       └── *_test.go
 ├── migrations/

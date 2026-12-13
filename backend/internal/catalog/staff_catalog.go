@@ -2,11 +2,33 @@ package catalog
 
 import (
 	"context"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
+)
+
+const (
+	CheckStatusApplied      = "applied"
+	CheckStatusRejected     = "rejected"
+	CheckStatusInconclusive = "inconclusive"
+
+	PublicationStatusPublished = "published"
+	PublicationStatusCheckOnly = "check_only"
+	PublicationStatusPending   = "pending"
+
+	maxFAQItems             = 20
+	maxHowToApplySteps      = 20
+	checkedAtClockSkewGrace = 5 * time.Second
+)
+
+var (
+	relativeLogoURLPattern     = regexp.MustCompile(`^/[a-zA-Z0-9/._-]+$`)
+	validManualCheckStatuses   = []string{CheckStatusApplied, CheckStatusRejected, CheckStatusInconclusive}
+	validAdminOfferPubStatuses = []string{PublicationStatusPublished, PublicationStatusCheckOnly, PublicationStatusPending}
+	validOfferSourceKinds      = []string{"partner_api", "official_page", "partner_channel", "user_submission", "user_forward"}
 )
 
 type CreateMerchantInput struct {
@@ -23,18 +45,13 @@ type CreateMerchantInput struct {
 }
 
 type CreateOfferInput struct {
-	MerchantID        uuid.UUID
-	OfferType         string
-	Code              *string
-	Category          string
-	Benefit           OfferBenefitInput
+	MerchantID uuid.UUID
+	OfferCoreInput
 	Conditions        OfferConditionsInput
 	ValidFrom         *time.Time
 	ValidUntil        *time.Time
 	SourceKind        *string
 	SourceURL         *string
-	IsPersonal        bool
-	IsOneTime         bool
 	PublicationStatus string
 	OfferDetails
 }
@@ -160,22 +177,15 @@ func normalizeCreateOfferInput(input CreateOfferInput) (CreateOfferInput, error)
 		return CreateOfferInput{}, validationError("publication_status must be published, check_only, or pending")
 	}
 
-	var err error
 	requireCode := input.Code != nil || input.OfferType == "" || input.OfferType == offerTypePromoCode
-	forbidPersonal := input.PublicationStatus == PublicationStatusPublished
-	input.OfferType, input.Category, input.Benefit, err = normalizeOfferCore(
-		&input.Code,
-		input.OfferType,
-		input.Category,
-		input.Benefit,
-		input.IsPersonal,
-		input.IsOneTime,
-		forbidPersonal,
-		!requireCode,
-	)
+	core, err := normalizeOfferCore(input.OfferCoreInput, offerCorePolicy{
+		forbidPersonal: input.PublicationStatus == PublicationStatusPublished,
+		allowNilCode:   !requireCode,
+	})
 	if err != nil {
 		return CreateOfferInput{}, err
 	}
+	input.OfferCoreInput = core
 	if input.OfferType == offerTypePromoCode && input.Code == nil {
 		return CreateOfferInput{}, validationError("code is required when offer_type is promo_code")
 	}
