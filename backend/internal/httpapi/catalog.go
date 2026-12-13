@@ -162,7 +162,7 @@ func invalidBodyMessage(err error) string {
 			"merchant_name", "merchant_slug", "code", "value", "source_kind", "self_checked", "not_personal",
 			"min_order", "expires_at", "source_url", "merchant_id", "offer_type", "category", "reason",
 			"status", "checked_at", "min_order_minor", "min_order_currency", "publication_status",
-			"available_in_rf", "clock_start", "logo_url", "reason_code":
+			"available_in_rf", "clock_start", "logo_url", "reason_code", "verdict", "comment":
 			fields = append(fields, field.Name)
 		case "benefit", "discount":
 			fields = appendInvalidFields(fields, field, "kind", "value", "currency")
@@ -246,7 +246,7 @@ func invalidIDParamMessage(op string) string {
 		return "merchant ID must be a UUID"
 	case oas.GetPromoCodeOperation, oas.UpdatePromoCodeOperation, oas.HidePromoCodeOperation:
 		return "promo code ID must be a UUID"
-	case oas.GetOfferOperation, oas.RecordManualOfferCheckOperation:
+	case oas.GetOfferOperation, oas.RecordManualOfferCheckOperation, oas.SubmitOfferFeedbackOperation:
 		return "offer ID must be a UUID"
 	case oas.GetAdminSubmissionOperation,
 		oas.PublishAdminSubmissionOperation,
@@ -288,6 +288,8 @@ func (h *handler) catalogOperationErrors(req middleware.Request, next middleware
 		return response, errorDTO(http.StatusConflict, "submission has already been moderated")
 	case errors.Is(err, catalog.ErrSubmissionQueueFull):
 		return response, errorDTO(http.StatusServiceUnavailable, "submission queue is full")
+	case errors.Is(err, catalog.ErrOfferEnded):
+		return response, errorDTO(http.StatusConflict, "feedback is not accepted for ended or expired offers")
 	case errors.Is(err, catalog.ErrVerificationDisabled):
 		return response, errorDTO(http.StatusServiceUnavailable, catalog.VerificationUnavailableMessage)
 	default:

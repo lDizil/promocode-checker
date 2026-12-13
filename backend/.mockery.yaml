@@ -11,3 +11,4 @@ packages:
       OfferRepository:
       SubmissionRepository:
       AdminCatalogRepository:
+      FeedbackRepository:

@@ -1862,6 +1862,111 @@ func (s *Error) SetError(val string) {
 
 func (*Error) getRecentOffersRes() {}
 
+// Ref: #/components/schemas/FailReason
+type FailReason string
+
+const (
+	FailReasonExpired           FailReason = "expired"
+	FailReasonMinOrder          FailReason = "min_order"
+	FailReasonProducts          FailReason = "products"
+	FailReasonNewCustomers      FailReason = "new_customers"
+	FailReasonNotStackable      FailReason = "not_stackable"
+	FailReasonSmallerDiscount   FailReason = "smaller_discount"
+	FailReasonOfferEnded        FailReason = "offer_ended"
+	FailReasonCardRejected      FailReason = "card_rejected"
+	FailReasonIneligible        FailReason = "ineligible"
+	FailReasonRegionUnavailable FailReason = "region_unavailable"
+	FailReasonOther             FailReason = "other"
+)
+
+// AllValues returns all FailReason values.
+func (FailReason) AllValues() []FailReason {
+	return []FailReason{
+		FailReasonExpired,
+		FailReasonMinOrder,
+		FailReasonProducts,
+		FailReasonNewCustomers,
+		FailReasonNotStackable,
+		FailReasonSmallerDiscount,
+		FailReasonOfferEnded,
+		FailReasonCardRejected,
+		FailReasonIneligible,
+		FailReasonRegionUnavailable,
+		FailReasonOther,
+	}
+}
+
+// MarshalText implements encoding.TextMarshaler.
+func (s FailReason) MarshalText() ([]byte, error) {
+	switch s {
+	case FailReasonExpired:
+		return []byte(s), nil
+	case FailReasonMinOrder:
+		return []byte(s), nil
+	case FailReasonProducts:
+		return []byte(s), nil
+	case FailReasonNewCustomers:
+		return []byte(s), nil
+	case FailReasonNotStackable:
+		return []byte(s), nil
+	case FailReasonSmallerDiscount:
+		return []byte(s), nil
+	case FailReasonOfferEnded:
+		return []byte(s), nil
+	case FailReasonCardRejected:
+		return []byte(s), nil
+	case FailReasonIneligible:
+		return []byte(s), nil
+	case FailReasonRegionUnavailable:
+		return []byte(s), nil
+	case FailReasonOther:
+		return []byte(s), nil
+	default:
+		return nil, errors.Errorf("invalid value: %q", s)
+	}
+}
+
+// UnmarshalText implements encoding.TextUnmarshaler.
+func (s *FailReason) UnmarshalText(data []byte) error {
+	switch FailReason(data) {
+	case FailReasonExpired:
+		*s = FailReasonExpired
+		return nil
+	case FailReasonMinOrder:
+		*s = FailReasonMinOrder
+		return nil
+	case FailReasonProducts:
+		*s = FailReasonProducts
+		return nil
+	case FailReasonNewCustomers:
+		*s = FailReasonNewCustomers
+		return nil
+	case FailReasonNotStackable:
+		*s = FailReasonNotStackable
+		return nil
+	case FailReasonSmallerDiscount:
+		*s = FailReasonSmallerDiscount
+		return nil
+	case FailReasonOfferEnded:
+		*s = FailReasonOfferEnded
+		return nil
+	case FailReasonCardRejected:
+		*s = FailReasonCardRejected
+		return nil
+	case FailReasonIneligible:
+		*s = FailReasonIneligible
+		return nil
+	case FailReasonRegionUnavailable:
+		*s = FailReasonRegionUnavailable
+		return nil
+	case FailReasonOther:
+		*s = FailReasonOther
+		return nil
+	default:
+		return errors.Errorf("invalid value: %q", data)
+	}
+}
+
 // Ref: #/components/schemas/FailReasonStat
 type FailReasonStat struct {
 	Reason string `json:"reason"`
@@ -1886,6 +1991,135 @@ func (s *FailReasonStat) SetReason(val string) {
 // SetCount sets the value of Count.
 func (s *FailReasonStat) SetCount(val int) {
 	s.Count = val
+}
+
+// Ref: #/components/schemas/FeedbackRequest
+type FeedbackRequest struct {
+	Verdict FeedbackVerdict `json:"verdict"`
+	Reason  OptFailReason   `json:"reason"`
+	Comment OptString       `json:"comment"`
+}
+
+// GetVerdict returns the value of Verdict.
+func (s *FeedbackRequest) GetVerdict() FeedbackVerdict {
+	return s.Verdict
+}
+
+// GetReason returns the value of Reason.
+func (s *FeedbackRequest) GetReason() OptFailReason {
+	return s.Reason
+}
+
+// GetComment returns the value of Comment.
+func (s *FeedbackRequest) GetComment() OptString {
+	return s.Comment
+}
+
+// SetVerdict sets the value of Verdict.
+func (s *FeedbackRequest) SetVerdict(val FeedbackVerdict) {
+	s.Verdict = val
+}
+
+// SetReason sets the value of Reason.
+func (s *FeedbackRequest) SetReason(val OptFailReason) {
+	s.Reason = val
+}
+
+// SetComment sets the value of Comment.
+func (s *FeedbackRequest) SetComment(val OptString) {
+	s.Comment = val
+}
+
+// Ref: #/components/schemas/FeedbackResponse
+type FeedbackResponse struct {
+	OfferID uuid.UUID       `json:"offer_id"`
+	Verdict FeedbackVerdict `json:"verdict"`
+	Reason  NilFailReason   `json:"reason"`
+	Score   int             `json:"score"`
+}
+
+// GetOfferID returns the value of OfferID.
+func (s *FeedbackResponse) GetOfferID() uuid.UUID {
+	return s.OfferID
+}
+
+// GetVerdict returns the value of Verdict.
+func (s *FeedbackResponse) GetVerdict() FeedbackVerdict {
+	return s.Verdict
+}
+
+// GetReason returns the value of Reason.
+func (s *FeedbackResponse) GetReason() NilFailReason {
+	return s.Reason
+}
+
+// GetScore returns the value of Score.
+func (s *FeedbackResponse) GetScore() int {
+	return s.Score
+}
+
+// SetOfferID sets the value of OfferID.
+func (s *FeedbackResponse) SetOfferID(val uuid.UUID) {
+	s.OfferID = val
+}
+
+// SetVerdict sets the value of Verdict.
+func (s *FeedbackResponse) SetVerdict(val FeedbackVerdict) {
+	s.Verdict = val
+}
+
+// SetReason sets the value of Reason.
+func (s *FeedbackResponse) SetReason(val NilFailReason) {
+	s.Reason = val
+}
+
+// SetScore sets the value of Score.
+func (s *FeedbackResponse) SetScore(val int) {
+	s.Score = val
+}
+
+func (*FeedbackResponse) submitOfferFeedbackRes() {}
+
+// Ref: #/components/schemas/FeedbackVerdict
+type FeedbackVerdict string
+
+const (
+	FeedbackVerdictWorked FeedbackVerdict = "worked"
+	FeedbackVerdictFailed FeedbackVerdict = "failed"
+)
+
+// AllValues returns all FeedbackVerdict values.
+func (FeedbackVerdict) AllValues() []FeedbackVerdict {
+	return []FeedbackVerdict{
+		FeedbackVerdictWorked,
+		FeedbackVerdictFailed,
+	}
+}
+
+// MarshalText implements encoding.TextMarshaler.
+func (s FeedbackVerdict) MarshalText() ([]byte, error) {
+	switch s {
+	case FeedbackVerdictWorked:
+		return []byte(s), nil
+	case FeedbackVerdictFailed:
+		return []byte(s), nil
+	default:
+		return nil, errors.Errorf("invalid value: %q", s)
+	}
+}
+
+// UnmarshalText implements encoding.TextUnmarshaler.
+func (s *FeedbackVerdict) UnmarshalText(data []byte) error {
+	switch FeedbackVerdict(data) {
+	case FeedbackVerdictWorked:
+		*s = FeedbackVerdictWorked
+		return nil
+	case FeedbackVerdictFailed:
+		*s = FeedbackVerdictFailed
+		return nil
+	default:
+		return errors.Errorf("invalid value: %q", data)
+	}
 }
 
 type GetAdminMerchantBadRequest Error
@@ -3577,6 +3811,51 @@ func (o NilDuplicateOffer) Get() (v DuplicateOffer, ok bool) {
 
 // Or returns value if set, or given parameter if does not.
 func (o NilDuplicateOffer) Or(d DuplicateOffer) DuplicateOffer {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
+
+// NewNilFailReason returns new NilFailReason with value set to v.
+func NewNilFailReason(v FailReason) NilFailReason {
+	return NilFailReason{
+		Value: v,
+	}
+}
+
+// NilFailReason is nullable FailReason.
+type NilFailReason struct {
+	Value FailReason
+	Null  bool
+}
+
+// SetTo sets value to v.
+func (o *NilFailReason) SetTo(v FailReason) {
+	o.Null = false
+	o.Value = v
+}
+
+// IsNull returns true if value is Null.
+func (o NilFailReason) IsNull() bool { return o.Null }
+
+// SetToNull sets value to null.
+func (o *NilFailReason) SetToNull() {
+	o.Null = true
+	var v FailReason
+	o.Value = v
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o NilFailReason) Get() (v FailReason, ok bool) {
+	if o.Null {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o NilFailReason) Or(d FailReason) FailReason {
 	if v, ok := o.Get(); ok {
 		return v
 	}
@@ -6535,6 +6814,52 @@ func (o OptDateTime) Get() (v time.Time, ok bool) {
 
 // Or returns value if set, or given parameter if does not.
 func (o OptDateTime) Or(d time.Time) time.Time {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
+
+// NewOptFailReason returns new OptFailReason with value set to v.
+func NewOptFailReason(v FailReason) OptFailReason {
+	return OptFailReason{
+		Value: v,
+		Set:   true,
+	}
+}
+
+// OptFailReason is optional FailReason.
+type OptFailReason struct {
+	Value FailReason
+	Set   bool
+}
+
+// IsSet returns true if OptFailReason was set.
+func (o OptFailReason) IsSet() bool { return o.Set }
+
+// Reset unsets value.
+func (o *OptFailReason) Reset() {
+	var v FailReason
+	o.Value = v
+	o.Set = false
+}
+
+// SetTo sets value to v.
+func (o *OptFailReason) SetTo(v FailReason) {
+	o.Set = true
+	o.Value = v
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o OptFailReason) Get() (v FailReason, ok bool) {
+	if !o.Set {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o OptFailReason) Or(d FailReason) FailReason {
 	if v, ok := o.Get(); ok {
 		return v
 	}
@@ -9726,6 +10051,34 @@ func (s *SubmissionStatus) UnmarshalText(data []byte) error {
 	}
 }
 
+type SubmitOfferFeedbackBadRequest Error
+
+func (*SubmitOfferFeedbackBadRequest) submitOfferFeedbackRes() {}
+
+type SubmitOfferFeedbackConflict Error
+
+func (*SubmitOfferFeedbackConflict) submitOfferFeedbackRes() {}
+
+type SubmitOfferFeedbackForbidden Error
+
+func (*SubmitOfferFeedbackForbidden) submitOfferFeedbackRes() {}
+
+type SubmitOfferFeedbackInternalServerError Error
+
+func (*SubmitOfferFeedbackInternalServerError) submitOfferFeedbackRes() {}
+
+type SubmitOfferFeedbackNotFound Error
+
+func (*SubmitOfferFeedbackNotFound) submitOfferFeedbackRes() {}
+
+type SubmitOfferFeedbackRequestEntityTooLarge Error
+
+func (*SubmitOfferFeedbackRequestEntityTooLarge) submitOfferFeedbackRes() {}
+
+type SubmitOfferFeedbackUnsupportedMediaType Error
+
+func (*SubmitOfferFeedbackUnsupportedMediaType) submitOfferFeedbackRes() {}
+
 type SuggestSearchBadRequest Error
 
 func (*SuggestSearchBadRequest) suggestSearchRes() {}
@@ -9830,6 +10183,7 @@ func (*TooManyRequestsHeaders) rejectAdminSubmissionRes()        {}
 func (*TooManyRequestsHeaders) searchCatalogRes()                {}
 func (*TooManyRequestsHeaders) setAdminMerchantVerificationRes() {}
 func (*TooManyRequestsHeaders) setAdminMerchantVisibilityRes()   {}
+func (*TooManyRequestsHeaders) submitOfferFeedbackRes()          {}
 func (*TooManyRequestsHeaders) suggestSearchRes()                {}
 func (*TooManyRequestsHeaders) updateMerchantRes()               {}
 func (*TooManyRequestsHeaders) updatePromoCodeRes()              {}

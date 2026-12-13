@@ -231,6 +231,46 @@ paths:
           $ref: '#/components/responses/Error'
         default:
           $ref: '#/components/responses/DefaultError'
+  /api/v1/offers/{id}/feedback:
+    post:
+      operationId: submitOfferFeedback
+      parameters:
+        - $ref: '#/components/parameters/ID'
+      description: >-
+        Отправка или обновление отзыва о срабатывании оффера от гостевой сессии (pc_guest).
+        При отсутствии валидной гостевой сессии она создаётся автоматически в той же транзакции.
+        Размер JSON-тела не более 64 КиБ.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FeedbackRequest'
+      responses:
+        '200':
+          description: Отзыв сохранён, возвращён пересчитанный score оффера.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FeedbackResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/DefaultError'
   /api/v1/search:
     get:
       operationId: searchCatalog
@@ -2852,3 +2892,50 @@ components:
         note:
           type: string
           nullable: true
+    FeedbackVerdict:
+      type: string
+      enum: [worked, failed]
+    FailReason:
+      type: string
+      enum:
+        - expired
+        - min_order
+        - products
+        - new_customers
+        - not_stackable
+        - smaller_discount
+        - offer_ended
+        - card_rejected
+        - ineligible
+        - region_unavailable
+        - other
+    FeedbackRequest:
+      type: object
+      additionalProperties: false
+      required: [verdict]
+      properties:
+        verdict:
+          $ref: '#/components/schemas/FeedbackVerdict'
+        reason:
+          $ref: '#/components/schemas/FailReason'
+        comment:
+          type: string
+          maxLength: 200
+    FeedbackResponse:
+      type: object
+      additionalProperties: false
+      required: [offer_id, verdict, reason, score]
+      properties:
+        offer_id:
+          type: string
+          format: uuid
+        verdict:
+          $ref: '#/components/schemas/FeedbackVerdict'
+        reason:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/FailReason'
+        score:
+          type: integer
+          minimum: 0
+          maximum: 100

@@ -84,6 +84,13 @@ type AdminCatalog interface {
 
 var _ AdminCatalog = (*catalog.AdminCatalogService)(nil)
 
+type Feedback interface {
+	CheckOfferForFeedback(ctx context.Context, offerID uuid.UUID) error
+	SubmitFeedback(ctx context.Context, params catalog.SubmitFeedbackParams) (catalog.FeedbackResult, error)
+}
+
+var _ Feedback = (*catalog.FeedbackService)(nil)
+
 type GuestCookieConfig struct {
 	Secure bool
 	MaxAge int
@@ -96,6 +103,7 @@ type Dependencies struct {
 	AdminCatalog   AdminCatalog
 	Writer         catalog.WriteRepository
 	AdminMerchants AdminMerchants
+	Feedback       Feedback
 	Auth           *auth.Authenticator
 	Guest          GuestSessions
 	RateLimiter    ratelimit.Limiter
@@ -112,6 +120,7 @@ type handler struct {
 	adminCatalog   AdminCatalog
 	writer         catalog.WriteRepository
 	adminMerchants AdminMerchants
+	feedback       Feedback
 	guest          GuestSessions
 	rateLimiter    ratelimit.Limiter
 	trustedProxies []netip.Prefix
@@ -132,6 +141,9 @@ func New(deps Dependencies) (http.Handler, error) {
 		if deps.AdminMerchants == nil {
 			return nil, errors.New("admin merchants service is required when auth is enabled")
 		}
+	}
+	if deps.Feedback != nil && deps.Guest == nil {
+		return nil, errors.New("guest session service is required when feedback is enabled")
 	}
 	if deps.GuestCookie.MaxAge < 0 {
 		return nil, errors.New("guest cookie max-age must not be negative")
@@ -158,6 +170,7 @@ func New(deps Dependencies) (http.Handler, error) {
 		adminCatalog:   deps.AdminCatalog,
 		writer:         deps.Writer,
 		adminMerchants: deps.AdminMerchants,
+		feedback:       deps.Feedback,
 		guest:          deps.Guest,
 		rateLimiter:    rateLimiter,
 		trustedProxies: deps.TrustedProxies,
@@ -192,12 +205,12 @@ func (h *handler) catalogRoutes(server *oas.Server) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
 		clientIP := ratelimit.ExtractClientIP(r, h.trustedProxies)
-		ipKey, subnetKey := clientRateLimitKeys(clientIP)
+		keys := clientRateLimitKeys(clientIP)
 		ctx := withClientIP(r.Context(), clientIP)
 
 		// Check trailing-slash before FindPath so ogen cannot treat trailing slash on /{id} as an empty ID match.
 		if strings.HasSuffix(r.URL.EscapedPath(), "/") {
-			if !h.allowRequest(w, r.WithContext(ctx), "trailing_slash", readChecks(ipKey, subnetKey)) {
+			if !h.allowRequest(w, r.WithContext(ctx), "trailing_slash", readChecks(keys)) {
 				return
 			}
 			http.NotFound(w, r)
@@ -211,7 +224,7 @@ func (h *handler) catalogRoutes(server *oas.Server) http.HandlerFunc {
 				http.SetCookie(w, cookie)
 			}
 		})
-		req, isProtected, proceed := h.enforceRoutePolicy(w, r.WithContext(ctx), cop, route.Name(), ok, ipKey, subnetKey)
+		req, isProtected, proceed := h.enforceRoutePolicy(w, r.WithContext(ctx), cop, route.Name(), ok, keys)
 		if !proceed {
 			return
 		}
@@ -227,7 +240,7 @@ func (h *handler) catalogRoutes(server *oas.Server) http.HandlerFunc {
 		sw := &statusResponseWriter{ResponseWriter: w}
 		server.ServeHTTP(sw, req)
 		if sw.status == http.StatusUnauthorized || sw.status == http.StatusForbidden {
-			if _, err := h.rateLimiter.AllowAll(context.WithoutCancel(ctx), []ratelimit.Check{authFailCheck(ipKey)}); err != nil {
+			if _, err := h.rateLimiter.AllowAll(context.WithoutCancel(ctx), []ratelimit.Check{authFailCheck(keys.ip)}); err != nil {
 				h.logFailure(ctx, route.Name(), "auth failure rate limit update failed", err)
 			}
 		}
@@ -240,13 +253,13 @@ func (h *handler) enforceRoutePolicy(
 	cop *http.CrossOriginProtection,
 	routeName string,
 	matched bool,
-	ipKey, subnetKey string,
+	keys rateLimitKeys,
 ) (nextReq *http.Request, isProtected, proceed bool) {
 	if !matched {
-		return r, false, h.allowRequest(w, r, "unmatched", readChecks(ipKey, subnetKey))
+		return r, false, h.allowRequest(w, r, "unmatched", readChecks(keys))
 	}
 	if isProtectedOperation(routeName) {
-		return r, true, h.checkAuthFailGuard(w, r, routeName, ipKey)
+		return r, true, h.checkAuthFailGuard(w, r, routeName, keys.ip)
 	}
 	if isPublicStatefulPostOperation(routeName) {
 		if err := cop.Check(r); err != nil {
@@ -254,15 +267,15 @@ func (h *handler) enforceRoutePolicy(
 			return r, false, false
 		}
 		if routeName == oas.CreateSubmissionOperation {
-			next, allowed := h.enforceSubmissionLimits(w, r, ipKey, subnetKey)
+			next, allowed := h.enforceSubmissionLimits(w, r, keys)
 			return next, false, allowed
 		}
-		return r, false, h.allowRequest(w, r, routeName, guestEndpointChecks(ipKey, subnetKey))
+		return r, false, h.allowRequest(w, r, routeName, publicPostEndpointChecks(routeName, keys))
 	}
 	if isSearchOperation(routeName, r) {
-		return r, false, h.allowRequest(w, r, routeName, searchChecks(ipKey, subnetKey))
+		return r, false, h.allowRequest(w, r, routeName, searchChecks(keys))
 	}
-	return r, false, h.allowRequest(w, r, routeName, readChecks(ipKey, subnetKey))
+	return r, false, h.allowRequest(w, r, routeName, readChecks(keys))
 }
 
 func isBodyLimitOperation(method, routeName string) bool {
@@ -274,6 +287,7 @@ func isBodyLimitOperation(method, routeName string) bool {
 	}
 	switch routeName {
 	case oas.CreateSubmissionOperation,
+		oas.SubmitOfferFeedbackOperation,
 		oas.PublishAdminSubmissionOperation,
 		oas.RejectAdminSubmissionOperation,
 		oas.CreateAdminMerchantOperation,

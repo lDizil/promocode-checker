@@ -32,6 +32,7 @@ const (
 	SearchCatalogOperation                OperationName = "SearchCatalog"
 	SetAdminMerchantVerificationOperation OperationName = "SetAdminMerchantVerification"
 	SetAdminMerchantVisibilityOperation   OperationName = "SetAdminMerchantVisibility"
+	SubmitOfferFeedbackOperation          OperationName = "SubmitOfferFeedback"
 	SuggestSearchOperation                OperationName = "SuggestSearch"
 	UpdateMerchantOperation               OperationName = "UpdateMerchant"
 	UpdatePromoCodeOperation              OperationName = "UpdatePromoCode"

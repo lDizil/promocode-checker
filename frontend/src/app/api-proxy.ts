@@ -13,7 +13,16 @@ const SAFE_RESPONSE_HEADERS = [
 ] as const
 const DEFAULT_API_ORIGIN = 'http://127.0.0.1:8080'
 const POST_ONLY_PATHS = new Set<string>(['/api/v1/guest/session', '/api/v1/submissions'])
+const OFFER_FEEDBACK_PATH_RE =
+  /^\/api\/v1\/offers\/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\/feedback$/
 const MAX_POST_BODY_BYTES = 64 * 1024
+
+function isPostOnlyPath(pathname: string, rawPathname: string): boolean {
+  if (POST_ONLY_PATHS.has(pathname) && pathname === rawPathname) {
+    return true
+  }
+  return OFFER_FEEDBACK_PATH_RE.test(pathname) && OFFER_FEEDBACK_PATH_RE.test(rawPathname)
+}
 
 function rawPathnameOf(rawUrl: string): string | null {
   const match = /^[a-zA-Z][a-zA-Z\d+.-]*:\/\/[^/?#]+(\/[^?#]*)/.exec(rawUrl)
@@ -111,8 +120,7 @@ export async function proxyApiRequest(request: Request, apiOrigin?: string): Pro
   }
 
   const method = request.method.toUpperCase()
-  const isPostOnly = POST_ONLY_PATHS.has(url.pathname) && url.pathname === rawPathname
-  if (isPostOnly) {
+  if (isPostOnlyPath(url.pathname, rawPathname)) {
     if (method !== 'POST') {
       return Response.json({ error: 'method not allowed' }, { status: 405, headers: { allow: 'POST' } })
     }

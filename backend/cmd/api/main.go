@@ -138,6 +138,7 @@ func buildAPIHandler(ctx context.Context, pool *pgxpool.Pool, cfg config.CoreSer
 		AdminCatalog:   catalog.NewAdminCatalogService(store),
 		Writer:         catalog.NewEditor(store),
 		AdminMerchants: catalog.NewAdminService(store),
+		Feedback:       catalog.NewFeedbackService(store),
 		Auth:           authenticator,
 		Guest:          guestService,
 		RateLimiter:    limiter,

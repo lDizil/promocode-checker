@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"net/netip"
 
 	"github.com/google/uuid"
 
@@ -45,7 +44,7 @@ func submissionGuestStateFromContext(ctx context.Context) (submissionGuestState,
 	return state, ok && state.lookedUp
 }
 
-func submissionRateChecks(ipKey, subnetKey string, sessionID *uuid.UUID) []ratelimit.Check {
+func submissionRateChecks(keys rateLimitKeys, sessionID *uuid.UUID) []ratelimit.Check {
 	checks := make([]ratelimit.Check, 0, 6)
 	if sessionID != nil {
 		key := sessionID.String()
@@ -55,15 +54,15 @@ func submissionRateChecks(ipKey, subnetKey string, sessionID *uuid.UUID) []ratel
 		)
 	}
 	checks = append(checks,
-		ratelimit.Check{Scope: ratelimit.ScopeIP, Key: ipKey, Policy: ratelimit.SubmissionIPHourlyPolicy},
-		ratelimit.Check{Scope: ratelimit.ScopeIP, Key: ipKey, Policy: ratelimit.SubmissionIPDailyPolicy},
-		ratelimit.Check{Scope: ratelimit.ScopeSubnet, Key: subnetKey, Policy: ratelimit.SubmissionSubnetHourlyPolicy},
+		ratelimit.Check{Scope: ratelimit.ScopeIP, Key: keys.ip, Policy: ratelimit.SubmissionIPHourlyPolicy},
+		ratelimit.Check{Scope: ratelimit.ScopeIP, Key: keys.ip, Policy: ratelimit.SubmissionIPDailyPolicy},
+		ratelimit.Check{Scope: ratelimit.ScopeSubnet, Key: keys.subnet, Policy: ratelimit.SubmissionSubnetHourlyPolicy},
 		ratelimit.Check{Scope: ratelimit.ScopeGlobal, Key: "", Policy: ratelimit.SubmissionGlobalHourlyPolicy},
 	)
 	return checks
 }
 
-func (h *handler) enforceSubmissionLimits(w http.ResponseWriter, r *http.Request, ipKey, subnetKey string) (*http.Request, bool) {
+func (h *handler) enforceSubmissionLimits(w http.ResponseWriter, r *http.Request, keys rateLimitKeys) (*http.Request, bool) {
 	ctx := r.Context()
 	sessionID, rawToken, err := h.lookupSubmissionGuest(ctx)
 	if err != nil {
@@ -76,7 +75,7 @@ func (h *handler) enforceSubmissionLimits(w http.ResponseWriter, r *http.Request
 		rawToken:  rawToken,
 		lookedUp:  true,
 	}))
-	return nextReq, h.allowRequest(w, nextReq, oas.CreateSubmissionOperation, submissionRateChecks(ipKey, subnetKey, sessionID))
+	return nextReq, h.allowRequest(w, nextReq, oas.CreateSubmissionOperation, submissionRateChecks(keys, sessionID))
 }
 
 func (h *handler) requireSubmissions() (Submissions, bool) {
@@ -130,8 +129,8 @@ func (h *handler) CreateSubmission(ctx context.Context, request *oas.SubmissionC
 		return nil, err
 	}
 
-	ipKey, subnetKey := submissionClientRateKeys(ctx)
-	cmd, prepared, err := h.buildCreateSubmissionCommand(normalized, existingSessionID, ipKey, subnetKey)
+	keys := submissionClientRateKeys(ctx)
+	cmd, prepared, err := h.buildCreateSubmissionCommand(normalized, existingSessionID, keys)
 	if err != nil {
 		return nil, err
 	}
@@ -161,12 +160,8 @@ func (h *handler) CreateSubmission(ctx context.Context, request *oas.SubmissionC
 	}, nil
 }
 
-func submissionClientRateKeys(ctx context.Context) (ipKey, subnetKey string) {
-	var clientIP netip.Addr
-	if resolvedIP, ok := clientIPFromContext(ctx); ok {
-		clientIP = resolvedIP
-	}
-	return clientRateLimitKeys(clientIP)
+func submissionClientRateKeys(ctx context.Context) rateLimitKeys {
+	return clientRateLimitKeys(clientIPFromContext(ctx))
 }
 
 func (h *handler) resolveSubmissionGuest(ctx context.Context) (sessionID *uuid.UUID, matchedToken string, err error) {
@@ -198,7 +193,7 @@ func (h *handler) lookupSubmissionGuest(ctx context.Context) (sessionID *uuid.UU
 func (h *handler) buildCreateSubmissionCommand(
 	normalized catalog.NormalizedSubmissionInput,
 	existingSessionID *uuid.UUID,
-	ipKey, subnetKey string,
+	keys rateLimitKeys,
 ) (catalog.CreateSubmissionCommand, guest.PreparedSession, error) {
 	cmd := catalog.CreateSubmissionCommand{
 		Input:          normalized,
@@ -220,7 +215,7 @@ func (h *handler) buildCreateSubmissionCommand(
 	}
 	// Check and charge guest_session_create only inside the DB transaction right before INSERT INTO guest_sessions.
 	cmd.AuthorizeNewGuest = func(txCtx context.Context) error {
-		dec, rlErr := h.rateLimiter.AllowAll(txCtx, guestCreateChecks(ipKey, subnetKey))
+		dec, rlErr := h.rateLimiter.AllowAll(txCtx, guestCreateChecks(keys))
 		if rlErr != nil {
 			return rlErr
 		}

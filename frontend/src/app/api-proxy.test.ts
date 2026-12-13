@@ -127,7 +127,15 @@ describe('proxyApiRequest', () => {
     const fetchSpy = vi.fn<typeof fetch>()
     vi.stubGlobal('fetch', fetchSpy)
 
-    for (const path of ['/api/v1/merchants', '/api/v1/admin/merchants', '/api/v1/guest/session/']) {
+    for (const path of [
+      '/api/v1/merchants',
+      '/api/v1/admin/merchants',
+      '/api/v1/guest/session/',
+      '/api/v1/offers/not-a-uuid/feedback',
+      '/api/v1/offers/11111111-1111-1111-1111-111111111111/feedback/',
+      '/api/v1/offers/11111111-1111-1111-1111-111111111111/feedback/extra',
+      '/api/v1/offers/11111111-1111-1111-1111-111111111111%2f11111111-1111-1111-1111-111111111111/feedback',
+    ]) {
       for (const method of ['POST', 'PATCH', 'DELETE']) {
         const response = await proxyApiRequest(
           new Request(`http://127.0.0.1:3011${path}`, { method }),
@@ -370,5 +378,100 @@ describe('proxyApiRequest', () => {
       'http://127.0.0.1:8080',
     )
     expect(tooLarge?.status).toBe(413)
+  })
+
+  it('allows POST /api/v1/offers/{id}/feedback for same-origin and preserves pc_guest isolation and 64 KiB cap', async () => {
+    const offerId = '11111111-2222-3333-4444-555555555555'
+    const feedbackPath = `/api/v1/offers/${offerId}/feedback`
+    const payload = { offer_id: offerId, verdict: 'failed', reason: 'min_order', score: 58 }
+
+    const upstreamHeaders = new Headers({
+      'content-type': 'application/json',
+      'cache-control': 'no-store',
+      'retry-after': '12',
+      'ratelimit-limit': '10',
+      'ratelimit-remaining': '9',
+      'ratelimit-reset': '360',
+      'ratelimit-policy': '10;w=3600',
+    })
+    upstreamHeaders.append('set-cookie', 'pc_guest=lazy-token; Path=/; HttpOnly; SameSite=Lax')
+    upstreamHeaders.append('set-cookie', 'other_cookie=drop; Path=/')
+
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      new Response(JSON.stringify(payload), {
+        status: 200,
+        headers: upstreamHeaders,
+      }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    for (const method of ['GET', 'HEAD', 'PUT', 'PATCH', 'DELETE']) {
+      const badMethod = await proxyApiRequest(
+        new Request(`http://127.0.0.1:3011${feedbackPath}`, { method }),
+        'http://127.0.0.1:8080',
+      )
+      expect(badMethod?.status).toBe(405)
+      expect(badMethod?.headers.get('allow')).toBe('POST')
+    }
+
+    const crossOrigin = await proxyApiRequest(
+      new Request(`http://127.0.0.1:3011${feedbackPath}`, {
+        method: 'POST',
+        headers: {
+          origin: 'https://evil.example',
+          'sec-fetch-site': 'cross-site',
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ verdict: 'worked' }),
+      }),
+      'http://127.0.0.1:8080',
+    )
+    expect(crossOrigin?.status).toBe(403)
+    expect(fetchMock).not.toHaveBeenCalled()
+
+    const oversized = new Uint8Array(64 * 1024 + 1)
+    const tooLarge = await proxyApiRequest(
+      new Request(`http://127.0.0.1:3011${feedbackPath}`, {
+        method: 'POST',
+        headers: {
+          origin: 'http://127.0.0.1:3011',
+          'content-type': 'application/json',
+        },
+        body: oversized,
+      }),
+      'http://127.0.0.1:8080',
+    )
+    expect(tooLarge?.status).toBe(413)
+    expect(await tooLarge?.json()).toEqual({ error: 'request body exceeds 64 KiB' })
+    expect(fetchMock).not.toHaveBeenCalled()
+
+    const validReq = new Request(`http://127.0.0.1:3011${feedbackPath}`, {
+      method: 'POST',
+      headers: {
+        accept: 'application/json',
+        origin: 'http://127.0.0.1:3011',
+        'sec-fetch-site': 'same-origin',
+        'content-type': 'application/json',
+        authorization: 'Bearer admin-secret',
+        cookie: 'session=secret; pc_guest=existing-tok',
+      },
+      body: JSON.stringify({ verdict: 'failed', reason: 'min_order', comment: 'От 3000 ₽' }),
+    })
+
+    const res = await proxyApiRequest(validReq, 'http://127.0.0.1:8080')
+    expect(res?.status).toBe(200)
+    expect(await res?.json()).toEqual(payload)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+
+    const [upstreamTarget, upstreamInit] = fetchMock.mock.calls[0]!
+    expect(String(upstreamTarget)).toBe(`http://127.0.0.1:8080${feedbackPath}`)
+    const sentHeaders = upstreamInit?.headers as Headers
+    expect(sentHeaders.get('cookie')).toBe('pc_guest=existing-tok')
+    expect(sentHeaders.get('content-type')).toBe('application/json')
+    expect(sentHeaders.get('authorization')).toBeNull()
+
+    const setCookies = res?.headers.getSetCookie?.() ?? []
+    expect(setCookies).toEqual(['pc_guest=lazy-token; Path=/; HttpOnly; SameSite=Lax'])
+    expect(res?.headers.get('ratelimit-policy')).toBe('10;w=3600')
   })
 })

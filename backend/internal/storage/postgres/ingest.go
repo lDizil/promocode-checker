@@ -26,6 +26,7 @@ const (
 	histKeyMinOrderCurrency = "min_order_currency"
 	histKeyValidUntil       = "valid_until"
 	lifecycleExpired        = "expired"
+	lifecycleEnded          = "ended"
 )
 
 var _ ingest.Repository = (*CatalogStore)(nil)
@@ -344,7 +345,7 @@ func updateIngestedOffer(
 ) error {
 	notExpired := norm.ValidUntil == nil || !norm.ValidUntil.Before(seenAt)
 	if prev.ChangeHash != nil && *prev.ChangeHash == norm.ChangeHash {
-		if (prev.Lifecycle == "ended" || prev.Lifecycle == lifecycleExpired) && notExpired {
+		if (prev.Lifecycle == lifecycleEnded || prev.Lifecycle == lifecycleExpired) && notExpired {
 			return reactivateUnchangedOffer(ctx, q, prev.ID, norm, seenAt, outcome)
 		}
 		if err := q.TouchIngestOfferSeen(ctx, catalogsql.TouchIngestOfferSeenParams{
@@ -449,7 +450,7 @@ func resolveUpdatedLifecycle(
 	switch {
 	case !notExpired:
 		return lifecycleExpired, prevEndedAt, nil, eventType
-	case prevLifecycle == "ended" || prevLifecycle == lifecycleExpired:
+	case prevLifecycle == lifecycleEnded || prevLifecycle == lifecycleExpired:
 		return "active", nil, nil, "reactivated"
 	case prevLifecycle == "active" || prevLifecycle == "changed":
 		note := "Условия обновлены из источника"
@@ -487,7 +488,7 @@ func (s *CatalogStore) EndMissingSnapshotOffers(
 		for _, row := range rows {
 			if histErr := q.InsertOfferHistory(ctx, catalogsql.InsertOfferHistoryParams{
 				OfferID:     row.ID,
-				EventType:   "ended",
+				EventType:   lifecycleEnded,
 				OccurredAt:  &ts,
 				Title:       "Оффер завершён",
 				Description: &desc,

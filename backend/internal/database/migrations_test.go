@@ -34,14 +34,15 @@ func TestGooseAppliesAndRollsBackCoreSchema(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertAppliedVersions(t, got, 1, 2, 3, 4, 5, 6)
-	assertDomainRelations(t, db, 14)
-	assertCatalogForeignKeys(t, db, 7)
+	assertAppliedVersions(t, got, 1, 2, 3, 4, 5, 6, 7)
+	assertDomainRelations(t, db, 15)
+	assertCatalogForeignKeys(t, db, 9)
 	assertAdminMerchantsSchema(t, db, true)
 	assertOffersAndSearchSchema(t, db, true)
 	assertGuestSessionsSchema(t, db, true)
 	assertOpenSourcesIngestSchema(t, db, true)
 	assertSubmissionsSchema(t, db, true)
+	assertOfferFeedbackSchema(t, db, true)
 	assertReadiness(t, pool, true)
 
 	got, err = provider.Up(t.Context())
@@ -65,7 +66,7 @@ func TestGooseAppliesAndRollsBackCoreSchema(t *testing.T) {
 		})
 	}
 
-	for _, table := range []string{"users", "offer_history", "guest_sessions", "ingest_sources", "ingest_source_changes", "promo_submissions"} {
+	for _, table := range []string{"users", "offer_history", "guest_sessions", "ingest_sources", "ingest_source_changes", "promo_submissions", "promo_feedback"} {
 		t.Run(table+" missing", func(t *testing.T) {
 			name := pgx.Identifier{table}.Sanitize()
 			if _, execErr := db.ExecContext(t.Context(), "ALTER TABLE "+name+" RENAME TO missing_table"); execErr != nil {
@@ -92,6 +93,11 @@ func TestGooseAppliesAndRollsBackCoreSchema(t *testing.T) {
 		{"promo_submissions", "status"},
 		{"promo_submissions", "is_personal_suspected"},
 		{"promo_submissions", "promo_code_id"},
+		{"promo_feedback", "promo_code_id"},
+		{"promo_feedback", "guest_session_id"},
+		{"promo_feedback", "verdict"},
+		{"promo_feedback", "reason"},
+		{"promo_feedback", "updated_at"},
 	} {
 		t.Run(col.table+"."+col.column+" missing", func(t *testing.T) {
 			tableIdent := pgx.Identifier{col.table}.Sanitize()
@@ -106,6 +112,19 @@ func TestGooseAppliesAndRollsBackCoreSchema(t *testing.T) {
 		})
 	}
 
+	if _, err = provider.DownTo(t.Context(), 6); err != nil {
+		t.Fatal(err)
+	}
+	assertDomainRelations(t, db, 14)
+	assertCatalogForeignKeys(t, db, 7)
+	assertAdminMerchantsSchema(t, db, true)
+	assertOffersAndSearchSchema(t, db, true)
+	assertGuestSessionsSchema(t, db, true)
+	assertOpenSourcesIngestSchema(t, db, true)
+	assertSubmissionsSchema(t, db, true)
+	assertOfferFeedbackSchema(t, db, false)
+	assertReadiness(t, pool, false)
+
 	if _, err = provider.DownTo(t.Context(), 5); err != nil {
 		t.Fatal(err)
 	}
@@ -116,6 +135,7 @@ func TestGooseAppliesAndRollsBackCoreSchema(t *testing.T) {
 	assertGuestSessionsSchema(t, db, true)
 	assertOpenSourcesIngestSchema(t, db, true)
 	assertSubmissionsSchema(t, db, false)
+	assertOfferFeedbackSchema(t, db, false)
 	assertReadiness(t, pool, false)
 
 	if _, err = provider.DownTo(t.Context(), 4); err != nil {
@@ -128,6 +148,7 @@ func TestGooseAppliesAndRollsBackCoreSchema(t *testing.T) {
 	assertGuestSessionsSchema(t, db, true)
 	assertOpenSourcesIngestSchema(t, db, false)
 	assertSubmissionsSchema(t, db, false)
+	assertOfferFeedbackSchema(t, db, false)
 	assertReadiness(t, pool, false)
 
 	if _, err = provider.DownTo(t.Context(), 3); err != nil {
@@ -140,6 +161,7 @@ func TestGooseAppliesAndRollsBackCoreSchema(t *testing.T) {
 	assertGuestSessionsSchema(t, db, false)
 	assertOpenSourcesIngestSchema(t, db, false)
 	assertSubmissionsSchema(t, db, false)
+	assertOfferFeedbackSchema(t, db, false)
 	assertReadiness(t, pool, false)
 
 	if _, err = provider.DownTo(t.Context(), 2); err != nil {
@@ -152,6 +174,7 @@ func TestGooseAppliesAndRollsBackCoreSchema(t *testing.T) {
 	assertGuestSessionsSchema(t, db, false)
 	assertOpenSourcesIngestSchema(t, db, false)
 	assertSubmissionsSchema(t, db, false)
+	assertOfferFeedbackSchema(t, db, false)
 	assertReadiness(t, pool, false)
 
 	if _, err = provider.DownTo(t.Context(), 1); err != nil {
@@ -164,6 +187,7 @@ func TestGooseAppliesAndRollsBackCoreSchema(t *testing.T) {
 	assertGuestSessionsSchema(t, db, false)
 	assertOpenSourcesIngestSchema(t, db, false)
 	assertSubmissionsSchema(t, db, false)
+	assertOfferFeedbackSchema(t, db, false)
 	assertReadiness(t, pool, false)
 
 	if _, err = provider.DownTo(t.Context(), 0); err != nil {
@@ -174,20 +198,22 @@ func TestGooseAppliesAndRollsBackCoreSchema(t *testing.T) {
 	assertGuestSessionsSchema(t, db, false)
 	assertOpenSourcesIngestSchema(t, db, false)
 	assertSubmissionsSchema(t, db, false)
+	assertOfferFeedbackSchema(t, db, false)
 	assertReadiness(t, pool, false)
 
 	got, err = provider.Up(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertAppliedVersions(t, got, 1, 2, 3, 4, 5, 6)
-	assertDomainRelations(t, db, 14)
-	assertCatalogForeignKeys(t, db, 7)
+	assertAppliedVersions(t, got, 1, 2, 3, 4, 5, 6, 7)
+	assertDomainRelations(t, db, 15)
+	assertCatalogForeignKeys(t, db, 9)
 	assertAdminMerchantsSchema(t, db, true)
 	assertOffersAndSearchSchema(t, db, true)
 	assertGuestSessionsSchema(t, db, true)
 	assertOpenSourcesIngestSchema(t, db, true)
 	assertSubmissionsSchema(t, db, true)
+	assertOfferFeedbackSchema(t, db, true)
 	assertReadiness(t, pool, true)
 }
 
@@ -350,7 +376,7 @@ func assertDomainRelations(t *testing.T, db *sql.DB, want int) {
 		FROM information_schema.tables
 		WHERE table_schema = current_schema() AND table_name IN
 			('merchants', 'promo_codes', 'promo_checks', 'feature_flags', 'users', 'offer_history', 'guest_sessions',
-			 'ingest_sources', 'ingest_source_changes', 'promo_submissions',
+			 'ingest_sources', 'ingest_source_changes', 'promo_submissions', 'promo_feedback',
 			 'public_merchants', 'public_promo_codes', 'public_offers', 'public_merchant_profiles')
 	`).Scan(&got); err != nil {
 		t.Fatal(err)
@@ -367,7 +393,7 @@ func assertCatalogForeignKeys(t *testing.T, db *sql.DB, want int) {
 		SELECT count(*)
 		FROM information_schema.table_constraints
 		WHERE constraint_schema = current_schema() AND constraint_type = 'FOREIGN KEY'
-		  AND table_name IN ('promo_codes', 'promo_checks', 'offer_history', 'ingest_sources', 'ingest_source_changes')
+		  AND table_name IN ('promo_codes', 'promo_checks', 'offer_history', 'ingest_sources', 'ingest_source_changes', 'promo_feedback')
 	`).Scan(&got); err != nil {
 		t.Fatal(err)
 	}
@@ -572,6 +598,39 @@ func assertSubmissionsSchema(t *testing.T, db *sql.DB, wantPresent bool) {
 		t.Fatalf(
 			"migration 000006 schema mismatch (wantPresent=%v): table=%v indexes=%d fks=%d",
 			wantPresent, hasTable, indexCount, fkCount,
+		)
+	}
+}
+
+func assertOfferFeedbackSchema(t *testing.T, db *sql.DB, wantPresent bool) {
+	t.Helper()
+
+	var (
+		hasTable     bool
+		hasGuestUIDX bool
+		hasRecentIdx bool
+	)
+	if err := db.QueryRowContext(t.Context(), `
+		SELECT EXISTS (
+			SELECT 1 FROM information_schema.tables
+			WHERE table_schema = current_schema() AND table_name = 'promo_feedback'
+		),
+		EXISTS (
+			SELECT 1 FROM pg_indexes
+			WHERE schemaname = current_schema() AND tablename = 'promo_feedback' AND indexname = 'promo_feedback_promo_guest_uidx'
+		),
+		EXISTS (
+			SELECT 1 FROM pg_indexes
+			WHERE schemaname = current_schema() AND tablename = 'promo_feedback' AND indexname = 'promo_feedback_recent_idx'
+		)
+	`).Scan(&hasTable, &hasGuestUIDX, &hasRecentIdx); err != nil {
+		t.Fatal(err)
+	}
+
+	if hasTable != wantPresent || hasGuestUIDX != wantPresent || hasRecentIdx != wantPresent {
+		t.Fatalf(
+			"migration 000007 schema mismatch (wantPresent=%v): table=%v guest_uidx=%v recent_idx=%v",
+			wantPresent, hasTable, hasGuestUIDX, hasRecentIdx,
 		)
 	}
 }

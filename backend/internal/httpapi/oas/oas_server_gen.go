@@ -151,6 +151,15 @@ type Handler interface {
 	//
 	// PUT /api/v1/admin/merchants/{id}/visibility
 	SetAdminMerchantVisibility(ctx context.Context, req *MerchantVisibilityUpdate, params SetAdminMerchantVisibilityParams) (SetAdminMerchantVisibilityRes, error)
+	// SubmitOfferFeedback implements submitOfferFeedback operation.
+	//
+	// Отправка или обновление отзыва о срабатывании оффера
+	// от гостевой сессии (pc_guest). При отсутствии валидной
+	// гостевой сессии она создаётся автоматически в той же
+	// транзакции. Размер JSON-тела не более 64 КиБ.
+	//
+	// POST /api/v1/offers/{id}/feedback
+	SubmitOfferFeedback(ctx context.Context, req *FeedbackRequest, params SubmitOfferFeedbackParams) (SubmitOfferFeedbackRes, error)
 	// SuggestSearch implements suggestSearch operation.
 	//
 	// GET /api/v1/search/suggest
