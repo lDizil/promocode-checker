@@ -523,6 +523,17 @@ func TestSubmissionAndModerationEndToEndWithPostgres(t *testing.T) {
 	assert.Equal(t, oas.SubmissionStatusPublished, pubResp.Submission.Status)
 	assert.Equal(t, createdMerchant.ID, pubResp.Offer.MerchantID)
 
+	// Published offer with omitted audience remains discoverable under default audience=individual.
+	reqAudience := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/offers?audience=individual&search=SPRING15", http.NoBody)
+	reqAudience.RemoteAddr = "198.51.100.64:1234"
+	recAudience := httptest.NewRecorder()
+	h.ServeHTTP(recAudience, reqAudience)
+	require.Equal(t, http.StatusOK, recAudience.Code)
+	var listAudience oas.OfferPage
+	require.NoError(t, json.Unmarshal(recAudience.Body.Bytes(), &listAudience))
+	require.Equal(t, int64(1), listAudience.Total)
+	assert.Equal(t, pubResp.Offer.ID, listAudience.Items[0].ID)
+
 	wRejAfterPub := performStaffJSONRequest(t, h, http.MethodPost, testAdminSubmissionsURL+"/"+sub2Resp.ID.String()+"/reject", "Bearer "+editorTok, `{"reason":"late"}`)
 	require.Equal(t, http.StatusConflict, wRejAfterPub.Code)
 

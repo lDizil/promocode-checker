@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 )
 
@@ -91,5 +92,35 @@ func TestAdminCatalogServiceValidationGuards(t *testing.T) {
 		})
 		require.ErrorIs(t, err, ErrInvalidInput)
 		repo.AssertNumberOfCalls(t, "RecordManualCheck", 0)
+	})
+
+	t.Run("CreateAdminOffer clears empty condition slices so SQL defaults apply", func(t *testing.T) {
+		t.Parallel()
+		repo := NewMockAdminCatalogRepository(t)
+		svc := NewAdminCatalogService(repo)
+		merchantID := uuid.New()
+		repo.EXPECT().
+			CreateAdminOffer(mock.Anything, mock.MatchedBy(func(in CreateOfferInput) bool {
+				return in.Conditions.Audience == nil && in.Conditions.Requirements == nil
+			})).
+			Return(Offer{ID: uuid.New(), MerchantID: merchantID}, nil).
+			Once()
+
+		_, err := svc.CreateAdminOffer(t.Context(), CreateOfferInput{
+			MerchantID: merchantID,
+			OfferCoreInput: OfferCoreInput{
+				OfferType: "promo_code",
+				Code:      new("IND10"),
+				Category:  "groceries",
+				Benefit:   OfferBenefitInput{Kind: "percent", Value: new("10")},
+			},
+			Conditions: OfferConditionsInput{
+				CustomerType: "all",
+				Platform:     "both",
+				Requirements: []string{},
+				Audience:     []string{},
+			},
+		})
+		require.NoError(t, err)
 	})
 }

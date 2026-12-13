@@ -254,8 +254,20 @@ SELECT p.id, merch.id AS merchant_id, merch.name AS merchant_name, merch.site_ur
        p.source_kind, p.source_name, p.source_url, p.source_seen_at,
        p.target_url,
        p.ad_advertiser, p.ad_inn, p.ad_erid,
-       p.lifecycle, p.changed_note,
-       (merch.archived_at IS NULL)::boolean AS merchant_active
+       p.changed_note,
+       (merch.archived_at IS NULL AND NOT EXISTS (
+           SELECT 1
+           FROM feature_flags AS f
+           WHERE f.flag = 'auto_check' AND NOT f.enabled
+             AND (f.scope = 'global'
+                  OR (f.scope = 'merchant' AND f.scope_id = merch.id)
+                  OR (f.scope = 'promo_code' AND f.scope_id = p.id))
+       ))::boolean AS verification_enabled,
+       (CASE
+           WHEN p.lifecycle = 'ended' THEN 'ended'
+           WHEN p.lifecycle = 'expired' OR (p.valid_until IS NOT NULL AND p.valid_until < clock_timestamp()) THEN 'expired'
+           ELSE p.lifecycle
+       END)::text AS effective_lifecycle
 FROM promo_codes AS p
 JOIN merchants AS merch ON merch.id = p.merchant_id
 WHERE p.id = $1
@@ -307,9 +319,9 @@ type GetHiddenOfferForAdminRow struct {
 	AdAdvertiser        *string
 	AdInn               *string
 	AdErid              *string
-	Lifecycle           string
 	ChangedNote         *string
-	MerchantActive      bool
+	VerificationEnabled bool
+	EffectiveLifecycle  string
 }
 
 func (q *Queries) GetHiddenOfferForAdmin(ctx context.Context, id uuid.UUID) (GetHiddenOfferForAdminRow, error) {
@@ -361,9 +373,9 @@ func (q *Queries) GetHiddenOfferForAdmin(ctx context.Context, id uuid.UUID) (Get
 		&i.AdAdvertiser,
 		&i.AdInn,
 		&i.AdErid,
-		&i.Lifecycle,
 		&i.ChangedNote,
-		&i.MerchantActive,
+		&i.VerificationEnabled,
+		&i.EffectiveLifecycle,
 	)
 	return i, err
 }

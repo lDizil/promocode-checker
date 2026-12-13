@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -507,111 +505,59 @@ func loadOfferForAdmin(ctx context.Context, q *catalogsql.Queries, offerID uuid.
 }
 
 func mapHiddenOfferForAdmin(row catalogsql.GetHiddenOfferForAdminRow, historyRows []catalogsql.OfferHistory) catalog.Offer {
-	applyURL := selectApplyURL(row.TargetURL, row.MerchantSiteURL)
-	audience := row.Audience
-	if len(audience) == 0 {
-		audience = []string{"individual"}
-	}
-	var availability *catalog.OfferAvailability
-	if row.AvailableInRf != nil {
-		availability = &catalog.OfferAvailability{Status: *row.AvailableInRf, Reason: row.AvailabilityReason}
-	}
-	var adMarking *catalog.AdMarking
-	if row.AdAdvertiser != nil && row.AdInn != nil && row.AdErid != nil {
-		adMarking = &catalog.AdMarking{Advertiser: *row.AdAdvertiser, INN: *row.AdInn, ERID: *row.AdErid}
-	}
-
-	return catalog.Offer{
-		ID:         row.ID,
-		Type:       row.OfferType,
-		MerchantID: row.MerchantID,
-		Merchant: catalog.OfferMerchant{
-			ID:      row.MerchantID,
-			Slug:    row.MerchantID.String(),
-			Name:    row.MerchantName,
-			SiteURL: safeHTTPURL(row.MerchantSiteURL),
-			LogoURL: safeMediaURL(row.MerchantLogoURL),
+	return buildOfferFromCore(
+		offerCoreRow{
+			ID:                  row.ID,
+			MerchantID:          row.MerchantID,
+			MerchantName:        row.MerchantName,
+			MerchantSiteURL:     row.MerchantSiteURL,
+			MerchantLogoURL:     row.MerchantLogoURL,
+			OfferType:           row.OfferType,
+			Title:               row.Title,
+			DescriptionShort:    row.DescriptionShort,
+			MechanicText:        row.MechanicText,
+			Code:                row.Code,
+			Category:            row.Category,
+			BenefitKind:         row.BenefitKind,
+			BenefitValue:        optionalNonEmpty(row.BenefitValue),
+			Currency:            row.Currency,
+			BenefitDurationDays: row.BenefitDurationDays,
+			BenefitLabel:        row.BenefitLabel,
+			CustomerType:        row.CustomerType,
+			Platform:            row.Platform,
+			MinOrderMinor:       row.MinOrderMinor,
+			MinOrderCurrency:    row.MinOrderCurrency,
+			IncludeProducts:     row.IncludeProducts,
+			ExcludeProducts:     row.ExcludeProducts,
+			StackableWith:       row.StackableWith,
+			RegionAllow:         row.RegionAllow,
+			RegionDeny:          row.RegionDeny,
+			Requirements:        row.Requirements,
+			Audience:            row.Audience,
+			AvailableInRf:       row.AvailableInRf,
+			AvailabilityReason:  row.AvailabilityReason,
+			ValidFrom:           row.ValidFrom,
+			ValidUntil:          row.ValidUntil,
+			EndedAt:             row.EndedAt,
+			ClockStart:          row.ClockStart,
+			AfterEnd:            row.AfterEnd,
+			Gotchas:             row.Gotchas,
+			Eligibility:         row.Eligibility,
+			HowToGet:            row.HowToGet,
+			SourceKind:          row.SourceKind,
+			SourceName:          row.SourceName,
+			SourceURL:           row.SourceURL,
+			SourceSeenAt:        row.SourceSeenAt,
+			TargetURL:           row.TargetURL,
+			AdAdvertiser:        row.AdAdvertiser,
+			AdInn:               row.AdInn,
+			AdErid:              row.AdErid,
+			VerificationEnabled: row.VerificationEnabled,
+			EffectiveLifecycle:  row.EffectiveLifecycle,
+			ChangedNote:         row.ChangedNote,
 		},
-		Title:               resolveHiddenOfferTitle(row),
-		DescriptionShort:    row.DescriptionShort,
-		MechanicText:        row.MechanicText,
-		Code:                row.Code,
-		Category:            catalog.CategoryTitle(row.Category),
-		CategorySlug:        row.Category,
-		Value:               hiddenOfferValue(row),
-		Conditions:          hiddenOfferConditions(row),
-		Availability:        availability,
-		StartsAt:            utcTime(row.ValidFrom),
-		ExpiresAt:           utcTime(row.ValidUntil),
-		EndedAt:             utcTime(row.EndedAt),
-		ClockStart:          row.ClockStart,
-		AfterEnd:            row.AfterEnd,
-		Gotchas:             nonNilStrings(row.Gotchas),
-		Eligibility:         parseEligibility(row.Eligibility),
-		HowToGet:            parseHowToGet(row.HowToGet),
-		FailReasons:         []catalog.FailReasonStat{},
-		Audience:            audience,
-		Source:              hiddenOfferSource(row),
-		ApplyURL:            applyURL,
-		TargetURL:           applyURL,
-		AdMarking:           adMarking,
-		VerificationEnabled: row.MerchantActive,
-		Lifecycle:           row.Lifecycle,
-		ChangedNote:         row.ChangedNote,
-		History:             mapOfferHistory(historyRows),
-	}
-}
-
-func resolveHiddenOfferTitle(row catalogsql.GetHiddenOfferForAdminRow) string {
-	if row.Title != nil && strings.TrimSpace(*row.Title) != "" {
-		return *row.Title
-	}
-	if row.Code != nil && *row.Code != "" {
-		return fmt.Sprintf("Промокод %s для %s", *row.Code, row.MerchantName)
-	}
-	return "Предложение " + row.MerchantName
-}
-
-func hiddenOfferValue(row catalogsql.GetHiddenOfferForAdminRow) catalog.OfferValue {
-	benefitValue := optionalNonEmpty(row.BenefitValue)
-	var amount float64
-	if benefitValue != nil {
-		if parsed, err := strconv.ParseFloat(*benefitValue, 64); err == nil {
-			amount = parsed
-		}
-	}
-	return catalog.OfferValue{
-		Kind:         row.BenefitKind,
-		Amount:       amount,
-		Value:        benefitValue,
-		Currency:     row.Currency,
-		DurationDays: row.BenefitDurationDays,
-		Label:        row.BenefitLabel,
-	}
-}
-
-func hiddenOfferConditions(row catalogsql.GetHiddenOfferForAdminRow) catalog.OfferConditions {
-	return buildOfferConditions(offerConditionsInput{
-		CustomerType:     row.CustomerType,
-		Platform:         row.Platform,
-		MinOrderMinor:    row.MinOrderMinor,
-		MinOrderCurrency: row.MinOrderCurrency,
-		IncludeProducts:  row.IncludeProducts,
-		ExcludeProducts:  row.ExcludeProducts,
-		StackableWith:    row.StackableWith,
-		RegionAllow:      row.RegionAllow,
-		RegionDeny:       row.RegionDeny,
-		Requirements:     row.Requirements,
-	})
-}
-
-func hiddenOfferSource(row catalogsql.GetHiddenOfferForAdminRow) *catalog.OfferSource {
-	if row.SourceKind == nil {
-		return nil
-	}
-	sourceName := row.SourceName
-	if sourceName == nil && row.SourceURL != nil {
-		sourceName = hostOf(*row.SourceURL)
-	}
-	return &catalog.OfferSource{Kind: *row.SourceKind, Name: sourceName, URL: row.SourceURL, SeenAt: utcTime(row.SourceSeenAt)}
+		catalog.OfferVerification{},
+		[]catalog.FailReasonStat{},
+		historyRows,
+	)
 }

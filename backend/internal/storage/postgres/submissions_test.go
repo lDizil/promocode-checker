@@ -509,7 +509,7 @@ func TestAdminCreateMerchantOfferAndManualCheckPostgres(t *testing.T) {
 	})
 	require.ErrorIs(t, err, catalog.ErrInvalidInput)
 
-	// Personal check_only offer is allowed.
+	// Personal check_only offer is allowed; hidden fallback must preserve disabled auto_check, benefit title, and official_page source.
 	checkOnly, err := db.store.CreateAdminOffer(db.ctx, catalog.CreateOfferInput{
 		MerchantID: merchant.ID,
 		OfferCoreInput: catalog.OfferCoreInput{
@@ -520,16 +520,42 @@ func TestAdminCreateMerchantOfferAndManualCheckPostgres(t *testing.T) {
 			IsPersonal: true,
 		},
 		Conditions:        catalog.OfferConditionsInput{CustomerType: "all", Platform: "both"},
+		SourceURL:         new("https://fresh.ozon.ru/promo"),
 		PublicationStatus: catalog.PublicationStatusCheckOnly,
 	})
 	require.NoError(t, err)
 	require.NotNil(t, checkOnly.Code)
 	assert.Equal(t, "CHK10", *checkOnly.Code)
+	assert.False(t, checkOnly.VerificationEnabled)
+	assert.Equal(t, "Скидка 10% в Ozon Fresh", checkOnly.Title)
+	require.NotNil(t, checkOnly.Source)
+	assert.Equal(t, "official_page", checkOnly.Source.Kind)
+	require.NotNil(t, checkOnly.Source.URL)
+	assert.Equal(t, "https://fresh.ozon.ru/promo", *checkOnly.Source.URL)
 	var dbIsPersonal bool
 	var dbPubStatus string
 	require.NoError(t, db.tx.QueryRow(db.ctx, `SELECT is_personal, publication_status FROM promo_codes WHERE id = $1`, checkOnly.ID).Scan(&dbIsPersonal, &dbPubStatus))
 	assert.True(t, dbIsPersonal)
 	assert.Equal(t, catalog.PublicationStatusCheckOnly, dbPubStatus)
+
+	// Hidden offer with past valid_until resolves effective_lifecycle="expired".
+	pastStart := time.Now().UTC().Add(-48 * time.Hour)
+	pastEnd := time.Now().UTC().Add(-time.Hour)
+	expiredHidden, err := db.store.CreateAdminOffer(db.ctx, catalog.CreateOfferInput{
+		MerchantID: merchant.ID,
+		OfferCoreInput: catalog.OfferCoreInput{
+			OfferType: "sale",
+			Category:  "groceries",
+			Benefit:   catalog.OfferBenefitInput{Kind: "free_shipping"},
+		},
+		Conditions:        catalog.OfferConditionsInput{CustomerType: "all", Platform: "both"},
+		ValidFrom:         &pastStart,
+		ValidUntil:        &pastEnd,
+		PublicationStatus: catalog.PublicationStatusPending,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "expired", expiredHidden.Lifecycle)
+	assert.Equal(t, "Бесплатная доставка в Ozon Fresh", expiredHidden.Title)
 
 	// Published non-personal offer logs offer_history.
 	offer, err := db.store.CreateAdminOffer(db.ctx, catalog.CreateOfferInput{
@@ -648,6 +674,19 @@ func TestAdminCreateMerchantOfferAndManualCheckPostgres(t *testing.T) {
 	assert.Equal(t, checkedAt3, afterRejected.UTC())
 	require.NotNil(t, methodAfterRejected)
 	assert.Equal(t, "manual", *methodAfterRejected)
+
+	// Omitted audience defaults to SQL NULL so public audience=individual filter returns FRESH15 once visible.
+	_, err = db.store.SetMerchantVisibility(db.ctx, merchant.ID, true)
+	require.NoError(t, err)
+	pubOffers, pubTotal, err := db.store.ListOffers(db.ctx, catalog.OfferFilter{
+		MerchantID: &merchant.ID,
+		Audiences:  []string{"individual"},
+		Sort:       "reliable",
+		Page:       catalog.Page{Limit: 20},
+	})
+	require.NoError(t, err)
+	require.Equal(t, int64(1), pubTotal)
+	assert.Equal(t, offer.ID, pubOffers[0].ID)
 
 	// Archiving merchant triggers promo_checks_merchant_archived for manual checks too, and blocks CreateAdminOffer.
 	_, err = db.store.ArchiveMerchant(db.ctx, merchant.ID)

@@ -212,13 +212,19 @@ func optionalOfferConditions(opt oas.OptNilOfferConditionsInput) *catalog.OfferC
 		copy(copied, list)
 		stackableWith = &copied
 	}
-	requirements := make([]string, len(c.Requirements))
-	for i, req := range c.Requirements {
-		requirements[i] = string(req)
+	var requirements []string
+	if len(c.Requirements) > 0 {
+		requirements = make([]string, len(c.Requirements))
+		for i, req := range c.Requirements {
+			requirements[i] = string(req)
+		}
 	}
-	audience := make([]string, len(c.Audience))
-	for i, aud := range c.Audience {
-		audience[i] = string(aud)
+	var audience []string
+	if len(c.Audience) > 0 {
+		audience = make([]string, len(c.Audience))
+		for i, aud := range c.Audience {
+			audience[i] = string(aud)
+		}
 	}
 	return &catalog.OfferConditionsInput{
 		CustomerType:     string(c.CustomerType.Value),

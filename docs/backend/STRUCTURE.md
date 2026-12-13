@@ -43,6 +43,7 @@ backend/
 │   │   ├── offers_service.go       # OfferService и валидация фильтров офферов/поиска
 │   │   ├── editor.go               # Валидация PATCH/DELETE каталога
 │   │   ├── admin.go                # AdminService и AdminMerchantRepository для админки магазинов
+│   │   ├── offer_write.go          # Общие входные модели и нормализация записи офферов (publish / admin create)
 │   │   ├── submissions.go          # SubmissionService, ADR-02 эвристика, дубли и модерация заявок
 │   │   ├── staff_catalog.go        # AdminCatalogService (создание магазинов/офферов и manual-проверки)
 │   │   └── *_test.go
