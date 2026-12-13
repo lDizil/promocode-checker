@@ -90,11 +90,14 @@ func (s *CatalogStore) GetMerchant(ctx context.Context, id uuid.UUID) (catalog.M
 
 func (s *CatalogStore) ListPromoCodes(ctx context.Context, filter catalog.PromoFilter) ([]catalog.PromoCode, error) {
 	rows, err := s.queries.ListPromoCodes(ctx, catalogsql.ListPromoCodesParams{
-		MerchantID: filter.MerchantID,
-		Category:   filter.Category,
-		Search:     filter.Query,
-		PageOffset: int64(filter.Page.Offset),
-		PageSize:   int64(filter.Page.Limit),
+		MerchantID:   filter.MerchantID,
+		Category:     filter.Category,
+		Search:       filter.Query,
+		CustomerType: filter.CustomerType,
+		MinOrderMax:  filter.MinOrderMax,
+		Sort:         filter.Sort,
+		PageOffset:   int64(filter.Page.Offset),
+		PageSize:     int64(filter.Page.Limit),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("list promo codes: %w", err)

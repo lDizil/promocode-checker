@@ -21,7 +21,24 @@ var _ oas.Handler = (*handler)(nil)
 
 func (h *handler) ListMerchants(ctx context.Context, params oas.ListMerchantsParams) (oas.ListMerchantsRes, error) {
 	page := catalog.Page{Limit: params.Limit.Value, Offset: params.Offset.Value}
-	result, err := h.catalog.ListMerchants(ctx, page)
+	var (
+		result catalog.PageResult[catalog.Merchant]
+		err    error
+	)
+	if params.Category.Set || params.Featured.Set || params.Search.Set {
+		offers, ok := h.requireOffers()
+		if !ok {
+			return nil, errors.New(errOffersNotConfigured)
+		}
+		result, err = offers.ListMerchantsFiltered(ctx, catalog.MerchantFilter{
+			Page:     page,
+			Category: params.Category.Value,
+			Featured: optionalValue(params.Featured.Get()),
+			Query:    params.Search.Value,
+		})
+	} else {
+		result, err = h.catalog.ListMerchants(ctx, page)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -45,10 +62,13 @@ func (h *handler) GetMerchant(ctx context.Context, params oas.GetMerchantParams)
 
 func (h *handler) ListPromoCodes(ctx context.Context, params oas.ListPromoCodesParams) (oas.ListPromoCodesRes, error) {
 	result, err := h.catalog.ListPromoCodes(ctx, catalog.PromoFilter{
-		Page:       catalog.Page{Limit: params.Limit.Value, Offset: params.Offset.Value},
-		MerchantID: optionalValue(params.MerchantID.Get()),
-		Category:   params.Category.Value,
-		Query:      params.Search.Value,
+		Page:         catalog.Page{Limit: params.Limit.Value, Offset: params.Offset.Value},
+		MerchantID:   optionalValue(params.MerchantID.Get()),
+		Category:     params.Category.Value,
+		CustomerType: string(params.CustomerType.Value),
+		MinOrderMax:  optionalValue(params.MinOrderMax.Get()),
+		Query:        params.Search.Value,
+		Sort:         string(params.Sort.Value),
 	})
 	if err != nil {
 		return nil, err
@@ -121,17 +141,33 @@ func invalidBodyMessage(err error) string {
 	var fields []string
 	for _, field := range invalid.Fields {
 		switch field.Name {
-		case "name", "site_url", "description", "valid_from", "valid_until", "target_url", "visible", "enabled":
+		case "name", "site_url", "description", "valid_from", "valid_until", "target_url", "visible", "enabled",
+			"title", "description_short", "mechanic_text", "starts_at", "expires_at", "ended_at",
+			"clock_start", "after_end", "gotchas", "audience", "lifecycle", "changed_note", "change_hash",
+			"history_title", "history_description":
 			fields = append(fields, field.Name)
 		case "benefit":
 			fields = appendInvalidFields(fields, field, "kind", "value", "currency")
+		case "value":
+			fields = appendInvalidFields(fields, field, "kind", "value", "currency", "duration_days", "label")
 		case "conditions":
-			fields = appendInvalidFields(fields, field, "customer_type", "platform", "min_order_minor", "min_order_currency", "include_products", "exclude_products")
+			fields = appendInvalidFields(fields, field, "customer_type", "platform", "min_order_minor", "min_order_currency",
+				"include_products", "exclude_products", "stackable_with", "region_allow", "region_deny", "requirements")
+		case "availability":
+			fields = appendInvalidFields(fields, field, "status", "reason")
+		case "source":
+			fields = appendInvalidFields(fields, field, "kind", "name", "url", "seen_at")
+		case "ad_marking":
+			fields = appendInvalidFields(fields, field, "advertiser", "inn", "erid")
 		// Required nested fields may be reported by the decoder without their parent.
 		case "kind":
 			fields = append(fields, "benefit.kind")
 		case "customer_type", "platform":
 			fields = append(fields, "conditions."+field.Name)
+		case "status":
+			fields = append(fields, "availability.status")
+		case "advertiser", "inn", "erid":
+			fields = append(fields, "ad_marking."+field.Name)
 		}
 	}
 	if len(fields) == 0 {
@@ -155,35 +191,53 @@ func appendInvalidFields(fields []string, parent validate.FieldError, allowed ..
 	return fields
 }
 
+var paramMessages = map[string]string{
+	"limit":                "limit must be a single integer between 1 and 100",
+	"offset":               "offset must be a single integer between 0 and 10000",
+	"merchant_id":          "merchant_id must be a single UUID",
+	"status":               "status must be visible, hidden, or archived",
+	"verification_enabled": "verification_enabled must be a single boolean",
+	"min_order_max":        "min_order_max must be a single integer",
+	"type":                 "type contains an unsupported offer type",
+	"kind":                 "kind must be code, sale, cashback, or free",
+	"customer_type":        "customer_type must be unknown, all, new, or existing",
+	"audience":             "audience contains an unsupported value",
+	"lifecycle":            "lifecycle contains an unsupported value",
+	"sort":                 "sort must be reliable, value, fresh, or expiring",
+}
+
 func invalidParamMessage(decode *ogenerrors.DecodeParamsError) string {
 	var param *ogenerrors.DecodeParamError
 	if !errors.As(decode, &param) {
 		return "invalid request"
 	}
+	if msg, ok := paramMessages[param.Name]; ok {
+		return msg
+	}
 	switch param.Name {
-	case "limit":
-		return "limit must be a single integer between 1 and 100"
-	case "offset":
-		return "offset must be a single integer between 0 and 10000"
-	case "merchant_id":
-		return "merchant_id must be a single UUID"
-	case "status":
-		return "status must be visible, hidden, or archived"
-	case "verification_enabled":
-		return "verification_enabled must be a single boolean"
+	case "available_in_rf", "no_card", "no_foreign_card", "no_kyc", "no_phone", "forever", "reliable_only", "include_ended", "featured":
+		return param.Name + " must be a single boolean"
 	case "id":
-		switch decode.OperationName() {
-		case oas.GetMerchantOperation,
-			oas.UpdateMerchantOperation,
-			oas.HideMerchantOperation,
-			oas.GetAdminMerchantOperation,
-			oas.SetAdminMerchantVisibilityOperation,
-			oas.SetAdminMerchantVerificationOperation,
-			oas.ArchiveAdminMerchantOperation:
-			return "merchant ID must be a UUID"
-		case oas.GetPromoCodeOperation, oas.UpdatePromoCodeOperation, oas.HidePromoCodeOperation:
-			return "promo code ID must be a UUID"
-		}
+		return invalidIDParamMessage(decode.OperationName())
+	}
+	return "invalid request"
+}
+
+func invalidIDParamMessage(op string) string {
+	switch op {
+	case oas.GetMerchantOperation,
+		oas.UpdateMerchantOperation,
+		oas.HideMerchantOperation,
+		oas.ListMerchantOffersOperation,
+		oas.GetAdminMerchantOperation,
+		oas.SetAdminMerchantVisibilityOperation,
+		oas.SetAdminMerchantVerificationOperation,
+		oas.ArchiveAdminMerchantOperation:
+		return "merchant ID must be a UUID"
+	case oas.GetPromoCodeOperation, oas.UpdatePromoCodeOperation, oas.HidePromoCodeOperation:
+		return "promo code ID must be a UUID"
+	case oas.GetOfferOperation, oas.UpdateOfferOperation, oas.HideOfferOperation:
+		return "offer ID must be a UUID"
 	}
 	return "invalid request"
 }

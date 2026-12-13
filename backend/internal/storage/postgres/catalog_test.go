@@ -430,6 +430,7 @@ func openCatalogTest(t *testing.T) catalogTestDB {
 	if err := tx.QueryRow(ctx, `
         SELECT NOT EXISTS (SELECT 1 FROM merchants)
            AND NOT EXISTS (SELECT 1 FROM promo_codes)
+           AND NOT EXISTS (SELECT 1 FROM offer_history)
            AND NOT EXISTS (SELECT 1 FROM promo_checks)
            AND NOT EXISTS (SELECT 1 FROM feature_flags)
            AND NOT EXISTS (SELECT 1 FROM users)`).Scan(&empty); err != nil {

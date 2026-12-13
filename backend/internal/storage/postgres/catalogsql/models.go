@@ -10,12 +10,82 @@ import (
 	"github.com/google/uuid"
 )
 
+type OfferHistory struct {
+	ID          uuid.UUID
+	OfferID     uuid.UUID
+	EventType   string
+	OccurredAt  time.Time
+	Title       string
+	Description *string
+	OldValues   []byte
+	NewValues   []byte
+	ChangeHash  *string
+}
+
 type PublicMerchant struct {
 	ID                  uuid.UUID
 	Name                string
 	SiteURL             string
 	Description         *string
 	VerificationEnabled bool
+}
+
+type PublicOffer struct {
+	ID                          uuid.UUID
+	MerchantID                  uuid.UUID
+	MerchantName                string
+	MerchantSiteURL             string
+	MerchantLogoURL             *string
+	OfferType                   string
+	Title                       *string
+	DescriptionShort            *string
+	MechanicText                *string
+	Code                        *string
+	Category                    string
+	BenefitKind                 string
+	BenefitValue                *string
+	Currency                    *string
+	BenefitDurationDays         *int32
+	BenefitLabel                *string
+	CustomerType                string
+	Platform                    string
+	MinOrderMinor               *int64
+	MinOrderCurrency            *string
+	IncludeProducts             []string
+	ExcludeProducts             []string
+	StackableWith               []string
+	RegionAllow                 []string
+	RegionDeny                  []string
+	Requirements                []string
+	Audience                    []string
+	AvailableInRf               *string
+	AvailabilityReason          *string
+	ValidFrom                   *time.Time
+	ValidUntil                  *time.Time
+	EndedAt                     *time.Time
+	ClockStart                  *string
+	AfterEnd                    *string
+	Gotchas                     []string
+	SourceKind                  *string
+	SourceName                  *string
+	SourceURL                   *string
+	SourceSeenAt                *time.Time
+	TargetURL                   *string
+	AdAdvertiser                *string
+	AdInn                       *string
+	AdErid                      *string
+	VerificationScore           *int32
+	Success7d                   int32
+	Fail7d                      int32
+	FailReasons                 []byte
+	EffectiveLastCheckedAt      *time.Time
+	EffectiveVerificationMethod *string
+	CheckStatus                 *string
+	CheckCustomerType           *string
+	CheckPlatform               *string
+	VerificationEnabled         bool
+	EffectiveLifecycle          string
+	ChangedNote                 *string
 }
 
 type PublicPromoCode struct {

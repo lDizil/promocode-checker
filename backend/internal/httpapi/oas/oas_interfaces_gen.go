@@ -13,12 +13,24 @@ type GetMerchantRes interface {
 	getMerchantRes()
 }
 
+type GetOfferRes interface {
+	getOfferRes()
+}
+
 type GetPromoCodeRes interface {
 	getPromoCodeRes()
 }
 
+type GetRecentOffersRes interface {
+	getRecentOffersRes()
+}
+
 type HideMerchantRes interface {
 	hideMerchantRes()
+}
+
+type HideOfferRes interface {
+	hideOfferRes()
 }
 
 type HidePromoCodeRes interface {
@@ -29,12 +41,24 @@ type ListAdminMerchantsRes interface {
 	listAdminMerchantsRes()
 }
 
+type ListMerchantOffersRes interface {
+	listMerchantOffersRes()
+}
+
 type ListMerchantsRes interface {
 	listMerchantsRes()
 }
 
+type ListOffersRes interface {
+	listOffersRes()
+}
+
 type ListPromoCodesRes interface {
 	listPromoCodesRes()
+}
+
+type SearchCatalogRes interface {
+	searchCatalogRes()
 }
 
 type SetAdminMerchantVerificationRes interface {
@@ -45,8 +69,16 @@ type SetAdminMerchantVisibilityRes interface {
 	setAdminMerchantVisibilityRes()
 }
 
+type SuggestSearchRes interface {
+	suggestSearchRes()
+}
+
 type UpdateMerchantRes interface {
 	updateMerchantRes()
+}
+
+type UpdateOfferRes interface {
+	updateOfferRes()
 }
 
 type UpdatePromoCodeRes interface {

@@ -23,14 +23,26 @@ type Handler interface {
 	//
 	// GET /api/v1/merchants/{id}
 	GetMerchant(ctx context.Context, params GetMerchantParams) (GetMerchantRes, error)
+	// GetOffer implements getOffer operation.
+	//
+	// GET /api/v1/offers/{id}
+	GetOffer(ctx context.Context, params GetOfferParams) (GetOfferRes, error)
 	// GetPromoCode implements getPromoCode operation.
 	//
 	// GET /api/v1/promocodes/{id}
 	GetPromoCode(ctx context.Context, params GetPromoCodeParams) (GetPromoCodeRes, error)
+	// GetRecentOffers implements getRecentOffers operation.
+	//
+	// GET /api/v1/offers/recent
+	GetRecentOffers(ctx context.Context) (GetRecentOffersRes, error)
 	// HideMerchant implements hideMerchant operation.
 	//
 	// DELETE /api/v1/merchants/{id}
 	HideMerchant(ctx context.Context, params HideMerchantParams) (HideMerchantRes, error)
+	// HideOffer implements hideOffer operation.
+	//
+	// DELETE /api/v1/offers/{id}
+	HideOffer(ctx context.Context, params HideOfferParams) (HideOfferRes, error)
 	// HidePromoCode implements hidePromoCode operation.
 	//
 	// DELETE /api/v1/promocodes/{id}
@@ -39,14 +51,26 @@ type Handler interface {
 	//
 	// GET /api/v1/admin/merchants
 	ListAdminMerchants(ctx context.Context, params ListAdminMerchantsParams) (ListAdminMerchantsRes, error)
+	// ListMerchantOffers implements listMerchantOffers operation.
+	//
+	// GET /api/v1/merchants/{id}/offers
+	ListMerchantOffers(ctx context.Context, params ListMerchantOffersParams) (ListMerchantOffersRes, error)
 	// ListMerchants implements listMerchants operation.
 	//
 	// GET /api/v1/merchants
 	ListMerchants(ctx context.Context, params ListMerchantsParams) (ListMerchantsRes, error)
+	// ListOffers implements listOffers operation.
+	//
+	// GET /api/v1/offers
+	ListOffers(ctx context.Context, params ListOffersParams) (ListOffersRes, error)
 	// ListPromoCodes implements listPromoCodes operation.
 	//
 	// GET /api/v1/promocodes
 	ListPromoCodes(ctx context.Context, params ListPromoCodesParams) (ListPromoCodesRes, error)
+	// SearchCatalog implements searchCatalog operation.
+	//
+	// GET /api/v1/search
+	SearchCatalog(ctx context.Context, params SearchCatalogParams) (SearchCatalogRes, error)
 	// SetAdminMerchantVerification implements setAdminMerchantVerification operation.
 	//
 	// Временно отключить или возобновить проверку
@@ -63,12 +87,24 @@ type Handler interface {
 	//
 	// PUT /api/v1/admin/merchants/{id}/visibility
 	SetAdminMerchantVisibility(ctx context.Context, req *MerchantVisibilityUpdate, params SetAdminMerchantVisibilityParams) (SetAdminMerchantVisibilityRes, error)
+	// SuggestSearch implements suggestSearch operation.
+	//
+	// GET /api/v1/search/suggest
+	SuggestSearch(ctx context.Context, params SuggestSearchParams) (SuggestSearchRes, error)
 	// UpdateMerchant implements updateMerchant operation.
 	//
 	// Размер JSON-тела не более 64 КиБ.
 	//
 	// PATCH /api/v1/merchants/{id}
 	UpdateMerchant(ctx context.Context, req *MerchantPatch, params UpdateMerchantParams) (UpdateMerchantRes, error)
+	// UpdateOffer implements updateOffer operation.
+	//
+	// Обновление полей и жизненного цикла оффера с
+	// фиксацией в истории изменений. Размер JSON-тела не более
+	// 64 КиБ.
+	//
+	// PATCH /api/v1/offers/{id}
+	UpdateOffer(ctx context.Context, req *OfferPatch, params UpdateOfferParams) (UpdateOfferRes, error)
 	// UpdatePromoCode implements updatePromoCode operation.
 	//
 	// Размер JSON-тела не более 64 КиБ.

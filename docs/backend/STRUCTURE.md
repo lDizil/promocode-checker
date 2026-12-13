@@ -22,16 +22,21 @@ backend/
 │   │   └── migrations_test.go      # Применение, откат и готовность схемы
 │   ├── catalog/
 │   │   ├── model.go                # Доменные модели без JSON-тегов
+│   │   ├── categories.go           # Справочник категорий, транслитерация и typo-подсказки
+│   │   ├── offers.go               # Расширенная модель офферов, истории изменений и поиска
 │   │   ├── service.go              # Пагинация, фильтры, sentinel-ошибки и контракт Repository
+│   │   ├── offers_service.go       # OfferService, OfferEditor и валидация офферов/поиска
 │   │   ├── editor.go               # Валидация PATCH/DELETE каталога
 │   │   ├── admin.go                # AdminService и AdminMerchantRepository для админки магазинов
 │   │   └── *_test.go
 │   ├── storage/postgres/
 │   │   ├── catalog.go              # DB/withTx и чтение публичного каталога
 │   │   ├── catalog_write.go        # Запись каталога под FOR UPDATE и маппинг constraint-ошибок
+│   │   ├── offers.go               # OfferRepository/OfferWriteRepository, поиск и offer_history
 │   │   ├── admin.go                # Репозиторий админки магазинов и EnqueuePromoCheck
 │   │   ├── users.go                # Адаптер auth.UserStore к таблице users
 │   │   ├── catalog.sql             # Запросы публичного каталога и редактирования
+│   │   ├── offers.sql              # Запросы public_offers, поиска, suggest и offer_history
 │   │   ├── admin.sql               # Запросы админки магазинов, блокировок, проверок и users
 │   │   ├── catalogsql/             # Код, сгенерированный sqlc
 │   │   └── *_test.go               # Интеграционные тесты, триггеры и конкурентные блокировки на PostgreSQL
@@ -39,12 +44,14 @@ backend/
 │       ├── httpapi.go              # Сборка HTTP, health/ready, лимиты тела и middleware
 │       ├── catalog.go              # Связывает HTTP с доменом, NewError и публичные DTO
 │       ├── catalog_write.go        # SecurityHandler (StaffBearer / AdminBearer) и PATCH/DELETE каталога
+│       ├── offers.go               # Ручки /api/v1/offers*, /api/v1/search* и Offer DTO
 │       ├── admin_merchants.go      # Ручки /api/v1/admin/merchants* и AdminMerchant DTO
 │       ├── oas/                    # Сервер и DTO, сгенерированные ogen
 │       └── *_test.go
 ├── migrations/
 │   ├── 000001_core_schema.sql      # Таблицы, связи и публичные представления
-│   └── 000002_admin_merchants.sql  # archived_at, verification_enabled и триггеры promo_checks
+│   ├── 000002_admin_merchants.sql  # archived_at, verification_enabled и триггеры promo_checks
+│   └── 000003_offers_and_search.sql # Типы офферов ARD, free-поля, ad_marking, offer_history и поиск
 ├── testdata/demo_catalog.sql       # Вымышленные данные, загружаются вручную
 ├── config.yaml                     # Настройки без секретов
 ├── .golangci.yml                   # Конфигурация golangci-lint v2
@@ -78,7 +85,7 @@ flowchart LR
 
 ### Что попадает в каталог
 
-При подключении фронтенд опирается на контракт бэкенда: магазин открываем по UUID в `GET /api/v1/merchants/{id}`, а список его кодов запрашиваем с `merchant_id`. В первом релизе каталог содержит только промокоды.
+При подключении фронтенд опирается на обратно совместимые ручки `/api/v1/merchants/{id}` и `/api/v1/promocodes*`, а расширенная модель ARD (`promo_code`, `sale`, `cashback`, `free_credit`, `free_tier`, `trial`, `student`, `startup`) доступна через `/api/v1/offers*`, `/api/v1/merchants/{id}/offers`, `/api/v1/search` и `/api/v1/search/suggest`.
 
 - Код опубликован, уже начался и не истёк, если сроки известны. `check_only` и `pending` не возвращаются ни списком, ни по ID.
 - Любой подходящий `visible=false` или архивный статус магазина (`archived_at IS NOT NULL`) выключает показ: глобально, для магазина или для одного кода. `auto_check=false` не скрывает записи, а переводит `verification_enabled` в `false` и добавляет в ответ `verification_message: "Проверка временно недоступна"`; `check_button` отвечает только за показ кнопки и не останавливает фоновые проверки.

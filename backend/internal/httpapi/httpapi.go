@@ -30,6 +30,18 @@ type Catalog interface {
 
 var _ Catalog = (*catalog.Service)(nil)
 
+type Offers interface {
+	ListMerchantsFiltered(ctx context.Context, filter catalog.MerchantFilter) (catalog.PageResult[catalog.Merchant], error)
+	ListOffers(ctx context.Context, filter catalog.OfferFilter) (catalog.OfferPageResult, error)
+	ListMerchantOffers(ctx context.Context, merchantID uuid.UUID, filter catalog.OfferFilter) (catalog.MerchantOffersResult, error)
+	GetOffer(ctx context.Context, id uuid.UUID) (catalog.Offer, error)
+	GetRecentOffers(ctx context.Context) (catalog.RecentOffersResult, error)
+	SearchCatalog(ctx context.Context, filter catalog.OfferFilter) (catalog.SearchResult, error)
+	SuggestSearch(ctx context.Context, query string, limit int) (catalog.SearchSuggestResult, error)
+}
+
+var _ Offers = (*catalog.OfferService)(nil)
+
 type AdminMerchants interface {
 	ListMerchants(ctx context.Context, filter catalog.AdminMerchantFilter) (catalog.PageResult[catalog.AdminMerchant], error)
 	GetMerchant(ctx context.Context, id uuid.UUID) (catalog.AdminMerchant, error)
@@ -42,7 +54,9 @@ var _ AdminMerchants = (*catalog.AdminService)(nil)
 
 type Dependencies struct {
 	Catalog        Catalog
+	Offers         Offers
 	Writer         catalog.WriteRepository
+	OfferWriter    catalog.OfferWriteRepository
 	AdminMerchants AdminMerchants
 	Auth           *auth.Authenticator
 	CheckReady     func(context.Context) error
@@ -51,7 +65,9 @@ type Dependencies struct {
 
 type handler struct {
 	catalog        Catalog
+	offers         Offers
 	writer         catalog.WriteRepository
+	offerWriter    catalog.OfferWriteRepository
 	adminMerchants AdminMerchants
 	checkReady     func(context.Context) error
 	logger         *slog.Logger
@@ -78,7 +94,9 @@ func New(deps Dependencies) (http.Handler, error) {
 
 	h := &handler{
 		catalog:        deps.Catalog,
+		offers:         deps.Offers,
 		writer:         deps.Writer,
+		offerWriter:    deps.OfferWriter,
 		adminMerchants: deps.AdminMerchants,
 		checkReady:     deps.CheckReady,
 		logger:         logger,
@@ -117,7 +135,7 @@ func catalogRoutes(server *oas.Server) http.HandlerFunc {
 			// Admin list query validation runs after security in catalogOperationErrors.
 			if _, err := url.ParseQuery(r.URL.RawQuery); err != nil {
 				route, ok := server.FindPath(r.Method, r.URL)
-				if ok && (route.Name() == oas.ListMerchantsOperation || route.Name() == oas.ListPromoCodesOperation) {
+				if ok && isPublicQueryOperation(route.Name()) {
 					_ = writeJSON(w, http.StatusBadRequest, oas.Error{Error: "invalid query string"})
 					return
 				}
