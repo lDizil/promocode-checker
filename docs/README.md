@@ -15,3 +15,4 @@
 - [backend/ARCHITECTURE.md](backend/ARCHITECTURE.md) — верхнеуровневая архитектура бэкенда и фермы проверок
 - [DESIGN_SPEC](DESIGN_SPEC.md) — спецификация дизайна
 - [research/](research/) — исследования
+  - [research/05-merchant-apis.md](research/05-merchant-apis.md) — API партнёрских сетей и магазинов (BR-811)
