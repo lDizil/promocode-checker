@@ -1,6 +1,13 @@
+import { getRequestHeader } from '@tanstack/react-start/server'
 import handler, { createServerEntry } from '@tanstack/react-start/server-entry'
 
+import { registerSsrRequestHeaderReader } from '@/common/http.ts'
+
 import { proxyApiRequest } from './api-proxy.ts'
+
+if (import.meta.env.VITE_STATIC_DEMO !== 'on') {
+  registerSsrRequestHeaderReader((name) => getRequestHeader(name))
+}
 
 // SSR loaders fetch from the server, which the browser service worker cannot see (ADR 0001).
 // Dynamic import keeps MSW out of production bundles.

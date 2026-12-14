@@ -25,6 +25,8 @@ paths:
                 $ref: '#/components/schemas/MerchantPage'
         '400':
           $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/Error'
         default:
@@ -45,6 +47,8 @@ paths:
           $ref: '#/components/responses/Error'
         '404':
           $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/Error'
         default:
@@ -79,6 +83,8 @@ paths:
           $ref: '#/components/responses/PayloadTooLarge'
         '415':
           $ref: '#/components/responses/UnsupportedMediaType'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/Error'
         default:
@@ -102,6 +108,8 @@ paths:
           $ref: '#/components/responses/Error'
         '409':
           $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/Error'
         default:
@@ -140,6 +148,8 @@ paths:
           $ref: '#/components/responses/Error'
         '404':
           $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/Error'
         default:
@@ -177,6 +187,8 @@ paths:
                 $ref: '#/components/schemas/OfferPage'
         '400':
           $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/Error'
         default:
@@ -191,6 +203,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/RecentOffersResponse'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/Error'
         default:
@@ -211,6 +225,48 @@ paths:
           $ref: '#/components/responses/Error'
         '404':
           $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/DefaultError'
+  /api/v1/offers/{id}/feedback:
+    post:
+      operationId: submitOfferFeedback
+      parameters:
+        - $ref: '#/components/parameters/ID'
+      description: >-
+        Отправка или обновление отзыва о срабатывании оффера от гостевой сессии (pc_guest).
+        При отсутствии валидной гостевой сессии она создаётся автоматически в той же транзакции.
+        Размер JSON-тела не более 64 КиБ.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FeedbackRequest'
+      responses:
+        '200':
+          description: Отзыв сохранён, возвращён пересчитанный score оффера.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FeedbackResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/Error'
         default:
@@ -251,6 +307,8 @@ paths:
                 $ref: '#/components/schemas/SearchResponse'
         '400':
           $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/Error'
         default:
@@ -281,6 +339,8 @@ paths:
                 $ref: '#/components/schemas/SearchSuggestResponse'
         '400':
           $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/Error'
         default:
@@ -306,6 +366,8 @@ paths:
                 $ref: '#/components/schemas/PromoCodePage'
         '400':
           $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/Error'
         default:
@@ -326,6 +388,8 @@ paths:
           $ref: '#/components/responses/Error'
         '404':
           $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/Error'
         default:
@@ -358,6 +422,8 @@ paths:
           $ref: '#/components/responses/PayloadTooLarge'
         '415':
           $ref: '#/components/responses/UnsupportedMediaType'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/Error'
         default:
@@ -379,6 +445,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/Error'
         default:
@@ -419,6 +487,42 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/DefaultError'
+    post:
+      operationId: createAdminMerchant
+      security:
+        - StaffBearer: []
+      description: Создать новый магазин в каталоге (editor/admin).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateMerchantRequest'
+      responses:
+        '201':
+          description: Магазин создан.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminMerchant'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/Error'
         default:
@@ -445,6 +549,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/Error'
         default:
@@ -484,6 +590,8 @@ paths:
           $ref: '#/components/responses/PayloadTooLarge'
         '415':
           $ref: '#/components/responses/UnsupportedMediaType'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/Error'
         default:
@@ -523,6 +631,8 @@ paths:
           $ref: '#/components/responses/PayloadTooLarge'
         '415':
           $ref: '#/components/responses/UnsupportedMediaType'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/Error'
         default:
@@ -550,6 +660,338 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/DefaultError'
+  /api/v1/guest/session:
+    post:
+      operationId: ensureGuestSession
+      description: >-
+        Идемпотентная инициализация или подтверждение анонимной гостевой сессии (cookie pc_guest).
+        Тело запроса отсутствует. При создании, продлении или ротации выставляется Set-Cookie pc_guest.
+      responses:
+        '200':
+          description: Активная гостевая сессия подтверждена (при необходимости продлена или ротирована).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GuestSession'
+        '201':
+          description: Создана новая гостевая сессия, выставлена cookie pc_guest.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GuestSession'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/DefaultError'
+  /api/v1/offers/check-duplicate:
+    get:
+      operationId: checkOfferDuplicate
+      description: >-
+        Проверка наличия активного опубликованного дубля промокода по магазину (UUID или название) и коду.
+      parameters:
+        - name: merchant
+          in: query
+          description: UUID (merchant_slug) или название магазина.
+          schema:
+            type: string
+            maxLength: 200
+        - name: code
+          in: query
+          description: Код промокода для проверки дубликатов.
+          schema:
+            type: string
+            maxLength: 64
+      responses:
+        '200':
+          description: Результат проверки дубля.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DuplicateCheckResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/DefaultError'
+  /api/v1/submissions:
+    post:
+      operationId: createSubmission
+      description: >-
+        Публичная отправка предложенного пользователем промокода на модерацию.
+        Лениво создаёт гостевую сессию pc_guest в одной транзакции при прохождении валидации и лимитов.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubmissionCreateRequest'
+      responses:
+        '201':
+          description: Заявка принята в очередь модерации.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubmissionCreateResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        default:
+          $ref: '#/components/responses/DefaultError'
+  /api/v1/admin/submissions:
+    get:
+      operationId: listAdminSubmissions
+      security:
+        - StaffBearer: []
+      description: Список заявок пользователей в очереди модерации.
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+        - name: status
+          in: query
+          description: Фильтр по статусу заявки.
+          schema:
+            $ref: '#/components/schemas/SubmissionStatus'
+        - $ref: '#/components/parameters/MerchantIDFilter'
+        - name: personal_suspected
+          in: query
+          description: Фильтр по эвристическому флагу персонального/одноразового кода.
+          schema:
+            type: boolean
+        - $ref: '#/components/parameters/SearchFilter'
+      responses:
+        '200':
+          description: Страница заявок модерации.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminSubmissionPage'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/DefaultError'
+  /api/v1/admin/submissions/{id}:
+    get:
+      operationId: getAdminSubmission
+      security:
+        - StaffBearer: []
+      parameters:
+        - $ref: '#/components/parameters/ID'
+      description: Карточка заявки модерации.
+      responses:
+        '200':
+          description: Заявка найдена.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminSubmission'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/DefaultError'
+  /api/v1/admin/submissions/{id}/publish:
+    post:
+      operationId: publishAdminSubmission
+      security:
+        - StaffBearer: []
+      parameters:
+        - $ref: '#/components/parameters/ID'
+      description: Опубликовать заявку в каталог (создаёт promo_codes и запись в offer_history).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PublishSubmissionRequest'
+      responses:
+        '200':
+          description: Заявка опубликована в каталог.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublishSubmissionResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/DefaultError'
+  /api/v1/admin/submissions/{id}/reject:
+    post:
+      operationId: rejectAdminSubmission
+      security:
+        - StaffBearer: []
+      parameters:
+        - $ref: '#/components/parameters/ID'
+      description: Отклонить заявку с указанием причины.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RejectSubmissionRequest'
+      responses:
+        '200':
+          description: Заявка отклонена.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminSubmission'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/DefaultError'
+  /api/v1/admin/offers:
+    post:
+      operationId: createAdminOffer
+      security:
+        - StaffBearer: []
+      description: Создать новый оффер или промокод в каталоге (editor/admin).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateOfferRequest'
+      responses:
+        '201':
+          description: Оффер создан.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Offer'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/DefaultError'
+  /api/v1/admin/offers/{id}/checks/manual:
+    post:
+      operationId: recordManualOfferCheck
+      security:
+        - StaffBearer: []
+      parameters:
+        - $ref: '#/components/parameters/ID'
+      description: Ручная фиксация результата проверки оффера (editor/admin).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ManualCheckRequest'
+      responses:
+        '201':
+          description: Ручная проверка сохранена.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ManualCheckResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/Error'
         default:
@@ -768,6 +1210,51 @@ components:
             $ref: '#/components/schemas/Error'
     UnsupportedMediaType:
       description: Тело запроса должно иметь тип application/json.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    TooManyRequests:
+      description: Превышен лимит частоты запросов.
+      headers:
+        Retry-After:
+          required: true
+          description: Через сколько секунд можно повторить запрос (до следующего слота).
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+        RateLimit-Limit:
+          required: true
+          description: Квота сработавшего окна.
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+        RateLimit-Remaining:
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 0
+        RateLimit-Reset:
+          required: true
+          description: Через сколько секунд квота полностью восстановится.
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+        RateLimit-Policy:
+          required: true
+          description: Политика сработавшего лимита в формате <limit>;w=<window_seconds>.
+          schema:
+            type: string
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/RateLimitError'
+    ServiceUnavailable:
+      description: Сервис или очередь временно недоступны.
       content:
         application/json:
           schema:
@@ -1783,3 +2270,672 @@ components:
         limit: { type: integer }
         offset: { type: integer }
         has_more: { type: boolean }
+    RateLimitError:
+      type: object
+      additionalProperties: false
+      required: [error, retry_after_seconds]
+      properties:
+        error:
+          type: string
+          description: Стабильное сообщение об ошибке («rate limit exceeded»).
+        retry_after_seconds:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Задержка в секундах до повторного запроса (дублирует заголовок Retry-After).
+    GuestSession:
+      type: object
+      additionalProperties: false
+      required: [expires_at]
+      properties:
+        expires_at:
+          type: string
+          format: date-time
+          x-ogen-time-format: '2006-01-02T15:04:05.999999999Z07:00'
+          description: Время истечения гостевой сессии (UTC). Внутренний ID сессии не раскрывается.
+    SubmissionSourceKind:
+      type: string
+      enum: [telegram, email, site, blogger, other]
+    SubmissionSelfChecked:
+      type: string
+      enum: [yes, no]
+    SubmissionStatus:
+      type: string
+      enum: [pending, published, rejected]
+    OfferBenefitKindInput:
+      type: string
+      enum: [percent, fixed, free_shipping, credit, quota]
+    AdminOfferPublicationStatus:
+      type: string
+      enum: [published, check_only, pending]
+    DuplicateOffer:
+      type: object
+      additionalProperties: false
+      required: [id, merchant_slug, code, score, last_checked_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        merchant_slug: { type: string }
+        code: { type: string }
+        score:
+          type: integer
+          nullable: true
+        last_checked_at:
+          type: string
+          format: date-time
+          nullable: true
+          x-ogen-time-format: '2006-01-02T15:04:05.999999999Z07:00'
+    DuplicateCheckResponse:
+      type: object
+      additionalProperties: false
+      required: [duplicate]
+      properties:
+        duplicate:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/DuplicateOffer'
+    SubmissionCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [merchant_name, code, value, source_kind, not_personal]
+      properties:
+        merchant_name: { type: string }
+        merchant_slug:
+          type: string
+          nullable: true
+        code: { type: string }
+        value: { type: string }
+        first_order_only:
+          type: boolean
+          default: false
+        min_order:
+          type: number
+          format: double
+          nullable: true
+        categories_note:
+          type: string
+          nullable: true
+        app_only:
+          type: boolean
+          default: false
+        expires_at:
+          type: string
+          nullable: true
+        source_kind:
+          $ref: '#/components/schemas/SubmissionSourceKind'
+        source_url:
+          type: string
+          nullable: true
+        self_checked:
+          $ref: '#/components/schemas/SubmissionSelfChecked'
+          default: no
+        not_personal: { type: boolean }
+    SubmissionCreateResponse:
+      type: object
+      additionalProperties: false
+      required: [id, status, merchant_name, merchant_slug]
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [pending]
+        merchant_name: { type: string }
+        merchant_slug:
+          type: string
+          nullable: true
+    AdminSubmission:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - status
+        - merchant_id
+        - merchant_slug
+        - submitted_merchant_name
+        - merchant_name
+        - code
+        - value
+        - first_order_only
+        - min_order
+        - min_order_minor
+        - categories_note
+        - app_only
+        - expires_at
+        - source_kind
+        - source_url
+        - self_checked
+        - not_personal
+        - is_personal_suspected
+        - personal_flag_reason
+        - rejection_reason
+        - promo_code_id
+        - moderated_at
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          $ref: '#/components/schemas/SubmissionStatus'
+        merchant_id:
+          type: string
+          format: uuid
+          nullable: true
+        merchant_slug:
+          type: string
+          nullable: true
+        submitted_merchant_name: { type: string }
+        merchant_name:
+          type: string
+          nullable: true
+        code: { type: string }
+        value: { type: string }
+        first_order_only: { type: boolean }
+        min_order:
+          type: number
+          format: double
+          nullable: true
+        min_order_minor:
+          type: integer
+          format: int64
+          nullable: true
+        categories_note:
+          type: string
+          nullable: true
+        app_only: { type: boolean }
+        expires_at:
+          type: string
+          format: date-time
+          nullable: true
+          x-ogen-time-format: '2006-01-02T15:04:05.999999999Z07:00'
+        source_kind:
+          $ref: '#/components/schemas/SubmissionSourceKind'
+        source_url:
+          type: string
+          nullable: true
+        self_checked:
+          $ref: '#/components/schemas/SubmissionSelfChecked'
+        not_personal: { type: boolean }
+        is_personal_suspected: { type: boolean }
+        personal_flag_reason:
+          type: string
+          nullable: true
+        rejection_reason:
+          type: string
+          nullable: true
+        promo_code_id:
+          type: string
+          format: uuid
+          nullable: true
+        moderated_at:
+          type: string
+          format: date-time
+          nullable: true
+          x-ogen-time-format: '2006-01-02T15:04:05.999999999Z07:00'
+        created_at:
+          type: string
+          format: date-time
+          x-ogen-time-format: '2006-01-02T15:04:05.999999999Z07:00'
+    AdminSubmissionPage:
+      type: object
+      additionalProperties: false
+      required: [items, total, limit, offset, has_more]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminSubmission'
+        total:
+          type: integer
+          format: int64
+          minimum: 0
+        limit: { type: integer }
+        offset: { type: integer }
+        has_more: { type: boolean }
+    OfferBenefitInput:
+      type: object
+      additionalProperties: false
+      required: [kind]
+      properties:
+        kind:
+          $ref: '#/components/schemas/OfferBenefitKindInput'
+        value:
+          type: string
+          nullable: true
+        currency:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/Currency'
+        duration_days:
+          type: integer
+          format: int32
+          nullable: true
+        label:
+          type: string
+          nullable: true
+    OfferConditionsInput:
+      type: object
+      additionalProperties: false
+      properties:
+        customer_type:
+          $ref: '#/components/schemas/CustomerType'
+        platform:
+          $ref: '#/components/schemas/Platform'
+        min_order_minor:
+          type: integer
+          format: int64
+          nullable: true
+        min_order_currency:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/Currency'
+        include_products:
+          type: array
+          items: { type: string }
+        exclude_products:
+          type: array
+          items: { type: string }
+        stackable_with:
+          type: array
+          nullable: true
+          items: { type: string }
+        region_allow:
+          type: array
+          items: { type: string }
+        region_deny:
+          type: array
+          items: { type: string }
+        requirements:
+          type: array
+          items:
+            $ref: '#/components/schemas/OfferRequirement'
+        audience:
+          type: array
+          items:
+            $ref: '#/components/schemas/OfferAudience'
+    OfferEligibilityInput:
+      type: object
+      additionalProperties: false
+      required: [region, account_type, account_rule, duration]
+      properties:
+        region: { type: string }
+        account_type: { type: string }
+        account_rule: { type: string }
+        duration: { type: string }
+        requirements_note:
+          type: string
+          nullable: true
+    OfferHowToGetStepInput:
+      type: object
+      additionalProperties: false
+      required: [title]
+      properties:
+        title: { type: string }
+        description:
+          type: string
+          nullable: true
+    PublishSubmissionRequest:
+      type: object
+      additionalProperties: false
+      required: [category, benefit]
+      properties:
+        merchant_id:
+          type: string
+          format: uuid
+          nullable: true
+        offer_type:
+          $ref: '#/components/schemas/OfferType'
+        code:
+          type: string
+          nullable: true
+        category: { type: string }
+        benefit:
+          $ref: '#/components/schemas/OfferBenefitInput'
+        conditions:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/OfferConditionsInput'
+        valid_from:
+          type: string
+          format: date-time
+          nullable: true
+          x-ogen-time-format: '2006-01-02T15:04:05.999999999Z07:00'
+        valid_until:
+          type: string
+          format: date-time
+          nullable: true
+          x-ogen-time-format: '2006-01-02T15:04:05.999999999Z07:00'
+        source_url:
+          type: string
+          nullable: true
+        is_personal:
+          type: boolean
+          default: false
+        is_one_time:
+          type: boolean
+          default: false
+        title:
+          type: string
+          nullable: true
+        description_short:
+          type: string
+          nullable: true
+        mechanic_text:
+          type: string
+          nullable: true
+        available_in_rf:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/OfferAvailabilityStatus'
+        availability_reason:
+          type: string
+          nullable: true
+        clock_start:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/ClockStart'
+        after_end:
+          type: string
+          nullable: true
+        gotchas:
+          type: array
+          items: { type: string }
+        eligibility:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/OfferEligibilityInput'
+        how_to_get:
+          type: array
+          items:
+            $ref: '#/components/schemas/OfferHowToGetStepInput'
+        target_url:
+          type: string
+          nullable: true
+        source_name:
+          type: string
+          nullable: true
+        ad_marking:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/AdMarking'
+    PublishSubmissionResponse:
+      type: object
+      additionalProperties: false
+      required: [submission, offer]
+      properties:
+        submission:
+          $ref: '#/components/schemas/AdminSubmission'
+        offer:
+          $ref: '#/components/schemas/Offer'
+    RejectSubmissionRequest:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason: { type: string }
+    CreateMerchantRequest:
+      type: object
+      additionalProperties: false
+      required: [name, site_url]
+      properties:
+        name: { type: string }
+        site_url: { type: string }
+        description:
+          type: string
+          nullable: true
+        category:
+          type: string
+          nullable: true
+        logo_url:
+          type: string
+          nullable: true
+        featured:
+          type: boolean
+          default: false
+        how_to_apply:
+          type: array
+          items: { type: string }
+        faq:
+          type: array
+          items:
+            $ref: '#/components/schemas/MerchantFAQItem'
+        visible:
+          type: boolean
+          default: true
+        verification_enabled:
+          type: boolean
+          default: true
+    CreateOfferRequest:
+      type: object
+      additionalProperties: false
+      required: [merchant_id, category, benefit]
+      properties:
+        merchant_id:
+          type: string
+          format: uuid
+        offer_type:
+          $ref: '#/components/schemas/OfferType'
+        code:
+          type: string
+          nullable: true
+        category: { type: string }
+        benefit:
+          $ref: '#/components/schemas/OfferBenefitInput'
+        conditions:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/OfferConditionsInput'
+        valid_from:
+          type: string
+          format: date-time
+          nullable: true
+          x-ogen-time-format: '2006-01-02T15:04:05.999999999Z07:00'
+        valid_until:
+          type: string
+          format: date-time
+          nullable: true
+          x-ogen-time-format: '2006-01-02T15:04:05.999999999Z07:00'
+        source_kind:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/OfferSourceKind'
+        source_url:
+          type: string
+          nullable: true
+        source_name:
+          type: string
+          nullable: true
+        is_personal:
+          type: boolean
+          default: false
+        is_one_time:
+          type: boolean
+          default: false
+        publication_status:
+          $ref: '#/components/schemas/AdminOfferPublicationStatus'
+          default: published
+        title:
+          type: string
+          nullable: true
+        description_short:
+          type: string
+          nullable: true
+        mechanic_text:
+          type: string
+          nullable: true
+        available_in_rf:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/OfferAvailabilityStatus'
+        availability_reason:
+          type: string
+          nullable: true
+        clock_start:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/ClockStart'
+        after_end:
+          type: string
+          nullable: true
+        gotchas:
+          type: array
+          items: { type: string }
+        eligibility:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/OfferEligibilityInput'
+        how_to_get:
+          type: array
+          items:
+            $ref: '#/components/schemas/OfferHowToGetStepInput'
+        target_url:
+          type: string
+          nullable: true
+        ad_marking:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/AdMarking'
+    ManualCheckRequest:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          $ref: '#/components/schemas/CheckStatus'
+        checked_at:
+          type: string
+          format: date-time
+          nullable: true
+          x-ogen-time-format: '2006-01-02T15:04:05.999999999Z07:00'
+        customer_type:
+          $ref: '#/components/schemas/CustomerType'
+          default: unknown
+        platform:
+          $ref: '#/components/schemas/Platform'
+          default: unknown
+        discount:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/OfferBenefitInput'
+        min_order_minor:
+          type: integer
+          format: int64
+          nullable: true
+        min_order_currency:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/Currency'
+        conditions_note:
+          type: string
+          nullable: true
+        reason_code:
+          type: string
+          nullable: true
+        note:
+          type: string
+          nullable: true
+    ManualCheckResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - offer_id
+        - method
+        - status
+        - checked_at
+        - context
+        - discount
+        - min_order_minor
+        - min_order_currency
+        - conditions_note
+        - reason_code
+        - note
+      properties:
+        id:
+          type: string
+          format: uuid
+        offer_id:
+          type: string
+          format: uuid
+        method:
+          type: string
+          enum: [manual]
+        status:
+          $ref: '#/components/schemas/CheckStatus'
+        checked_at:
+          type: string
+          format: date-time
+          x-ogen-time-format: '2006-01-02T15:04:05.999999999Z07:00'
+        context:
+          $ref: '#/components/schemas/CheckContext'
+        discount:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/OfferBenefitInput'
+        min_order_minor:
+          type: integer
+          format: int64
+          nullable: true
+        min_order_currency:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/Currency'
+        conditions_note:
+          type: string
+          nullable: true
+        reason_code:
+          type: string
+          nullable: true
+        note:
+          type: string
+          nullable: true
+    FeedbackVerdict:
+      type: string
+      enum: [worked, failed]
+    FailReason:
+      type: string
+      enum:
+        - expired
+        - min_order
+        - products
+        - new_customers
+        - not_stackable
+        - smaller_discount
+        - offer_ended
+        - card_rejected
+        - ineligible
+        - region_unavailable
+        - other
+    FeedbackRequest:
+      type: object
+      additionalProperties: false
+      required: [verdict]
+      properties:
+        verdict:
+          $ref: '#/components/schemas/FeedbackVerdict'
+        reason:
+          $ref: '#/components/schemas/FailReason'
+        comment:
+          type: string
+          maxLength: 200
+    FeedbackResponse:
+      type: object
+      additionalProperties: false
+      required: [offer_id, verdict, reason, score]
+      properties:
+        offer_id:
+          type: string
+          format: uuid
+        verdict:
+          $ref: '#/components/schemas/FeedbackVerdict'
+        reason:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/FailReason'
+        score:
+          type: integer
+          minimum: 0
+          maximum: 100

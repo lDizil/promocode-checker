@@ -22,7 +22,13 @@ export PROMOCODE_DATABASE_URL="postgres://promocode:local_dev_only_change_me@127
 go run ./cmd/api
 ```
 
-Обычные настройки хранятся в [`config.yaml`](config.yaml); их можно переопределить переменными `PROMOCODE_HTTP_ADDR`, `PROMOCODE_DB_MAX_CONNS`, `PROMOCODE_STARTUP_TIMEOUT` и `PROMOCODE_SHUTDOWN_TIMEOUT`. Для другого файла используйте `PROMOCODE_CONFIG_PATH`. Подключение задаётся через `PROMOCODE_DATABASE_URL` или переменные `PG*`.
+Обычные настройки хранятся в [`config.yaml`](config.yaml); их можно переопределить переменными `PROMOCODE_HTTP_ADDR`, `PROMOCODE_DB_MAX_CONNS`, `PROMOCODE_STARTUP_TIMEOUT`, `PROMOCODE_SHUTDOWN_TIMEOUT`, `PROMOCODE_GUEST_COOKIE_SECURE`, `PROMOCODE_GUEST_SESSION_TTL`, `PROMOCODE_GUEST_TOUCH_INTERVAL`, `PROMOCODE_GUEST_RENEW_AFTER`, `PROMOCODE_GUEST_ROTATE_AFTER`, `PROMOCODE_GUEST_ROTATE_GRACE`, `PROMOCODE_TRUSTED_PROXIES`, `PROMOCODE_RATELIMIT_ENABLED` и `PROMOCODE_RATELIMIT_MAX_KEYS`. Для другого файла используйте `PROMOCODE_CONFIG_PATH`. Подключение задаётся через `PROMOCODE_DATABASE_URL` или переменные `PG*`.
+
+## Гостевые сессии и rate-limiting
+
+- `POST /api/v1/guest/session` — идемпотентный endpoint инициализации/продления/ротации анонимной host-only cookie `pc_guest` (`HttpOnly; SameSite=Lax`, `Secure` включается через `PROMOCODE_GUEST_COOKIE_SECURE`, в локальном `compose.yaml` задано `false`). На сервере хранится только `SHA-256` хеш токена в `guest_sessions` без ПД; для защиты от CSRF подключён `http.NewCrossOriginProtection()`.
+- Входящие запросы `/api/v1/*` защищены 64-шардовым in-memory GCRA rate-limiter (чтение, поиск, endpoint `/guest/session`, квота на создание новых `guest_sessions` и двухфазный `Auth-Fail Guard` на `401`/`403`) с ответом `429 Too Many Requests` (`Retry-After`, `RateLimit-*`, `RateLimitError`). `/health` и `/ready` не ограничиваются.
+- Для работы за Nginx/Caddy и SSR-прокси задавайте CIDR в `PROMOCODE_TRUSTED_PROXIES` (включая `DOCKER_SUBNET` в Compose; пустое значение `PROMOCODE_TRUSTED_PROXIES=""` полностью отключает доверие к `X-Forwarded-For`/`X-Real-IP`).
 
 ## Аутентификация, RBAC и админка магазинов
 

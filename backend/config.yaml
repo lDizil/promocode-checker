@@ -4,3 +4,151 @@ startup_timeout: 5s
 shutdown_timeout: 10s
 migration_timeout: 2m
 migrations_dir: migrations
+guest_cookie_secure: true
+guest_session_ttl: 2160h
+guest_touch_interval: 1h
+guest_renew_after: 360h
+guest_rotate_after: 720h
+guest_rotate_grace: 60s
+trusted_proxies: "127.0.0.1/32,::1/128"
+ratelimit_enabled: true
+ratelimit_max_keys: 100000
+
+ingest:
+  interval: "0s"
+  run_timeout: "2m"
+  request_timeout: "15s"
+  request_delay: "1s"
+  max_pages_per_channel: 1
+  max_items_per_source: 30
+  quarantine_status: "pending"
+  sources:
+    - key: "yandex_lavka_tg"
+      adapter: "telegram_channel"
+      source_kind: "official_page"
+      name: "Яндекс Лавка (@yandex_lavka_tg)"
+      url: "https://t.me/s/yandex_lavka_tg"
+      merchant: "Яндекс Лавка"
+      category: "food"
+      is_official: true
+      enabled: true
+    - key: "kuper_ru"
+      adapter: "telegram_channel"
+      source_kind: "official_page"
+      name: "Купер (@kuper_ru)"
+      url: "https://t.me/s/kuper_ru"
+      merchant: "Купер"
+      category: "food"
+      is_official: true
+      enabled: true
+    - key: "we_are_vkusvill"
+      adapter: "telegram_channel"
+      source_kind: "official_page"
+      name: "ВкусВилл (@we_are_vkusvill)"
+      url: "https://t.me/s/we_are_vkusvill"
+      merchant: "ВкусВилл"
+      category: "food"
+      is_official: true
+      enabled: true
+    - key: "samokatwithlove"
+      adapter: "telegram_channel"
+      source_kind: "official_page"
+      name: "Самокат (@samokatwithlove)"
+      url: "https://t.me/s/samokatwithlove"
+      merchant: "Самокат"
+      category: "food"
+      is_official: true
+      enabled: true
+    - key: "magnit_retail"
+      adapter: "telegram_channel"
+      source_kind: "official_page"
+      name: "Магнит (@magnit_retail)"
+      url: "https://t.me/s/magnit_retail"
+      merchant: "Магнит"
+      category: "food"
+      is_official: true
+      enabled: true
+    - key: "magnitnews"
+      adapter: "telegram_channel"
+      source_kind: "official_page"
+      name: "Магнит Новости (@magnitnews)"
+      url: "https://t.me/s/magnitnews"
+      merchant: "Магнит"
+      category: "food"
+      is_official: true
+      enabled: true
+    - key: "ozonru"
+      adapter: "telegram_channel"
+      source_kind: "official_page"
+      name: "Ozon (@ozonru)"
+      url: "https://t.me/s/ozonru"
+      merchant: "Ozon"
+      category: "marketplaces"
+      is_official: true
+      enabled: true
+    - key: "promo_shopping"
+      adapter: "telegram_channel"
+      source_kind: "partner_channel"
+      name: "Скидки и промокоды (@promo_shopping)"
+      url: "https://t.me/s/promo_shopping"
+      is_official: false
+      enabled: true
+    - key: "promocode_ru"
+      adapter: "telegram_channel"
+      source_kind: "partner_channel"
+      name: "Промокоды и скидки (@promocode_ru)"
+      url: "https://t.me/s/promocode_ru"
+      is_official: false
+      enabled: true
+    - key: "eda_promokod"
+      adapter: "telegram_channel"
+      source_kind: "partner_channel"
+      name: "Промокоды на доставку еды (@eda_promokod)"
+      url: "https://t.me/s/eda_promokod"
+      category: "food"
+      is_official: false
+      enabled: true
+    - key: "lavka_promo"
+      adapter: "telegram_channel"
+      source_kind: "partner_channel"
+      name: "Промокоды Яндекс Лавка (@lavka_promo)"
+      url: "https://t.me/s/lavka_promo"
+      merchant: "Яндекс Лавка"
+      category: "food"
+      is_official: false
+      enabled: true
+    - key: "promokod_kuper"
+      adapter: "telegram_channel"
+      source_kind: "partner_channel"
+      name: "Промокоды Купер (@promokod_kuper)"
+      url: "https://t.me/s/promokod_kuper"
+      merchant: "Купер"
+      category: "food"
+      is_official: false
+      enabled: true
+    - key: "neurovestnik"
+      adapter: "telegram_channel"
+      source_kind: "partner_channel"
+      name: "Нейровестник — промокоды и доступ (@neurovestnik)"
+      url: "https://t.me/s/neurovestnik"
+      category: "free"
+      is_official: false
+      enabled: true
+    - key: "yandex.ru/legal/promocode_eda"
+      adapter: "official_page"
+      source_kind: "official_page"
+      name: "Правила промокодов Яндекс Лавки и Еды"
+      url: "https://yandex.ru/legal/promocode_eda"
+      merchant: "Яндекс Лавка"
+      category: "food"
+      is_official: true
+      enabled: true
+    - key: "vkusvill.ru/offers"
+      adapter: "official_page"
+      source_kind: "official_page"
+      name: "Акции ВкусВилл"
+      url: "https://vkusvill.ru/offers/"
+      merchant: "ВкусВилл"
+      category: "food"
+      is_official: true
+      enabled: true

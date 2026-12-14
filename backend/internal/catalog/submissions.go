@@ -1,0 +1,545 @@
+package catalog
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math"
+	"net/url"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/google/uuid"
+)
+
+const (
+	MaxPendingSubmissions    = 2000
+	MaxDailyGuestSubmissions = 10
+
+	SubmissionStatusPending   = "pending"
+	SubmissionStatusPublished = "published"
+	SubmissionStatusRejected  = "rejected"
+
+	maxOfferCodeLen = 64
+	maxMinOrderRub  = 1_000_000_000.0
+)
+
+var (
+	ErrSubmissionQueueFull        = errors.New("moderation queue is full")
+	ErrSubmissionAlreadyModerated = errors.New("submission has already been moderated")
+	ErrSubmissionQuotaExceeded    = errors.New("submission daily quota exceeded")
+	submissionCodePattern         = regexp.MustCompile(`^[A-Z0-9_-]{3,32}$`)
+	asciiPersonalTokenPattern     = regexp.MustCompile(`(^|[^a-z])(personal|one[-_ ]?time|single[-_ ]?use)([^a-z]|$)`)
+	validSubmissionSources        = []string{"telegram", "email", "site", "blogger", "other"}
+	validSubmissionStatuses       = []string{SubmissionStatusPending, SubmissionStatusPublished, SubmissionStatusRejected}
+	ruPersonalSubstrings          = []string{
+		"персональн",
+		"одноразов",
+		"индивидуальн",
+		"личный код",
+		"личного аккаунт",
+		"только для вас",
+		"на 1 активац",
+		"на одну активац",
+	}
+)
+
+type QuotaExceededError struct {
+	RetryAfter time.Duration
+}
+
+func (e *QuotaExceededError) Error() string {
+	return ErrSubmissionQuotaExceeded.Error()
+}
+
+func (e *QuotaExceededError) Unwrap() error {
+	return ErrSubmissionQuotaExceeded
+}
+
+type DuplicateOfferQuery struct {
+	MerchantID   *uuid.UUID
+	MerchantName string
+	Code         string
+}
+
+type DuplicateOffer struct {
+	ID            uuid.UUID
+	MerchantSlug  string
+	Code          string
+	Score         *int32
+	LastCheckedAt *time.Time
+}
+
+type DuplicateCheckResult struct {
+	Duplicate *DuplicateOffer
+}
+
+type NewGuestSessionParams struct {
+	TokenHash []byte
+	Now       time.Time
+	ExpiresAt time.Time
+}
+
+type SubmissionInput struct {
+	MerchantName   string
+	MerchantSlug   *string
+	Code           string
+	Value          string
+	FirstOrderOnly bool
+	MinOrder       *float64
+	CategoriesNote *string
+	AppOnly        bool
+	ExpiresAt      *string
+	SourceKind     string
+	SourceURL      *string
+	SelfChecked    string
+	NotPersonal    bool
+}
+
+type NormalizedSubmissionInput struct {
+	MerchantName        string
+	MerchantID          *uuid.UUID
+	Code                string
+	BenefitNote         string
+	FirstOrderOnly      bool
+	MinOrderMinor       *int64
+	CategoriesNote      *string
+	AppOnly             bool
+	ExpiresAt           *time.Time
+	SourceKind          string
+	SourceURL           *string
+	SelfChecked         bool
+	NotPersonal         bool
+	IsPersonalSuspected bool
+	PersonalFlagReason  *string
+}
+
+type CreateSubmissionCommand struct {
+	Input           NormalizedSubmissionInput
+	GuestSessionID  *uuid.UUID
+	NewGuestSession *NewGuestSessionParams
+	// AuthorizeNewGuest runs inside the DB transaction immediately before INSERT INTO guest_sessions
+	// once merchant and queue capacity checks pass (BR-810 §4.2 step 7).
+	AuthorizeNewGuest func(context.Context) error
+	Now               time.Time
+}
+
+type Submission struct {
+	ID                  uuid.UUID
+	Status              string
+	MerchantID          *uuid.UUID
+	MerchantSlug        *string
+	SubmittedMerchant   string
+	MerchantName        *string
+	Code                string
+	Value               string
+	FirstOrderOnly      bool
+	MinOrder            *float64
+	MinOrderMinor       *int64
+	CategoriesNote      *string
+	AppOnly             bool
+	ExpiresAt           *time.Time
+	SourceKind          string
+	SourceURL           *string
+	SelfChecked         bool
+	NotPersonal         bool
+	IsPersonalSuspected bool
+	PersonalFlagReason  *string
+	RejectionReason     *string
+	PromoCodeID         *uuid.UUID
+	ModeratedAt         *time.Time
+	CreatedAt           time.Time
+}
+
+type AdminSubmissionFilter struct {
+	Page              Page
+	Status            string
+	MerchantID        *uuid.UUID
+	PersonalSuspected *bool
+	Query             string
+}
+
+type AdminSubmissionPageResult struct {
+	Items   []Submission
+	Total   int64
+	Limit   int
+	Offset  int
+	HasMore bool
+}
+
+type ModerationActor struct {
+	UserID  *uuid.UUID
+	Subject string
+}
+
+type PublishSubmissionInput struct {
+	MerchantID *uuid.UUID
+	OfferCoreInput
+	Conditions *OfferConditionsInput
+	ValidFrom  Change[*time.Time]
+	ValidUntil Change[*time.Time]
+	SourceURL  Change[*string]
+	OfferDetails
+}
+
+type PublishSubmissionResult struct {
+	Submission Submission
+	Offer      Offer
+}
+
+type SubmissionRepository interface {
+	FindDuplicateOffer(ctx context.Context, query DuplicateOfferQuery) (DuplicateCheckResult, error)
+	CreateSubmission(ctx context.Context, cmd CreateSubmissionCommand) (Submission, error)
+	ListAdminSubmissions(ctx context.Context, filter AdminSubmissionFilter) ([]Submission, int64, error)
+	GetAdminSubmission(ctx context.Context, id uuid.UUID) (Submission, error)
+	PublishSubmission(ctx context.Context, id uuid.UUID, input PublishSubmissionInput, actor ModerationActor) (PublishSubmissionResult, error)
+	RejectSubmission(ctx context.Context, id uuid.UUID, reason string, actor ModerationActor) (Submission, error)
+}
+
+type SubmissionService struct {
+	repo SubmissionRepository
+	now  func() time.Time
+}
+
+func NewSubmissionService(repo SubmissionRepository) *SubmissionService {
+	return &SubmissionService{
+		repo: repo,
+		now:  time.Now,
+	}
+}
+
+func (s *SubmissionService) CheckDuplicate(ctx context.Context, merchant, code string) (DuplicateCheckResult, error) {
+	trimmedMerchant := strings.TrimSpace(merchant)
+	trimmedCode := strings.TrimSpace(code)
+	if !validPatchText(trimmedMerchant, maxMerchantNameLen) {
+		return DuplicateCheckResult{}, validationError("merchant must be valid UTF-8 without NUL bytes and at most 200 characters")
+	}
+	if !validPatchText(trimmedCode, maxOfferCodeLen) {
+		return DuplicateCheckResult{}, validationError("code must be valid UTF-8 without NUL bytes and at most 64 characters")
+	}
+	if trimmedMerchant == "" || trimmedCode == "" {
+		return DuplicateCheckResult{}, nil
+	}
+
+	query := DuplicateOfferQuery{
+		Code: strings.ToUpper(trimmedCode),
+	}
+	if id, err := uuid.Parse(trimmedMerchant); err == nil {
+		query.MerchantID = &id
+	} else {
+		query.MerchantName = trimmedMerchant
+	}
+
+	res, err := s.repo.FindDuplicateOffer(ctx, query)
+	if errors.Is(err, ErrNotFound) {
+		return DuplicateCheckResult{}, nil
+	}
+	if err != nil {
+		return DuplicateCheckResult{}, err
+	}
+	return res, nil
+}
+
+func ValidateSubmissionInput(raw SubmissionInput) (NormalizedSubmissionInput, error) {
+	merchantName, err := requireTrimmedText(raw.MerchantName, "merchant_name", maxMerchantNameLen)
+	if err != nil {
+		return NormalizedSubmissionInput{}, err
+	}
+	var parsedMerchantID *uuid.UUID
+	if slugErr := parseOptionalMerchantSlug(&parsedMerchantID, raw.MerchantSlug); slugErr != nil {
+		return NormalizedSubmissionInput{}, slugErr
+	}
+	code := strings.ToUpper(strings.TrimSpace(raw.Code))
+	if !submissionCodePattern.MatchString(code) {
+		return NormalizedSubmissionInput{}, validationError("code must be 3 to 32 ASCII letters, digits, hyphens, or underscores")
+	}
+	benefitNote, err := requireTrimmedText(raw.Value, "value", maxSubmissionValueLen)
+	if err != nil {
+		return NormalizedSubmissionInput{}, err
+	}
+
+	out := NormalizedSubmissionInput{
+		MerchantName:   merchantName,
+		MerchantID:     parsedMerchantID,
+		Code:           code,
+		BenefitNote:    benefitNote,
+		FirstOrderOnly: raw.FirstOrderOnly,
+		CategoriesNote: raw.CategoriesNote,
+		AppOnly:        raw.AppOnly,
+		SourceKind:     raw.SourceKind,
+		SourceURL:      raw.SourceURL,
+		NotPersonal:    true,
+	}
+	if err := normalizeSubmissionOptionalFields(&out, raw); err != nil {
+		return NormalizedSubmissionInput{}, err
+	}
+	out.IsPersonalSuspected, out.PersonalFlagReason = DetectPersonalCode(code, benefitNote, out.CategoriesNote)
+	return out, nil
+}
+
+func normalizeSubmissionOptionalFields(out *NormalizedSubmissionInput, raw SubmissionInput) error {
+	if err := normalizeMinOrderMajor(&out.MinOrderMinor, raw.MinOrder); err != nil {
+		return err
+	}
+	if err := normalizeOptionalText(&out.CategoriesNote, "categories_note", maxSubmissionNoteLen); err != nil {
+		return err
+	}
+	if err := parseSubmissionExpiry(&out.ExpiresAt, raw.ExpiresAt); err != nil {
+		return err
+	}
+	if !slices.Contains(validSubmissionSources, raw.SourceKind) {
+		return validationError("source_kind must be telegram, email, site, blogger, or other")
+	}
+	if err := normalizeSubmissionSourceURL(&out.SourceURL); err != nil {
+		return err
+	}
+	selfChecked, err := parseSelfChecked(raw.SelfChecked)
+	if err != nil {
+		return err
+	}
+	if !raw.NotPersonal {
+		return validationError("personal and one-time codes cannot be submitted")
+	}
+	out.SelfChecked = selfChecked
+	return nil
+}
+
+func DetectPersonalCode(code, value string, categoriesNote *string) (suspected bool, reason *string) {
+	candidates := []string{code, value}
+	if categoriesNote != nil {
+		candidates = append(candidates, *categoriesNote)
+	}
+	for _, raw := range candidates {
+		norm := NormalizeSearchText(raw)
+		if norm == "" {
+			continue
+		}
+		for _, marker := range ruPersonalSubstrings {
+			if strings.Contains(norm, marker) {
+				msg := "detected personal or one-time indicator: " + marker
+				return true, &msg
+			}
+		}
+		if match := asciiPersonalTokenPattern.FindStringSubmatch(norm); len(match) >= 3 {
+			msg := "detected personal or one-time indicator: " + match[2]
+			return true, &msg
+		}
+	}
+	return false, nil
+}
+
+func (s *SubmissionService) CreateSubmission(ctx context.Context, cmd CreateSubmissionCommand) (Submission, error) {
+	if cmd.Now.IsZero() {
+		cmd.Now = s.now().UTC()
+	}
+	return s.repo.CreateSubmission(ctx, cmd)
+}
+
+func (s *SubmissionService) ListAdminSubmissions(ctx context.Context, filter AdminSubmissionFilter) (AdminSubmissionPageResult, error) {
+	page, err := normalizePage(filter.Page)
+	if err != nil {
+		return AdminSubmissionPageResult{}, err
+	}
+	if filter.Status != "" && !slices.Contains(validSubmissionStatuses, filter.Status) {
+		return AdminSubmissionPageResult{}, validationError("status must be pending, published, or rejected")
+	}
+	filter.Query = strings.TrimSpace(filter.Query)
+	if !validTextFilter(filter.Query, maxQueryLen) {
+		return AdminSubmissionPageResult{}, validationError(fmt.Sprintf("search must be valid UTF-8 with no NUL bytes and at most %d characters", maxQueryLen))
+	}
+	filter.Page = page
+
+	items, total, err := s.repo.ListAdminSubmissions(ctx, filter)
+	if err != nil {
+		return AdminSubmissionPageResult{}, err
+	}
+	if items == nil {
+		items = []Submission{}
+	}
+	return AdminSubmissionPageResult{
+		Items:   items,
+		Total:   total,
+		Limit:   page.Limit,
+		Offset:  page.Offset,
+		HasMore: int64(page.Offset)+int64(len(items)) < total,
+	}, nil
+}
+
+func (s *SubmissionService) GetAdminSubmission(ctx context.Context, id uuid.UUID) (Submission, error) {
+	return s.repo.GetAdminSubmission(ctx, id)
+}
+
+func (s *SubmissionService) PublishSubmission(
+	ctx context.Context,
+	id uuid.UUID,
+	input PublishSubmissionInput,
+	actor ModerationActor,
+) (PublishSubmissionResult, error) {
+	normalized, err := normalizePublishInput(input)
+	if err != nil {
+		return PublishSubmissionResult{}, err
+	}
+	res, err := s.repo.PublishSubmission(ctx, id, normalized, actor)
+	if err != nil {
+		return PublishSubmissionResult{}, err
+	}
+	res.Offer = normalizeOffer(res.Offer)
+	return res, nil
+}
+
+func (s *SubmissionService) RejectSubmission(
+	ctx context.Context,
+	id uuid.UUID,
+	reason string,
+	actor ModerationActor,
+) (Submission, error) {
+	trimmed, err := requireTrimmedText(reason, "reason", maxSubmissionNoteLen)
+	if err != nil {
+		return Submission{}, err
+	}
+	return s.repo.RejectSubmission(ctx, id, trimmed, actor)
+}
+
+func normalizePublishInput(input PublishSubmissionInput) (PublishSubmissionInput, error) {
+	core, err := normalizeOfferCore(input.OfferCoreInput, offerCorePolicy{
+		forbidPersonal: true,
+		allowNilCode:   true,
+	})
+	if err != nil {
+		return PublishSubmissionInput{}, err
+	}
+	input.OfferCoreInput = core
+	if input.Conditions != nil {
+		cond, condErr := normalizeOfferConditions(*input.Conditions)
+		if condErr != nil {
+			return PublishSubmissionInput{}, condErr
+		}
+		input.Conditions = &cond
+	}
+	if err := validatePromoCodeValidity(input.ValidFrom, input.ValidUntil); err != nil {
+		return PublishSubmissionInput{}, err
+	}
+	if err := normalizeOfferDetails(&input.OfferDetails); err != nil {
+		return PublishSubmissionInput{}, err
+	}
+	if input.SourceURL.Set && input.SourceURL.Value != nil {
+		if err := normalizeRequiredPatchURL(input.SourceURL.Value, "source_url"); err != nil {
+			return PublishSubmissionInput{}, err
+		}
+	}
+	return input, nil
+}
+
+func parseOptionalMerchantSlug(dst **uuid.UUID, raw *string) error {
+	if raw == nil {
+		*dst = nil
+		return nil
+	}
+	trimmed := strings.TrimSpace(*raw)
+	if trimmed == "" {
+		return validationError("merchant_slug must not be empty when set")
+	}
+	id, err := uuid.Parse(trimmed)
+	if err != nil {
+		return validationError("merchant_slug must be a valid merchant UUID")
+	}
+	*dst = &id
+	return nil
+}
+
+func normalizeMinOrderMajor(dst **int64, raw *float64) error {
+	if raw == nil {
+		*dst = nil
+		return nil
+	}
+	v := *raw
+	if math.IsNaN(v) || math.IsInf(v, 0) || v < 0 || v > maxMinOrderRub {
+		return validationError("min_order must be a finite number between 0 and 1000000000")
+	}
+	minor := int64(math.Round(v * 100))
+	*dst = &minor
+	return nil
+}
+
+func parseSubmissionExpiry(dst **time.Time, raw *string) error {
+	if raw == nil {
+		*dst = nil
+		return nil
+	}
+	trimmed := strings.TrimSpace(*raw)
+	if trimmed == "" {
+		*dst = nil
+		return nil
+	}
+	if d, err := time.Parse(time.DateOnly, trimmed); err == nil {
+		endOfDay := time.Date(d.Year(), d.Month(), d.Day(), 23, 59, 59, 0, time.UTC)
+		if !validPatchDate(&endOfDay) {
+			return validationError("expires_at must be between years 1 and 9999")
+		}
+		*dst = &endOfDay
+		return nil
+	}
+	if ts, err := time.Parse(time.RFC3339Nano, trimmed); err == nil {
+		utc := ts.UTC()
+		if !validPatchDate(&utc) {
+			return validationError("expires_at must be between years 1 and 9999")
+		}
+		*dst = &utc
+		return nil
+	}
+	return validationError("expires_at must be YYYY-MM-DD or RFC3339 date-time")
+}
+
+func normalizeSubmissionSourceURL(dst **string) error {
+	if *dst == nil {
+		return nil
+	}
+	trimmed := strings.TrimSpace(**dst)
+	if trimmed == "" {
+		*dst = nil
+		return nil
+	}
+	if !utf8.ValidString(trimmed) || strings.IndexByte(trimmed, 0) >= 0 || strings.Contains(trimmed, "\\") {
+		return validationError("source_url must be a valid HTTP(S) URL")
+	}
+	candidate := trimmed
+	if !strings.Contains(candidate, "://") {
+		if hasSchemePrefix(candidate) {
+			return validationError("source_url must use http or https")
+		}
+		candidate = "https://" + candidate
+		u, err := url.Parse(candidate)
+		if err != nil || !strings.Contains(u.Hostname(), ".") {
+			return validationError("source_url must be a valid HTTP(S) URL")
+		}
+	}
+	normalized, ok := normalizePatchURL(candidate)
+	if !ok {
+		return validationError("source_url must be an absolute HTTP(S) URL without credentials and at most 2048 characters")
+	}
+	*dst = &normalized
+	return nil
+}
+
+func hasSchemePrefix(raw string) bool {
+	colon := strings.IndexByte(raw, ':')
+	if colon < 0 {
+		return false
+	}
+	slash := strings.IndexByte(raw, '/')
+	return slash < 0 || colon < slash
+}
+
+func parseSelfChecked(raw string) (bool, error) {
+	switch raw {
+	case "yes":
+		return true, nil
+	case "no":
+		return false, nil
+	default:
+		return false, validationError("self_checked must be yes or no")
+	}
+}

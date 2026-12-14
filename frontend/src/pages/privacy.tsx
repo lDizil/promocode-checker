@@ -7,7 +7,7 @@ import styles from './privacy.module.css'
 
 const PRIVACY_SUMMARY: KeyValueItem[] = [
   { label: 'Регистрация и профили', value: 'Не требуются — сервис работает без аккаунтов' },
-  { label: 'Cookie', value: 'Только для темы оформления (theme)' },
+  { label: 'Cookie', value: 'Только технические: тема (theme) и анонимная сессия (pc_guest)' },
   { label: 'Рекламные трекеры', value: 'Не используются' },
   { label: 'Вопросы по данным', value: 'privacy@rabochiy-kod.ru' },
 ]
@@ -35,9 +35,12 @@ export function PrivacyPage() {
         <section aria-labelledby="privacy-cookies">
           <SectionHeader id="privacy-cookies" title="Cookie и настройки темы" />
           <p className={`${styles.paragraph} text-body`}>
-            Мы используем техническую cookie только для сохранения выбранной вами темы оформления (
-            <code className={styles.code}>theme</code> — системная, светлая или тёмная), чтобы сервер сразу отдавал
-            страницу в нужном оформлении. Сторонние рекламные пиксели и трекеры слежения на сайте не подключаются.
+            Мы используем только две технические cookie: <code className={styles.code}>theme</code> — для сохранения
+            выбранной темы оформления (системная, светлая или тёмная) при рендере страницы, и{' '}
+            <code className={styles.code}>pc_guest</code> (<code className={styles.code}>HttpOnly</code>,{' '}
+            <code className={styles.code}>SameSite=Lax</code>) — анонимную гостевую сессию со случайным токеном. На
+            сервере хранится только криптографический хеш (SHA-256) токена для защиты от спама и накрутки без
+            персональных данных и рекламного трекинга.
           </p>
         </section>
 

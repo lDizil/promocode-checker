@@ -241,6 +241,7 @@ func (s *AdminMerchant) SetPromoCheckCount(val int64) {
 }
 
 func (*AdminMerchant) archiveAdminMerchantRes()         {}
+func (*AdminMerchant) createAdminMerchantRes()          {}
 func (*AdminMerchant) getAdminMerchantRes()             {}
 func (*AdminMerchant) setAdminMerchantVerificationRes() {}
 func (*AdminMerchant) setAdminMerchantVisibilityRes()   {}
@@ -343,6 +344,387 @@ func (s *AdminMerchantVisibility) UnmarshalText(data []byte) error {
 		return errors.Errorf("invalid value: %q", data)
 	}
 }
+
+// Ref: #/components/schemas/AdminOfferPublicationStatus
+type AdminOfferPublicationStatus string
+
+const (
+	AdminOfferPublicationStatusPublished AdminOfferPublicationStatus = "published"
+	AdminOfferPublicationStatusCheckOnly AdminOfferPublicationStatus = "check_only"
+	AdminOfferPublicationStatusPending   AdminOfferPublicationStatus = "pending"
+)
+
+// AllValues returns all AdminOfferPublicationStatus values.
+func (AdminOfferPublicationStatus) AllValues() []AdminOfferPublicationStatus {
+	return []AdminOfferPublicationStatus{
+		AdminOfferPublicationStatusPublished,
+		AdminOfferPublicationStatusCheckOnly,
+		AdminOfferPublicationStatusPending,
+	}
+}
+
+// MarshalText implements encoding.TextMarshaler.
+func (s AdminOfferPublicationStatus) MarshalText() ([]byte, error) {
+	switch s {
+	case AdminOfferPublicationStatusPublished:
+		return []byte(s), nil
+	case AdminOfferPublicationStatusCheckOnly:
+		return []byte(s), nil
+	case AdminOfferPublicationStatusPending:
+		return []byte(s), nil
+	default:
+		return nil, errors.Errorf("invalid value: %q", s)
+	}
+}
+
+// UnmarshalText implements encoding.TextUnmarshaler.
+func (s *AdminOfferPublicationStatus) UnmarshalText(data []byte) error {
+	switch AdminOfferPublicationStatus(data) {
+	case AdminOfferPublicationStatusPublished:
+		*s = AdminOfferPublicationStatusPublished
+		return nil
+	case AdminOfferPublicationStatusCheckOnly:
+		*s = AdminOfferPublicationStatusCheckOnly
+		return nil
+	case AdminOfferPublicationStatusPending:
+		*s = AdminOfferPublicationStatusPending
+		return nil
+	default:
+		return errors.Errorf("invalid value: %q", data)
+	}
+}
+
+// Ref: #/components/schemas/AdminSubmission
+type AdminSubmission struct {
+	ID                    uuid.UUID             `json:"id"`
+	Status                SubmissionStatus      `json:"status"`
+	MerchantID            NilUUID               `json:"merchant_id"`
+	MerchantSlug          NilString             `json:"merchant_slug"`
+	SubmittedMerchantName string                `json:"submitted_merchant_name"`
+	MerchantName          NilString             `json:"merchant_name"`
+	Code                  string                `json:"code"`
+	Value                 string                `json:"value"`
+	FirstOrderOnly        bool                  `json:"first_order_only"`
+	MinOrder              NilFloat64            `json:"min_order"`
+	MinOrderMinor         NilInt64              `json:"min_order_minor"`
+	CategoriesNote        NilString             `json:"categories_note"`
+	AppOnly               bool                  `json:"app_only"`
+	ExpiresAt             NilDateTime           `json:"expires_at"`
+	SourceKind            SubmissionSourceKind  `json:"source_kind"`
+	SourceURL             NilString             `json:"source_url"`
+	SelfChecked           SubmissionSelfChecked `json:"self_checked"`
+	NotPersonal           bool                  `json:"not_personal"`
+	IsPersonalSuspected   bool                  `json:"is_personal_suspected"`
+	PersonalFlagReason    NilString             `json:"personal_flag_reason"`
+	RejectionReason       NilString             `json:"rejection_reason"`
+	PromoCodeID           NilUUID               `json:"promo_code_id"`
+	ModeratedAt           NilDateTime           `json:"moderated_at"`
+	CreatedAt             time.Time             `json:"created_at"`
+}
+
+// GetID returns the value of ID.
+func (s *AdminSubmission) GetID() uuid.UUID {
+	return s.ID
+}
+
+// GetStatus returns the value of Status.
+func (s *AdminSubmission) GetStatus() SubmissionStatus {
+	return s.Status
+}
+
+// GetMerchantID returns the value of MerchantID.
+func (s *AdminSubmission) GetMerchantID() NilUUID {
+	return s.MerchantID
+}
+
+// GetMerchantSlug returns the value of MerchantSlug.
+func (s *AdminSubmission) GetMerchantSlug() NilString {
+	return s.MerchantSlug
+}
+
+// GetSubmittedMerchantName returns the value of SubmittedMerchantName.
+func (s *AdminSubmission) GetSubmittedMerchantName() string {
+	return s.SubmittedMerchantName
+}
+
+// GetMerchantName returns the value of MerchantName.
+func (s *AdminSubmission) GetMerchantName() NilString {
+	return s.MerchantName
+}
+
+// GetCode returns the value of Code.
+func (s *AdminSubmission) GetCode() string {
+	return s.Code
+}
+
+// GetValue returns the value of Value.
+func (s *AdminSubmission) GetValue() string {
+	return s.Value
+}
+
+// GetFirstOrderOnly returns the value of FirstOrderOnly.
+func (s *AdminSubmission) GetFirstOrderOnly() bool {
+	return s.FirstOrderOnly
+}
+
+// GetMinOrder returns the value of MinOrder.
+func (s *AdminSubmission) GetMinOrder() NilFloat64 {
+	return s.MinOrder
+}
+
+// GetMinOrderMinor returns the value of MinOrderMinor.
+func (s *AdminSubmission) GetMinOrderMinor() NilInt64 {
+	return s.MinOrderMinor
+}
+
+// GetCategoriesNote returns the value of CategoriesNote.
+func (s *AdminSubmission) GetCategoriesNote() NilString {
+	return s.CategoriesNote
+}
+
+// GetAppOnly returns the value of AppOnly.
+func (s *AdminSubmission) GetAppOnly() bool {
+	return s.AppOnly
+}
+
+// GetExpiresAt returns the value of ExpiresAt.
+func (s *AdminSubmission) GetExpiresAt() NilDateTime {
+	return s.ExpiresAt
+}
+
+// GetSourceKind returns the value of SourceKind.
+func (s *AdminSubmission) GetSourceKind() SubmissionSourceKind {
+	return s.SourceKind
+}
+
+// GetSourceURL returns the value of SourceURL.
+func (s *AdminSubmission) GetSourceURL() NilString {
+	return s.SourceURL
+}
+
+// GetSelfChecked returns the value of SelfChecked.
+func (s *AdminSubmission) GetSelfChecked() SubmissionSelfChecked {
+	return s.SelfChecked
+}
+
+// GetNotPersonal returns the value of NotPersonal.
+func (s *AdminSubmission) GetNotPersonal() bool {
+	return s.NotPersonal
+}
+
+// GetIsPersonalSuspected returns the value of IsPersonalSuspected.
+func (s *AdminSubmission) GetIsPersonalSuspected() bool {
+	return s.IsPersonalSuspected
+}
+
+// GetPersonalFlagReason returns the value of PersonalFlagReason.
+func (s *AdminSubmission) GetPersonalFlagReason() NilString {
+	return s.PersonalFlagReason
+}
+
+// GetRejectionReason returns the value of RejectionReason.
+func (s *AdminSubmission) GetRejectionReason() NilString {
+	return s.RejectionReason
+}
+
+// GetPromoCodeID returns the value of PromoCodeID.
+func (s *AdminSubmission) GetPromoCodeID() NilUUID {
+	return s.PromoCodeID
+}
+
+// GetModeratedAt returns the value of ModeratedAt.
+func (s *AdminSubmission) GetModeratedAt() NilDateTime {
+	return s.ModeratedAt
+}
+
+// GetCreatedAt returns the value of CreatedAt.
+func (s *AdminSubmission) GetCreatedAt() time.Time {
+	return s.CreatedAt
+}
+
+// SetID sets the value of ID.
+func (s *AdminSubmission) SetID(val uuid.UUID) {
+	s.ID = val
+}
+
+// SetStatus sets the value of Status.
+func (s *AdminSubmission) SetStatus(val SubmissionStatus) {
+	s.Status = val
+}
+
+// SetMerchantID sets the value of MerchantID.
+func (s *AdminSubmission) SetMerchantID(val NilUUID) {
+	s.MerchantID = val
+}
+
+// SetMerchantSlug sets the value of MerchantSlug.
+func (s *AdminSubmission) SetMerchantSlug(val NilString) {
+	s.MerchantSlug = val
+}
+
+// SetSubmittedMerchantName sets the value of SubmittedMerchantName.
+func (s *AdminSubmission) SetSubmittedMerchantName(val string) {
+	s.SubmittedMerchantName = val
+}
+
+// SetMerchantName sets the value of MerchantName.
+func (s *AdminSubmission) SetMerchantName(val NilString) {
+	s.MerchantName = val
+}
+
+// SetCode sets the value of Code.
+func (s *AdminSubmission) SetCode(val string) {
+	s.Code = val
+}
+
+// SetValue sets the value of Value.
+func (s *AdminSubmission) SetValue(val string) {
+	s.Value = val
+}
+
+// SetFirstOrderOnly sets the value of FirstOrderOnly.
+func (s *AdminSubmission) SetFirstOrderOnly(val bool) {
+	s.FirstOrderOnly = val
+}
+
+// SetMinOrder sets the value of MinOrder.
+func (s *AdminSubmission) SetMinOrder(val NilFloat64) {
+	s.MinOrder = val
+}
+
+// SetMinOrderMinor sets the value of MinOrderMinor.
+func (s *AdminSubmission) SetMinOrderMinor(val NilInt64) {
+	s.MinOrderMinor = val
+}
+
+// SetCategoriesNote sets the value of CategoriesNote.
+func (s *AdminSubmission) SetCategoriesNote(val NilString) {
+	s.CategoriesNote = val
+}
+
+// SetAppOnly sets the value of AppOnly.
+func (s *AdminSubmission) SetAppOnly(val bool) {
+	s.AppOnly = val
+}
+
+// SetExpiresAt sets the value of ExpiresAt.
+func (s *AdminSubmission) SetExpiresAt(val NilDateTime) {
+	s.ExpiresAt = val
+}
+
+// SetSourceKind sets the value of SourceKind.
+func (s *AdminSubmission) SetSourceKind(val SubmissionSourceKind) {
+	s.SourceKind = val
+}
+
+// SetSourceURL sets the value of SourceURL.
+func (s *AdminSubmission) SetSourceURL(val NilString) {
+	s.SourceURL = val
+}
+
+// SetSelfChecked sets the value of SelfChecked.
+func (s *AdminSubmission) SetSelfChecked(val SubmissionSelfChecked) {
+	s.SelfChecked = val
+}
+
+// SetNotPersonal sets the value of NotPersonal.
+func (s *AdminSubmission) SetNotPersonal(val bool) {
+	s.NotPersonal = val
+}
+
+// SetIsPersonalSuspected sets the value of IsPersonalSuspected.
+func (s *AdminSubmission) SetIsPersonalSuspected(val bool) {
+	s.IsPersonalSuspected = val
+}
+
+// SetPersonalFlagReason sets the value of PersonalFlagReason.
+func (s *AdminSubmission) SetPersonalFlagReason(val NilString) {
+	s.PersonalFlagReason = val
+}
+
+// SetRejectionReason sets the value of RejectionReason.
+func (s *AdminSubmission) SetRejectionReason(val NilString) {
+	s.RejectionReason = val
+}
+
+// SetPromoCodeID sets the value of PromoCodeID.
+func (s *AdminSubmission) SetPromoCodeID(val NilUUID) {
+	s.PromoCodeID = val
+}
+
+// SetModeratedAt sets the value of ModeratedAt.
+func (s *AdminSubmission) SetModeratedAt(val NilDateTime) {
+	s.ModeratedAt = val
+}
+
+// SetCreatedAt sets the value of CreatedAt.
+func (s *AdminSubmission) SetCreatedAt(val time.Time) {
+	s.CreatedAt = val
+}
+
+func (*AdminSubmission) getAdminSubmissionRes()    {}
+func (*AdminSubmission) rejectAdminSubmissionRes() {}
+
+// Ref: #/components/schemas/AdminSubmissionPage
+type AdminSubmissionPage struct {
+	Items   []AdminSubmission `json:"items"`
+	Total   int64             `json:"total"`
+	Limit   int               `json:"limit"`
+	Offset  int               `json:"offset"`
+	HasMore bool              `json:"has_more"`
+}
+
+// GetItems returns the value of Items.
+func (s *AdminSubmissionPage) GetItems() []AdminSubmission {
+	return s.Items
+}
+
+// GetTotal returns the value of Total.
+func (s *AdminSubmissionPage) GetTotal() int64 {
+	return s.Total
+}
+
+// GetLimit returns the value of Limit.
+func (s *AdminSubmissionPage) GetLimit() int {
+	return s.Limit
+}
+
+// GetOffset returns the value of Offset.
+func (s *AdminSubmissionPage) GetOffset() int {
+	return s.Offset
+}
+
+// GetHasMore returns the value of HasMore.
+func (s *AdminSubmissionPage) GetHasMore() bool {
+	return s.HasMore
+}
+
+// SetItems sets the value of Items.
+func (s *AdminSubmissionPage) SetItems(val []AdminSubmission) {
+	s.Items = val
+}
+
+// SetTotal sets the value of Total.
+func (s *AdminSubmissionPage) SetTotal(val int64) {
+	s.Total = val
+}
+
+// SetLimit sets the value of Limit.
+func (s *AdminSubmissionPage) SetLimit(val int) {
+	s.Limit = val
+}
+
+// SetOffset sets the value of Offset.
+func (s *AdminSubmissionPage) SetOffset(val int) {
+	s.Offset = val
+}
+
+// SetHasMore sets the value of HasMore.
+func (s *AdminSubmissionPage) SetHasMore(val bool) {
+	s.HasMore = val
+}
+
+func (*AdminSubmissionPage) listAdminSubmissionsRes() {}
 
 type ArchiveAdminMerchantBadRequest Error
 
@@ -513,6 +895,14 @@ func (s *CheckContext) SetCustomerType(val OptCustomerType) {
 func (s *CheckContext) SetPlatform(val OptPlatform) {
 	s.Platform = val
 }
+
+type CheckOfferDuplicateBadRequest Error
+
+func (*CheckOfferDuplicateBadRequest) checkOfferDuplicateRes() {}
+
+type CheckOfferDuplicateInternalServerError Error
+
+func (*CheckOfferDuplicateInternalServerError) checkOfferDuplicateRes() {}
 
 // Ref: #/components/schemas/CheckStatus
 type CheckStatus string
@@ -747,6 +1137,490 @@ func (s *ConditionsPatch) SetExcludeProducts(val PatchProductList) {
 	s.ExcludeProducts = val
 }
 
+type CreateAdminMerchantBadRequest Error
+
+func (*CreateAdminMerchantBadRequest) createAdminMerchantRes() {}
+
+type CreateAdminMerchantForbidden Error
+
+func (*CreateAdminMerchantForbidden) createAdminMerchantRes() {}
+
+type CreateAdminMerchantInternalServerError Error
+
+func (*CreateAdminMerchantInternalServerError) createAdminMerchantRes() {}
+
+type CreateAdminMerchantRequestEntityTooLarge Error
+
+func (*CreateAdminMerchantRequestEntityTooLarge) createAdminMerchantRes() {}
+
+type CreateAdminMerchantUnsupportedMediaType Error
+
+func (*CreateAdminMerchantUnsupportedMediaType) createAdminMerchantRes() {}
+
+type CreateAdminOfferBadRequest Error
+
+func (*CreateAdminOfferBadRequest) createAdminOfferRes() {}
+
+type CreateAdminOfferConflict Error
+
+func (*CreateAdminOfferConflict) createAdminOfferRes() {}
+
+type CreateAdminOfferForbidden Error
+
+func (*CreateAdminOfferForbidden) createAdminOfferRes() {}
+
+type CreateAdminOfferInternalServerError Error
+
+func (*CreateAdminOfferInternalServerError) createAdminOfferRes() {}
+
+type CreateAdminOfferNotFound Error
+
+func (*CreateAdminOfferNotFound) createAdminOfferRes() {}
+
+type CreateAdminOfferRequestEntityTooLarge Error
+
+func (*CreateAdminOfferRequestEntityTooLarge) createAdminOfferRes() {}
+
+type CreateAdminOfferUnsupportedMediaType Error
+
+func (*CreateAdminOfferUnsupportedMediaType) createAdminOfferRes() {}
+
+// Ref: #/components/schemas/CreateMerchantRequest
+type CreateMerchantRequest struct {
+	Name                string            `json:"name"`
+	SiteURL             string            `json:"site_url"`
+	Description         OptNilString      `json:"description"`
+	Category            OptNilString      `json:"category"`
+	LogoURL             OptNilString      `json:"logo_url"`
+	Featured            OptBool           `json:"featured"`
+	HowToApply          []string          `json:"how_to_apply"`
+	Faq                 []MerchantFAQItem `json:"faq"`
+	Visible             OptBool           `json:"visible"`
+	VerificationEnabled OptBool           `json:"verification_enabled"`
+}
+
+// GetName returns the value of Name.
+func (s *CreateMerchantRequest) GetName() string {
+	return s.Name
+}
+
+// GetSiteURL returns the value of SiteURL.
+func (s *CreateMerchantRequest) GetSiteURL() string {
+	return s.SiteURL
+}
+
+// GetDescription returns the value of Description.
+func (s *CreateMerchantRequest) GetDescription() OptNilString {
+	return s.Description
+}
+
+// GetCategory returns the value of Category.
+func (s *CreateMerchantRequest) GetCategory() OptNilString {
+	return s.Category
+}
+
+// GetLogoURL returns the value of LogoURL.
+func (s *CreateMerchantRequest) GetLogoURL() OptNilString {
+	return s.LogoURL
+}
+
+// GetFeatured returns the value of Featured.
+func (s *CreateMerchantRequest) GetFeatured() OptBool {
+	return s.Featured
+}
+
+// GetHowToApply returns the value of HowToApply.
+func (s *CreateMerchantRequest) GetHowToApply() []string {
+	return s.HowToApply
+}
+
+// GetFaq returns the value of Faq.
+func (s *CreateMerchantRequest) GetFaq() []MerchantFAQItem {
+	return s.Faq
+}
+
+// GetVisible returns the value of Visible.
+func (s *CreateMerchantRequest) GetVisible() OptBool {
+	return s.Visible
+}
+
+// GetVerificationEnabled returns the value of VerificationEnabled.
+func (s *CreateMerchantRequest) GetVerificationEnabled() OptBool {
+	return s.VerificationEnabled
+}
+
+// SetName sets the value of Name.
+func (s *CreateMerchantRequest) SetName(val string) {
+	s.Name = val
+}
+
+// SetSiteURL sets the value of SiteURL.
+func (s *CreateMerchantRequest) SetSiteURL(val string) {
+	s.SiteURL = val
+}
+
+// SetDescription sets the value of Description.
+func (s *CreateMerchantRequest) SetDescription(val OptNilString) {
+	s.Description = val
+}
+
+// SetCategory sets the value of Category.
+func (s *CreateMerchantRequest) SetCategory(val OptNilString) {
+	s.Category = val
+}
+
+// SetLogoURL sets the value of LogoURL.
+func (s *CreateMerchantRequest) SetLogoURL(val OptNilString) {
+	s.LogoURL = val
+}
+
+// SetFeatured sets the value of Featured.
+func (s *CreateMerchantRequest) SetFeatured(val OptBool) {
+	s.Featured = val
+}
+
+// SetHowToApply sets the value of HowToApply.
+func (s *CreateMerchantRequest) SetHowToApply(val []string) {
+	s.HowToApply = val
+}
+
+// SetFaq sets the value of Faq.
+func (s *CreateMerchantRequest) SetFaq(val []MerchantFAQItem) {
+	s.Faq = val
+}
+
+// SetVisible sets the value of Visible.
+func (s *CreateMerchantRequest) SetVisible(val OptBool) {
+	s.Visible = val
+}
+
+// SetVerificationEnabled sets the value of VerificationEnabled.
+func (s *CreateMerchantRequest) SetVerificationEnabled(val OptBool) {
+	s.VerificationEnabled = val
+}
+
+// Ref: #/components/schemas/CreateOfferRequest
+type CreateOfferRequest struct {
+	MerchantID         uuid.UUID                      `json:"merchant_id"`
+	OfferType          OptOfferType                   `json:"offer_type"`
+	Code               OptNilString                   `json:"code"`
+	Category           string                         `json:"category"`
+	Benefit            OfferBenefitInput              `json:"benefit"`
+	Conditions         OptNilOfferConditionsInput     `json:"conditions"`
+	ValidFrom          OptNilDateTime                 `json:"valid_from"`
+	ValidUntil         OptNilDateTime                 `json:"valid_until"`
+	SourceKind         OptNilOfferSourceKind          `json:"source_kind"`
+	SourceURL          OptNilString                   `json:"source_url"`
+	SourceName         OptNilString                   `json:"source_name"`
+	IsPersonal         OptBool                        `json:"is_personal"`
+	IsOneTime          OptBool                        `json:"is_one_time"`
+	PublicationStatus  OptAdminOfferPublicationStatus `json:"publication_status"`
+	Title              OptNilString                   `json:"title"`
+	DescriptionShort   OptNilString                   `json:"description_short"`
+	MechanicText       OptNilString                   `json:"mechanic_text"`
+	AvailableInRf      OptNilOfferAvailabilityStatus  `json:"available_in_rf"`
+	AvailabilityReason OptNilString                   `json:"availability_reason"`
+	ClockStart         OptNilClockStart               `json:"clock_start"`
+	AfterEnd           OptNilString                   `json:"after_end"`
+	Gotchas            []string                       `json:"gotchas"`
+	Eligibility        OptNilOfferEligibilityInput    `json:"eligibility"`
+	HowToGet           []OfferHowToGetStepInput       `json:"how_to_get"`
+	TargetURL          OptNilString                   `json:"target_url"`
+	AdMarking          OptNilAdMarking                `json:"ad_marking"`
+}
+
+// GetMerchantID returns the value of MerchantID.
+func (s *CreateOfferRequest) GetMerchantID() uuid.UUID {
+	return s.MerchantID
+}
+
+// GetOfferType returns the value of OfferType.
+func (s *CreateOfferRequest) GetOfferType() OptOfferType {
+	return s.OfferType
+}
+
+// GetCode returns the value of Code.
+func (s *CreateOfferRequest) GetCode() OptNilString {
+	return s.Code
+}
+
+// GetCategory returns the value of Category.
+func (s *CreateOfferRequest) GetCategory() string {
+	return s.Category
+}
+
+// GetBenefit returns the value of Benefit.
+func (s *CreateOfferRequest) GetBenefit() OfferBenefitInput {
+	return s.Benefit
+}
+
+// GetConditions returns the value of Conditions.
+func (s *CreateOfferRequest) GetConditions() OptNilOfferConditionsInput {
+	return s.Conditions
+}
+
+// GetValidFrom returns the value of ValidFrom.
+func (s *CreateOfferRequest) GetValidFrom() OptNilDateTime {
+	return s.ValidFrom
+}
+
+// GetValidUntil returns the value of ValidUntil.
+func (s *CreateOfferRequest) GetValidUntil() OptNilDateTime {
+	return s.ValidUntil
+}
+
+// GetSourceKind returns the value of SourceKind.
+func (s *CreateOfferRequest) GetSourceKind() OptNilOfferSourceKind {
+	return s.SourceKind
+}
+
+// GetSourceURL returns the value of SourceURL.
+func (s *CreateOfferRequest) GetSourceURL() OptNilString {
+	return s.SourceURL
+}
+
+// GetSourceName returns the value of SourceName.
+func (s *CreateOfferRequest) GetSourceName() OptNilString {
+	return s.SourceName
+}
+
+// GetIsPersonal returns the value of IsPersonal.
+func (s *CreateOfferRequest) GetIsPersonal() OptBool {
+	return s.IsPersonal
+}
+
+// GetIsOneTime returns the value of IsOneTime.
+func (s *CreateOfferRequest) GetIsOneTime() OptBool {
+	return s.IsOneTime
+}
+
+// GetPublicationStatus returns the value of PublicationStatus.
+func (s *CreateOfferRequest) GetPublicationStatus() OptAdminOfferPublicationStatus {
+	return s.PublicationStatus
+}
+
+// GetTitle returns the value of Title.
+func (s *CreateOfferRequest) GetTitle() OptNilString {
+	return s.Title
+}
+
+// GetDescriptionShort returns the value of DescriptionShort.
+func (s *CreateOfferRequest) GetDescriptionShort() OptNilString {
+	return s.DescriptionShort
+}
+
+// GetMechanicText returns the value of MechanicText.
+func (s *CreateOfferRequest) GetMechanicText() OptNilString {
+	return s.MechanicText
+}
+
+// GetAvailableInRf returns the value of AvailableInRf.
+func (s *CreateOfferRequest) GetAvailableInRf() OptNilOfferAvailabilityStatus {
+	return s.AvailableInRf
+}
+
+// GetAvailabilityReason returns the value of AvailabilityReason.
+func (s *CreateOfferRequest) GetAvailabilityReason() OptNilString {
+	return s.AvailabilityReason
+}
+
+// GetClockStart returns the value of ClockStart.
+func (s *CreateOfferRequest) GetClockStart() OptNilClockStart {
+	return s.ClockStart
+}
+
+// GetAfterEnd returns the value of AfterEnd.
+func (s *CreateOfferRequest) GetAfterEnd() OptNilString {
+	return s.AfterEnd
+}
+
+// GetGotchas returns the value of Gotchas.
+func (s *CreateOfferRequest) GetGotchas() []string {
+	return s.Gotchas
+}
+
+// GetEligibility returns the value of Eligibility.
+func (s *CreateOfferRequest) GetEligibility() OptNilOfferEligibilityInput {
+	return s.Eligibility
+}
+
+// GetHowToGet returns the value of HowToGet.
+func (s *CreateOfferRequest) GetHowToGet() []OfferHowToGetStepInput {
+	return s.HowToGet
+}
+
+// GetTargetURL returns the value of TargetURL.
+func (s *CreateOfferRequest) GetTargetURL() OptNilString {
+	return s.TargetURL
+}
+
+// GetAdMarking returns the value of AdMarking.
+func (s *CreateOfferRequest) GetAdMarking() OptNilAdMarking {
+	return s.AdMarking
+}
+
+// SetMerchantID sets the value of MerchantID.
+func (s *CreateOfferRequest) SetMerchantID(val uuid.UUID) {
+	s.MerchantID = val
+}
+
+// SetOfferType sets the value of OfferType.
+func (s *CreateOfferRequest) SetOfferType(val OptOfferType) {
+	s.OfferType = val
+}
+
+// SetCode sets the value of Code.
+func (s *CreateOfferRequest) SetCode(val OptNilString) {
+	s.Code = val
+}
+
+// SetCategory sets the value of Category.
+func (s *CreateOfferRequest) SetCategory(val string) {
+	s.Category = val
+}
+
+// SetBenefit sets the value of Benefit.
+func (s *CreateOfferRequest) SetBenefit(val OfferBenefitInput) {
+	s.Benefit = val
+}
+
+// SetConditions sets the value of Conditions.
+func (s *CreateOfferRequest) SetConditions(val OptNilOfferConditionsInput) {
+	s.Conditions = val
+}
+
+// SetValidFrom sets the value of ValidFrom.
+func (s *CreateOfferRequest) SetValidFrom(val OptNilDateTime) {
+	s.ValidFrom = val
+}
+
+// SetValidUntil sets the value of ValidUntil.
+func (s *CreateOfferRequest) SetValidUntil(val OptNilDateTime) {
+	s.ValidUntil = val
+}
+
+// SetSourceKind sets the value of SourceKind.
+func (s *CreateOfferRequest) SetSourceKind(val OptNilOfferSourceKind) {
+	s.SourceKind = val
+}
+
+// SetSourceURL sets the value of SourceURL.
+func (s *CreateOfferRequest) SetSourceURL(val OptNilString) {
+	s.SourceURL = val
+}
+
+// SetSourceName sets the value of SourceName.
+func (s *CreateOfferRequest) SetSourceName(val OptNilString) {
+	s.SourceName = val
+}
+
+// SetIsPersonal sets the value of IsPersonal.
+func (s *CreateOfferRequest) SetIsPersonal(val OptBool) {
+	s.IsPersonal = val
+}
+
+// SetIsOneTime sets the value of IsOneTime.
+func (s *CreateOfferRequest) SetIsOneTime(val OptBool) {
+	s.IsOneTime = val
+}
+
+// SetPublicationStatus sets the value of PublicationStatus.
+func (s *CreateOfferRequest) SetPublicationStatus(val OptAdminOfferPublicationStatus) {
+	s.PublicationStatus = val
+}
+
+// SetTitle sets the value of Title.
+func (s *CreateOfferRequest) SetTitle(val OptNilString) {
+	s.Title = val
+}
+
+// SetDescriptionShort sets the value of DescriptionShort.
+func (s *CreateOfferRequest) SetDescriptionShort(val OptNilString) {
+	s.DescriptionShort = val
+}
+
+// SetMechanicText sets the value of MechanicText.
+func (s *CreateOfferRequest) SetMechanicText(val OptNilString) {
+	s.MechanicText = val
+}
+
+// SetAvailableInRf sets the value of AvailableInRf.
+func (s *CreateOfferRequest) SetAvailableInRf(val OptNilOfferAvailabilityStatus) {
+	s.AvailableInRf = val
+}
+
+// SetAvailabilityReason sets the value of AvailabilityReason.
+func (s *CreateOfferRequest) SetAvailabilityReason(val OptNilString) {
+	s.AvailabilityReason = val
+}
+
+// SetClockStart sets the value of ClockStart.
+func (s *CreateOfferRequest) SetClockStart(val OptNilClockStart) {
+	s.ClockStart = val
+}
+
+// SetAfterEnd sets the value of AfterEnd.
+func (s *CreateOfferRequest) SetAfterEnd(val OptNilString) {
+	s.AfterEnd = val
+}
+
+// SetGotchas sets the value of Gotchas.
+func (s *CreateOfferRequest) SetGotchas(val []string) {
+	s.Gotchas = val
+}
+
+// SetEligibility sets the value of Eligibility.
+func (s *CreateOfferRequest) SetEligibility(val OptNilOfferEligibilityInput) {
+	s.Eligibility = val
+}
+
+// SetHowToGet sets the value of HowToGet.
+func (s *CreateOfferRequest) SetHowToGet(val []OfferHowToGetStepInput) {
+	s.HowToGet = val
+}
+
+// SetTargetURL sets the value of TargetURL.
+func (s *CreateOfferRequest) SetTargetURL(val OptNilString) {
+	s.TargetURL = val
+}
+
+// SetAdMarking sets the value of AdMarking.
+func (s *CreateOfferRequest) SetAdMarking(val OptNilAdMarking) {
+	s.AdMarking = val
+}
+
+type CreateSubmissionBadRequest Error
+
+func (*CreateSubmissionBadRequest) createSubmissionRes() {}
+
+type CreateSubmissionConflict Error
+
+func (*CreateSubmissionConflict) createSubmissionRes() {}
+
+type CreateSubmissionForbidden Error
+
+func (*CreateSubmissionForbidden) createSubmissionRes() {}
+
+type CreateSubmissionInternalServerError Error
+
+func (*CreateSubmissionInternalServerError) createSubmissionRes() {}
+
+type CreateSubmissionNotFound Error
+
+func (*CreateSubmissionNotFound) createSubmissionRes() {}
+
+type CreateSubmissionRequestEntityTooLarge Error
+
+func (*CreateSubmissionRequestEntityTooLarge) createSubmissionRes() {}
+
+type CreateSubmissionServiceUnavailable Error
+
+func (*CreateSubmissionServiceUnavailable) createSubmissionRes() {}
+
+type CreateSubmissionUnsupportedMediaType Error
+
+func (*CreateSubmissionUnsupportedMediaType) createSubmissionRes() {}
+
 type Currency string
 
 // Ref: #/components/schemas/CustomerType
@@ -879,6 +1753,98 @@ func (s *DidYouMean) SetSlug(val string) {
 	s.Slug = val
 }
 
+// Ref: #/components/schemas/DuplicateCheckResponse
+type DuplicateCheckResponse struct {
+	Duplicate NilDuplicateOffer `json:"duplicate"`
+}
+
+// GetDuplicate returns the value of Duplicate.
+func (s *DuplicateCheckResponse) GetDuplicate() NilDuplicateOffer {
+	return s.Duplicate
+}
+
+// SetDuplicate sets the value of Duplicate.
+func (s *DuplicateCheckResponse) SetDuplicate(val NilDuplicateOffer) {
+	s.Duplicate = val
+}
+
+func (*DuplicateCheckResponse) checkOfferDuplicateRes() {}
+
+// Ref: #/components/schemas/DuplicateOffer
+type DuplicateOffer struct {
+	ID            uuid.UUID   `json:"id"`
+	MerchantSlug  string      `json:"merchant_slug"`
+	Code          string      `json:"code"`
+	Score         NilInt      `json:"score"`
+	LastCheckedAt NilDateTime `json:"last_checked_at"`
+}
+
+// GetID returns the value of ID.
+func (s *DuplicateOffer) GetID() uuid.UUID {
+	return s.ID
+}
+
+// GetMerchantSlug returns the value of MerchantSlug.
+func (s *DuplicateOffer) GetMerchantSlug() string {
+	return s.MerchantSlug
+}
+
+// GetCode returns the value of Code.
+func (s *DuplicateOffer) GetCode() string {
+	return s.Code
+}
+
+// GetScore returns the value of Score.
+func (s *DuplicateOffer) GetScore() NilInt {
+	return s.Score
+}
+
+// GetLastCheckedAt returns the value of LastCheckedAt.
+func (s *DuplicateOffer) GetLastCheckedAt() NilDateTime {
+	return s.LastCheckedAt
+}
+
+// SetID sets the value of ID.
+func (s *DuplicateOffer) SetID(val uuid.UUID) {
+	s.ID = val
+}
+
+// SetMerchantSlug sets the value of MerchantSlug.
+func (s *DuplicateOffer) SetMerchantSlug(val string) {
+	s.MerchantSlug = val
+}
+
+// SetCode sets the value of Code.
+func (s *DuplicateOffer) SetCode(val string) {
+	s.Code = val
+}
+
+// SetScore sets the value of Score.
+func (s *DuplicateOffer) SetScore(val NilInt) {
+	s.Score = val
+}
+
+// SetLastCheckedAt sets the value of LastCheckedAt.
+func (s *DuplicateOffer) SetLastCheckedAt(val NilDateTime) {
+	s.LastCheckedAt = val
+}
+
+type EnsureGuestSessionCreated GuestSession
+
+func (*EnsureGuestSessionCreated) ensureGuestSessionRes() {}
+
+type EnsureGuestSessionForbidden Error
+
+func (*EnsureGuestSessionForbidden) ensureGuestSessionRes() {}
+
+type EnsureGuestSessionInternalServerError Error
+
+func (*EnsureGuestSessionInternalServerError) ensureGuestSessionRes() {}
+
+type EnsureGuestSessionOK GuestSession
+
+func (*EnsureGuestSessionOK) ensureGuestSessionRes() {}
+
 // Ref: #/components/schemas/Error
 type Error struct {
 	Error string `json:"error"`
@@ -895,6 +1861,111 @@ func (s *Error) SetError(val string) {
 }
 
 func (*Error) getRecentOffersRes() {}
+
+// Ref: #/components/schemas/FailReason
+type FailReason string
+
+const (
+	FailReasonExpired           FailReason = "expired"
+	FailReasonMinOrder          FailReason = "min_order"
+	FailReasonProducts          FailReason = "products"
+	FailReasonNewCustomers      FailReason = "new_customers"
+	FailReasonNotStackable      FailReason = "not_stackable"
+	FailReasonSmallerDiscount   FailReason = "smaller_discount"
+	FailReasonOfferEnded        FailReason = "offer_ended"
+	FailReasonCardRejected      FailReason = "card_rejected"
+	FailReasonIneligible        FailReason = "ineligible"
+	FailReasonRegionUnavailable FailReason = "region_unavailable"
+	FailReasonOther             FailReason = "other"
+)
+
+// AllValues returns all FailReason values.
+func (FailReason) AllValues() []FailReason {
+	return []FailReason{
+		FailReasonExpired,
+		FailReasonMinOrder,
+		FailReasonProducts,
+		FailReasonNewCustomers,
+		FailReasonNotStackable,
+		FailReasonSmallerDiscount,
+		FailReasonOfferEnded,
+		FailReasonCardRejected,
+		FailReasonIneligible,
+		FailReasonRegionUnavailable,
+		FailReasonOther,
+	}
+}
+
+// MarshalText implements encoding.TextMarshaler.
+func (s FailReason) MarshalText() ([]byte, error) {
+	switch s {
+	case FailReasonExpired:
+		return []byte(s), nil
+	case FailReasonMinOrder:
+		return []byte(s), nil
+	case FailReasonProducts:
+		return []byte(s), nil
+	case FailReasonNewCustomers:
+		return []byte(s), nil
+	case FailReasonNotStackable:
+		return []byte(s), nil
+	case FailReasonSmallerDiscount:
+		return []byte(s), nil
+	case FailReasonOfferEnded:
+		return []byte(s), nil
+	case FailReasonCardRejected:
+		return []byte(s), nil
+	case FailReasonIneligible:
+		return []byte(s), nil
+	case FailReasonRegionUnavailable:
+		return []byte(s), nil
+	case FailReasonOther:
+		return []byte(s), nil
+	default:
+		return nil, errors.Errorf("invalid value: %q", s)
+	}
+}
+
+// UnmarshalText implements encoding.TextUnmarshaler.
+func (s *FailReason) UnmarshalText(data []byte) error {
+	switch FailReason(data) {
+	case FailReasonExpired:
+		*s = FailReasonExpired
+		return nil
+	case FailReasonMinOrder:
+		*s = FailReasonMinOrder
+		return nil
+	case FailReasonProducts:
+		*s = FailReasonProducts
+		return nil
+	case FailReasonNewCustomers:
+		*s = FailReasonNewCustomers
+		return nil
+	case FailReasonNotStackable:
+		*s = FailReasonNotStackable
+		return nil
+	case FailReasonSmallerDiscount:
+		*s = FailReasonSmallerDiscount
+		return nil
+	case FailReasonOfferEnded:
+		*s = FailReasonOfferEnded
+		return nil
+	case FailReasonCardRejected:
+		*s = FailReasonCardRejected
+		return nil
+	case FailReasonIneligible:
+		*s = FailReasonIneligible
+		return nil
+	case FailReasonRegionUnavailable:
+		*s = FailReasonRegionUnavailable
+		return nil
+	case FailReasonOther:
+		*s = FailReasonOther
+		return nil
+	default:
+		return errors.Errorf("invalid value: %q", data)
+	}
+}
 
 // Ref: #/components/schemas/FailReasonStat
 type FailReasonStat struct {
@@ -922,6 +1993,135 @@ func (s *FailReasonStat) SetCount(val int) {
 	s.Count = val
 }
 
+// Ref: #/components/schemas/FeedbackRequest
+type FeedbackRequest struct {
+	Verdict FeedbackVerdict `json:"verdict"`
+	Reason  OptFailReason   `json:"reason"`
+	Comment OptString       `json:"comment"`
+}
+
+// GetVerdict returns the value of Verdict.
+func (s *FeedbackRequest) GetVerdict() FeedbackVerdict {
+	return s.Verdict
+}
+
+// GetReason returns the value of Reason.
+func (s *FeedbackRequest) GetReason() OptFailReason {
+	return s.Reason
+}
+
+// GetComment returns the value of Comment.
+func (s *FeedbackRequest) GetComment() OptString {
+	return s.Comment
+}
+
+// SetVerdict sets the value of Verdict.
+func (s *FeedbackRequest) SetVerdict(val FeedbackVerdict) {
+	s.Verdict = val
+}
+
+// SetReason sets the value of Reason.
+func (s *FeedbackRequest) SetReason(val OptFailReason) {
+	s.Reason = val
+}
+
+// SetComment sets the value of Comment.
+func (s *FeedbackRequest) SetComment(val OptString) {
+	s.Comment = val
+}
+
+// Ref: #/components/schemas/FeedbackResponse
+type FeedbackResponse struct {
+	OfferID uuid.UUID       `json:"offer_id"`
+	Verdict FeedbackVerdict `json:"verdict"`
+	Reason  NilFailReason   `json:"reason"`
+	Score   int             `json:"score"`
+}
+
+// GetOfferID returns the value of OfferID.
+func (s *FeedbackResponse) GetOfferID() uuid.UUID {
+	return s.OfferID
+}
+
+// GetVerdict returns the value of Verdict.
+func (s *FeedbackResponse) GetVerdict() FeedbackVerdict {
+	return s.Verdict
+}
+
+// GetReason returns the value of Reason.
+func (s *FeedbackResponse) GetReason() NilFailReason {
+	return s.Reason
+}
+
+// GetScore returns the value of Score.
+func (s *FeedbackResponse) GetScore() int {
+	return s.Score
+}
+
+// SetOfferID sets the value of OfferID.
+func (s *FeedbackResponse) SetOfferID(val uuid.UUID) {
+	s.OfferID = val
+}
+
+// SetVerdict sets the value of Verdict.
+func (s *FeedbackResponse) SetVerdict(val FeedbackVerdict) {
+	s.Verdict = val
+}
+
+// SetReason sets the value of Reason.
+func (s *FeedbackResponse) SetReason(val NilFailReason) {
+	s.Reason = val
+}
+
+// SetScore sets the value of Score.
+func (s *FeedbackResponse) SetScore(val int) {
+	s.Score = val
+}
+
+func (*FeedbackResponse) submitOfferFeedbackRes() {}
+
+// Ref: #/components/schemas/FeedbackVerdict
+type FeedbackVerdict string
+
+const (
+	FeedbackVerdictWorked FeedbackVerdict = "worked"
+	FeedbackVerdictFailed FeedbackVerdict = "failed"
+)
+
+// AllValues returns all FeedbackVerdict values.
+func (FeedbackVerdict) AllValues() []FeedbackVerdict {
+	return []FeedbackVerdict{
+		FeedbackVerdictWorked,
+		FeedbackVerdictFailed,
+	}
+}
+
+// MarshalText implements encoding.TextMarshaler.
+func (s FeedbackVerdict) MarshalText() ([]byte, error) {
+	switch s {
+	case FeedbackVerdictWorked:
+		return []byte(s), nil
+	case FeedbackVerdictFailed:
+		return []byte(s), nil
+	default:
+		return nil, errors.Errorf("invalid value: %q", s)
+	}
+}
+
+// UnmarshalText implements encoding.TextUnmarshaler.
+func (s *FeedbackVerdict) UnmarshalText(data []byte) error {
+	switch FeedbackVerdict(data) {
+	case FeedbackVerdictWorked:
+		*s = FeedbackVerdictWorked
+		return nil
+	case FeedbackVerdictFailed:
+		*s = FeedbackVerdictFailed
+		return nil
+	default:
+		return errors.Errorf("invalid value: %q", data)
+	}
+}
+
 type GetAdminMerchantBadRequest Error
 
 func (*GetAdminMerchantBadRequest) getAdminMerchantRes() {}
@@ -937,6 +2137,22 @@ func (*GetAdminMerchantInternalServerError) getAdminMerchantRes() {}
 type GetAdminMerchantNotFound Error
 
 func (*GetAdminMerchantNotFound) getAdminMerchantRes() {}
+
+type GetAdminSubmissionBadRequest Error
+
+func (*GetAdminSubmissionBadRequest) getAdminSubmissionRes() {}
+
+type GetAdminSubmissionForbidden Error
+
+func (*GetAdminSubmissionForbidden) getAdminSubmissionRes() {}
+
+type GetAdminSubmissionInternalServerError Error
+
+func (*GetAdminSubmissionInternalServerError) getAdminSubmissionRes() {}
+
+type GetAdminSubmissionNotFound Error
+
+func (*GetAdminSubmissionNotFound) getAdminSubmissionRes() {}
 
 type GetMerchantBadRequest Error
 
@@ -973,6 +2189,23 @@ func (*GetPromoCodeInternalServerError) getPromoCodeRes() {}
 type GetPromoCodeNotFound Error
 
 func (*GetPromoCodeNotFound) getPromoCodeRes() {}
+
+// Ref: #/components/schemas/GuestSession
+type GuestSession struct {
+	// Время истечения гостевой сессии (UTC). Внутренний ID
+	// сессии не раскрывается.
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+// GetExpiresAt returns the value of ExpiresAt.
+func (s *GuestSession) GetExpiresAt() time.Time {
+	return s.ExpiresAt
+}
+
+// SetExpiresAt sets the value of ExpiresAt.
+func (s *GuestSession) SetExpiresAt(val time.Time) {
+	s.ExpiresAt = val
+}
 
 type HideMerchantBadRequest Error
 
@@ -1164,6 +2397,18 @@ type ListAdminMerchantsInternalServerError Error
 
 func (*ListAdminMerchantsInternalServerError) listAdminMerchantsRes() {}
 
+type ListAdminSubmissionsBadRequest Error
+
+func (*ListAdminSubmissionsBadRequest) listAdminSubmissionsRes() {}
+
+type ListAdminSubmissionsForbidden Error
+
+func (*ListAdminSubmissionsForbidden) listAdminSubmissionsRes() {}
+
+type ListAdminSubmissionsInternalServerError Error
+
+func (*ListAdminSubmissionsInternalServerError) listAdminSubmissionsRes() {}
+
 type ListMerchantOffersBadRequest Error
 
 func (*ListMerchantOffersBadRequest) listMerchantOffersRes() {}
@@ -1199,6 +2444,292 @@ func (*ListPromoCodesBadRequest) listPromoCodesRes() {}
 type ListPromoCodesInternalServerError Error
 
 func (*ListPromoCodesInternalServerError) listPromoCodesRes() {}
+
+// Ref: #/components/schemas/ManualCheckRequest
+type ManualCheckRequest struct {
+	Status           CheckStatus             `json:"status"`
+	CheckedAt        OptNilDateTime          `json:"checked_at"`
+	CustomerType     OptCustomerType         `json:"customer_type"`
+	Platform         OptPlatform             `json:"platform"`
+	Discount         OptNilOfferBenefitInput `json:"discount"`
+	MinOrderMinor    OptNilInt64             `json:"min_order_minor"`
+	MinOrderCurrency OptNilCurrency          `json:"min_order_currency"`
+	ConditionsNote   OptNilString            `json:"conditions_note"`
+	ReasonCode       OptNilString            `json:"reason_code"`
+	Note             OptNilString            `json:"note"`
+}
+
+// GetStatus returns the value of Status.
+func (s *ManualCheckRequest) GetStatus() CheckStatus {
+	return s.Status
+}
+
+// GetCheckedAt returns the value of CheckedAt.
+func (s *ManualCheckRequest) GetCheckedAt() OptNilDateTime {
+	return s.CheckedAt
+}
+
+// GetCustomerType returns the value of CustomerType.
+func (s *ManualCheckRequest) GetCustomerType() OptCustomerType {
+	return s.CustomerType
+}
+
+// GetPlatform returns the value of Platform.
+func (s *ManualCheckRequest) GetPlatform() OptPlatform {
+	return s.Platform
+}
+
+// GetDiscount returns the value of Discount.
+func (s *ManualCheckRequest) GetDiscount() OptNilOfferBenefitInput {
+	return s.Discount
+}
+
+// GetMinOrderMinor returns the value of MinOrderMinor.
+func (s *ManualCheckRequest) GetMinOrderMinor() OptNilInt64 {
+	return s.MinOrderMinor
+}
+
+// GetMinOrderCurrency returns the value of MinOrderCurrency.
+func (s *ManualCheckRequest) GetMinOrderCurrency() OptNilCurrency {
+	return s.MinOrderCurrency
+}
+
+// GetConditionsNote returns the value of ConditionsNote.
+func (s *ManualCheckRequest) GetConditionsNote() OptNilString {
+	return s.ConditionsNote
+}
+
+// GetReasonCode returns the value of ReasonCode.
+func (s *ManualCheckRequest) GetReasonCode() OptNilString {
+	return s.ReasonCode
+}
+
+// GetNote returns the value of Note.
+func (s *ManualCheckRequest) GetNote() OptNilString {
+	return s.Note
+}
+
+// SetStatus sets the value of Status.
+func (s *ManualCheckRequest) SetStatus(val CheckStatus) {
+	s.Status = val
+}
+
+// SetCheckedAt sets the value of CheckedAt.
+func (s *ManualCheckRequest) SetCheckedAt(val OptNilDateTime) {
+	s.CheckedAt = val
+}
+
+// SetCustomerType sets the value of CustomerType.
+func (s *ManualCheckRequest) SetCustomerType(val OptCustomerType) {
+	s.CustomerType = val
+}
+
+// SetPlatform sets the value of Platform.
+func (s *ManualCheckRequest) SetPlatform(val OptPlatform) {
+	s.Platform = val
+}
+
+// SetDiscount sets the value of Discount.
+func (s *ManualCheckRequest) SetDiscount(val OptNilOfferBenefitInput) {
+	s.Discount = val
+}
+
+// SetMinOrderMinor sets the value of MinOrderMinor.
+func (s *ManualCheckRequest) SetMinOrderMinor(val OptNilInt64) {
+	s.MinOrderMinor = val
+}
+
+// SetMinOrderCurrency sets the value of MinOrderCurrency.
+func (s *ManualCheckRequest) SetMinOrderCurrency(val OptNilCurrency) {
+	s.MinOrderCurrency = val
+}
+
+// SetConditionsNote sets the value of ConditionsNote.
+func (s *ManualCheckRequest) SetConditionsNote(val OptNilString) {
+	s.ConditionsNote = val
+}
+
+// SetReasonCode sets the value of ReasonCode.
+func (s *ManualCheckRequest) SetReasonCode(val OptNilString) {
+	s.ReasonCode = val
+}
+
+// SetNote sets the value of Note.
+func (s *ManualCheckRequest) SetNote(val OptNilString) {
+	s.Note = val
+}
+
+// Ref: #/components/schemas/ManualCheckResponse
+type ManualCheckResponse struct {
+	ID               uuid.UUID                 `json:"id"`
+	OfferID          uuid.UUID                 `json:"offer_id"`
+	Method           ManualCheckResponseMethod `json:"method"`
+	Status           CheckStatus               `json:"status"`
+	CheckedAt        time.Time                 `json:"checked_at"`
+	Context          CheckContext              `json:"context"`
+	Discount         NilOfferBenefitInput      `json:"discount"`
+	MinOrderMinor    NilInt64                  `json:"min_order_minor"`
+	MinOrderCurrency NilCurrency               `json:"min_order_currency"`
+	ConditionsNote   NilString                 `json:"conditions_note"`
+	ReasonCode       NilString                 `json:"reason_code"`
+	Note             NilString                 `json:"note"`
+}
+
+// GetID returns the value of ID.
+func (s *ManualCheckResponse) GetID() uuid.UUID {
+	return s.ID
+}
+
+// GetOfferID returns the value of OfferID.
+func (s *ManualCheckResponse) GetOfferID() uuid.UUID {
+	return s.OfferID
+}
+
+// GetMethod returns the value of Method.
+func (s *ManualCheckResponse) GetMethod() ManualCheckResponseMethod {
+	return s.Method
+}
+
+// GetStatus returns the value of Status.
+func (s *ManualCheckResponse) GetStatus() CheckStatus {
+	return s.Status
+}
+
+// GetCheckedAt returns the value of CheckedAt.
+func (s *ManualCheckResponse) GetCheckedAt() time.Time {
+	return s.CheckedAt
+}
+
+// GetContext returns the value of Context.
+func (s *ManualCheckResponse) GetContext() CheckContext {
+	return s.Context
+}
+
+// GetDiscount returns the value of Discount.
+func (s *ManualCheckResponse) GetDiscount() NilOfferBenefitInput {
+	return s.Discount
+}
+
+// GetMinOrderMinor returns the value of MinOrderMinor.
+func (s *ManualCheckResponse) GetMinOrderMinor() NilInt64 {
+	return s.MinOrderMinor
+}
+
+// GetMinOrderCurrency returns the value of MinOrderCurrency.
+func (s *ManualCheckResponse) GetMinOrderCurrency() NilCurrency {
+	return s.MinOrderCurrency
+}
+
+// GetConditionsNote returns the value of ConditionsNote.
+func (s *ManualCheckResponse) GetConditionsNote() NilString {
+	return s.ConditionsNote
+}
+
+// GetReasonCode returns the value of ReasonCode.
+func (s *ManualCheckResponse) GetReasonCode() NilString {
+	return s.ReasonCode
+}
+
+// GetNote returns the value of Note.
+func (s *ManualCheckResponse) GetNote() NilString {
+	return s.Note
+}
+
+// SetID sets the value of ID.
+func (s *ManualCheckResponse) SetID(val uuid.UUID) {
+	s.ID = val
+}
+
+// SetOfferID sets the value of OfferID.
+func (s *ManualCheckResponse) SetOfferID(val uuid.UUID) {
+	s.OfferID = val
+}
+
+// SetMethod sets the value of Method.
+func (s *ManualCheckResponse) SetMethod(val ManualCheckResponseMethod) {
+	s.Method = val
+}
+
+// SetStatus sets the value of Status.
+func (s *ManualCheckResponse) SetStatus(val CheckStatus) {
+	s.Status = val
+}
+
+// SetCheckedAt sets the value of CheckedAt.
+func (s *ManualCheckResponse) SetCheckedAt(val time.Time) {
+	s.CheckedAt = val
+}
+
+// SetContext sets the value of Context.
+func (s *ManualCheckResponse) SetContext(val CheckContext) {
+	s.Context = val
+}
+
+// SetDiscount sets the value of Discount.
+func (s *ManualCheckResponse) SetDiscount(val NilOfferBenefitInput) {
+	s.Discount = val
+}
+
+// SetMinOrderMinor sets the value of MinOrderMinor.
+func (s *ManualCheckResponse) SetMinOrderMinor(val NilInt64) {
+	s.MinOrderMinor = val
+}
+
+// SetMinOrderCurrency sets the value of MinOrderCurrency.
+func (s *ManualCheckResponse) SetMinOrderCurrency(val NilCurrency) {
+	s.MinOrderCurrency = val
+}
+
+// SetConditionsNote sets the value of ConditionsNote.
+func (s *ManualCheckResponse) SetConditionsNote(val NilString) {
+	s.ConditionsNote = val
+}
+
+// SetReasonCode sets the value of ReasonCode.
+func (s *ManualCheckResponse) SetReasonCode(val NilString) {
+	s.ReasonCode = val
+}
+
+// SetNote sets the value of Note.
+func (s *ManualCheckResponse) SetNote(val NilString) {
+	s.Note = val
+}
+
+func (*ManualCheckResponse) recordManualOfferCheckRes() {}
+
+type ManualCheckResponseMethod string
+
+const (
+	ManualCheckResponseMethodManual ManualCheckResponseMethod = "manual"
+)
+
+// AllValues returns all ManualCheckResponseMethod values.
+func (ManualCheckResponseMethod) AllValues() []ManualCheckResponseMethod {
+	return []ManualCheckResponseMethod{
+		ManualCheckResponseMethodManual,
+	}
+}
+
+// MarshalText implements encoding.TextMarshaler.
+func (s ManualCheckResponseMethod) MarshalText() ([]byte, error) {
+	switch s {
+	case ManualCheckResponseMethodManual:
+		return []byte(s), nil
+	default:
+		return nil, errors.Errorf("invalid value: %q", s)
+	}
+}
+
+// UnmarshalText implements encoding.TextUnmarshaler.
+func (s *ManualCheckResponseMethod) UnmarshalText(data []byte) error {
+	switch ManualCheckResponseMethod(data) {
+	case ManualCheckResponseMethodManual:
+		*s = ManualCheckResponseMethodManual
+		return nil
+	default:
+		return errors.Errorf("invalid value: %q", data)
+	}
+}
 
 // Ref: #/components/schemas/Merchant
 type Merchant struct {
@@ -2061,6 +3592,51 @@ func (o NilClockStart) Or(d ClockStart) ClockStart {
 	return d
 }
 
+// NewNilCurrency returns new NilCurrency with value set to v.
+func NewNilCurrency(v Currency) NilCurrency {
+	return NilCurrency{
+		Value: v,
+	}
+}
+
+// NilCurrency is nullable Currency.
+type NilCurrency struct {
+	Value Currency
+	Null  bool
+}
+
+// SetTo sets value to v.
+func (o *NilCurrency) SetTo(v Currency) {
+	o.Null = false
+	o.Value = v
+}
+
+// IsNull returns true if value is Null.
+func (o NilCurrency) IsNull() bool { return o.Null }
+
+// SetToNull sets value to null.
+func (o *NilCurrency) SetToNull() {
+	o.Null = true
+	var v Currency
+	o.Value = v
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o NilCurrency) Get() (v Currency, ok bool) {
+	if o.Null {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o NilCurrency) Or(d Currency) Currency {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
+
 // NewNilCustomerType returns new NilCustomerType with value set to v.
 func NewNilCustomerType(v CustomerType) NilCustomerType {
 	return NilCustomerType{
@@ -2190,6 +3766,96 @@ func (o NilDidYouMean) Get() (v DidYouMean, ok bool) {
 
 // Or returns value if set, or given parameter if does not.
 func (o NilDidYouMean) Or(d DidYouMean) DidYouMean {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
+
+// NewNilDuplicateOffer returns new NilDuplicateOffer with value set to v.
+func NewNilDuplicateOffer(v DuplicateOffer) NilDuplicateOffer {
+	return NilDuplicateOffer{
+		Value: v,
+	}
+}
+
+// NilDuplicateOffer is nullable DuplicateOffer.
+type NilDuplicateOffer struct {
+	Value DuplicateOffer
+	Null  bool
+}
+
+// SetTo sets value to v.
+func (o *NilDuplicateOffer) SetTo(v DuplicateOffer) {
+	o.Null = false
+	o.Value = v
+}
+
+// IsNull returns true if value is Null.
+func (o NilDuplicateOffer) IsNull() bool { return o.Null }
+
+// SetToNull sets value to null.
+func (o *NilDuplicateOffer) SetToNull() {
+	o.Null = true
+	var v DuplicateOffer
+	o.Value = v
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o NilDuplicateOffer) Get() (v DuplicateOffer, ok bool) {
+	if o.Null {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o NilDuplicateOffer) Or(d DuplicateOffer) DuplicateOffer {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
+
+// NewNilFailReason returns new NilFailReason with value set to v.
+func NewNilFailReason(v FailReason) NilFailReason {
+	return NilFailReason{
+		Value: v,
+	}
+}
+
+// NilFailReason is nullable FailReason.
+type NilFailReason struct {
+	Value FailReason
+	Null  bool
+}
+
+// SetTo sets value to v.
+func (o *NilFailReason) SetTo(v FailReason) {
+	o.Null = false
+	o.Value = v
+}
+
+// IsNull returns true if value is Null.
+func (o NilFailReason) IsNull() bool { return o.Null }
+
+// SetToNull sets value to null.
+func (o *NilFailReason) SetToNull() {
+	o.Null = true
+	var v FailReason
+	o.Value = v
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o NilFailReason) Get() (v FailReason, ok bool) {
+	if o.Null {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o NilFailReason) Or(d FailReason) FailReason {
 	if v, ok := o.Get(); ok {
 		return v
 	}
@@ -2370,6 +4036,51 @@ func (o NilOfferAvailability) Get() (v OfferAvailability, ok bool) {
 
 // Or returns value if set, or given parameter if does not.
 func (o NilOfferAvailability) Or(d OfferAvailability) OfferAvailability {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
+
+// NewNilOfferBenefitInput returns new NilOfferBenefitInput with value set to v.
+func NewNilOfferBenefitInput(v OfferBenefitInput) NilOfferBenefitInput {
+	return NilOfferBenefitInput{
+		Value: v,
+	}
+}
+
+// NilOfferBenefitInput is nullable OfferBenefitInput.
+type NilOfferBenefitInput struct {
+	Value OfferBenefitInput
+	Null  bool
+}
+
+// SetTo sets value to v.
+func (o *NilOfferBenefitInput) SetTo(v OfferBenefitInput) {
+	o.Null = false
+	o.Value = v
+}
+
+// IsNull returns true if value is Null.
+func (o NilOfferBenefitInput) IsNull() bool { return o.Null }
+
+// SetToNull sets value to null.
+func (o *NilOfferBenefitInput) SetToNull() {
+	o.Null = true
+	var v OfferBenefitInput
+	o.Value = v
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o NilOfferBenefitInput) Get() (v OfferBenefitInput, ok bool) {
+	if o.Null {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o NilOfferBenefitInput) Or(d OfferBenefitInput) OfferBenefitInput {
 	if v, ok := o.Get(); ok {
 		return v
 	}
@@ -2595,6 +4306,51 @@ func (o NilString) Get() (v string, ok bool) {
 
 // Or returns value if set, or given parameter if does not.
 func (o NilString) Or(d string) string {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
+
+// NewNilUUID returns new NilUUID with value set to v.
+func NewNilUUID(v uuid.UUID) NilUUID {
+	return NilUUID{
+		Value: v,
+	}
+}
+
+// NilUUID is nullable uuid.UUID.
+type NilUUID struct {
+	Value uuid.UUID
+	Null  bool
+}
+
+// SetTo sets value to v.
+func (o *NilUUID) SetTo(v uuid.UUID) {
+	o.Null = false
+	o.Value = v
+}
+
+// IsNull returns true if value is Null.
+func (o NilUUID) IsNull() bool { return o.Null }
+
+// SetToNull sets value to null.
+func (o *NilUUID) SetToNull() {
+	o.Null = true
+	var v uuid.UUID
+	o.Value = v
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o NilUUID) Get() (v uuid.UUID, ok bool) {
+	if o.Null {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o NilUUID) Or(d uuid.UUID) uuid.UUID {
 	if v, ok := o.Get(); ok {
 		return v
 	}
@@ -3013,7 +4769,8 @@ func (s *Offer) SetHistory(val []OfferHistoryItem) {
 	s.History = val
 }
 
-func (*Offer) getOfferRes() {}
+func (*Offer) createAdminOfferRes() {}
+func (*Offer) getOfferRes()         {}
 
 // Ref: #/components/schemas/OfferAudience
 type OfferAudience string
@@ -3133,6 +4890,128 @@ func (s *OfferAvailabilityStatus) UnmarshalText(data []byte) error {
 		return nil
 	case OfferAvailabilityStatusNo:
 		*s = OfferAvailabilityStatusNo
+		return nil
+	default:
+		return errors.Errorf("invalid value: %q", data)
+	}
+}
+
+// Ref: #/components/schemas/OfferBenefitInput
+type OfferBenefitInput struct {
+	Kind         OfferBenefitKindInput `json:"kind"`
+	Value        OptNilString          `json:"value"`
+	Currency     OptNilCurrency        `json:"currency"`
+	DurationDays OptNilInt32           `json:"duration_days"`
+	Label        OptNilString          `json:"label"`
+}
+
+// GetKind returns the value of Kind.
+func (s *OfferBenefitInput) GetKind() OfferBenefitKindInput {
+	return s.Kind
+}
+
+// GetValue returns the value of Value.
+func (s *OfferBenefitInput) GetValue() OptNilString {
+	return s.Value
+}
+
+// GetCurrency returns the value of Currency.
+func (s *OfferBenefitInput) GetCurrency() OptNilCurrency {
+	return s.Currency
+}
+
+// GetDurationDays returns the value of DurationDays.
+func (s *OfferBenefitInput) GetDurationDays() OptNilInt32 {
+	return s.DurationDays
+}
+
+// GetLabel returns the value of Label.
+func (s *OfferBenefitInput) GetLabel() OptNilString {
+	return s.Label
+}
+
+// SetKind sets the value of Kind.
+func (s *OfferBenefitInput) SetKind(val OfferBenefitKindInput) {
+	s.Kind = val
+}
+
+// SetValue sets the value of Value.
+func (s *OfferBenefitInput) SetValue(val OptNilString) {
+	s.Value = val
+}
+
+// SetCurrency sets the value of Currency.
+func (s *OfferBenefitInput) SetCurrency(val OptNilCurrency) {
+	s.Currency = val
+}
+
+// SetDurationDays sets the value of DurationDays.
+func (s *OfferBenefitInput) SetDurationDays(val OptNilInt32) {
+	s.DurationDays = val
+}
+
+// SetLabel sets the value of Label.
+func (s *OfferBenefitInput) SetLabel(val OptNilString) {
+	s.Label = val
+}
+
+// Ref: #/components/schemas/OfferBenefitKindInput
+type OfferBenefitKindInput string
+
+const (
+	OfferBenefitKindInputPercent      OfferBenefitKindInput = "percent"
+	OfferBenefitKindInputFixed        OfferBenefitKindInput = "fixed"
+	OfferBenefitKindInputFreeShipping OfferBenefitKindInput = "free_shipping"
+	OfferBenefitKindInputCredit       OfferBenefitKindInput = "credit"
+	OfferBenefitKindInputQuota        OfferBenefitKindInput = "quota"
+)
+
+// AllValues returns all OfferBenefitKindInput values.
+func (OfferBenefitKindInput) AllValues() []OfferBenefitKindInput {
+	return []OfferBenefitKindInput{
+		OfferBenefitKindInputPercent,
+		OfferBenefitKindInputFixed,
+		OfferBenefitKindInputFreeShipping,
+		OfferBenefitKindInputCredit,
+		OfferBenefitKindInputQuota,
+	}
+}
+
+// MarshalText implements encoding.TextMarshaler.
+func (s OfferBenefitKindInput) MarshalText() ([]byte, error) {
+	switch s {
+	case OfferBenefitKindInputPercent:
+		return []byte(s), nil
+	case OfferBenefitKindInputFixed:
+		return []byte(s), nil
+	case OfferBenefitKindInputFreeShipping:
+		return []byte(s), nil
+	case OfferBenefitKindInputCredit:
+		return []byte(s), nil
+	case OfferBenefitKindInputQuota:
+		return []byte(s), nil
+	default:
+		return nil, errors.Errorf("invalid value: %q", s)
+	}
+}
+
+// UnmarshalText implements encoding.TextUnmarshaler.
+func (s *OfferBenefitKindInput) UnmarshalText(data []byte) error {
+	switch OfferBenefitKindInput(data) {
+	case OfferBenefitKindInputPercent:
+		*s = OfferBenefitKindInputPercent
+		return nil
+	case OfferBenefitKindInputFixed:
+		*s = OfferBenefitKindInputFixed
+		return nil
+	case OfferBenefitKindInputFreeShipping:
+		*s = OfferBenefitKindInputFreeShipping
+		return nil
+	case OfferBenefitKindInputCredit:
+		*s = OfferBenefitKindInputCredit
+		return nil
+	case OfferBenefitKindInputQuota:
+		*s = OfferBenefitKindInputQuota
 		return nil
 	default:
 		return errors.Errorf("invalid value: %q", data)
@@ -3290,6 +5169,131 @@ func (s *OfferConditions) SetRequirements(val []OfferRequirement) {
 	s.Requirements = val
 }
 
+// Ref: #/components/schemas/OfferConditionsInput
+type OfferConditionsInput struct {
+	CustomerType     OptCustomerType    `json:"customer_type"`
+	Platform         OptPlatform        `json:"platform"`
+	MinOrderMinor    OptNilInt64        `json:"min_order_minor"`
+	MinOrderCurrency OptNilCurrency     `json:"min_order_currency"`
+	IncludeProducts  []string           `json:"include_products"`
+	ExcludeProducts  []string           `json:"exclude_products"`
+	StackableWith    OptNilStringArray  `json:"stackable_with"`
+	RegionAllow      []string           `json:"region_allow"`
+	RegionDeny       []string           `json:"region_deny"`
+	Requirements     []OfferRequirement `json:"requirements"`
+	Audience         []OfferAudience    `json:"audience"`
+}
+
+// GetCustomerType returns the value of CustomerType.
+func (s *OfferConditionsInput) GetCustomerType() OptCustomerType {
+	return s.CustomerType
+}
+
+// GetPlatform returns the value of Platform.
+func (s *OfferConditionsInput) GetPlatform() OptPlatform {
+	return s.Platform
+}
+
+// GetMinOrderMinor returns the value of MinOrderMinor.
+func (s *OfferConditionsInput) GetMinOrderMinor() OptNilInt64 {
+	return s.MinOrderMinor
+}
+
+// GetMinOrderCurrency returns the value of MinOrderCurrency.
+func (s *OfferConditionsInput) GetMinOrderCurrency() OptNilCurrency {
+	return s.MinOrderCurrency
+}
+
+// GetIncludeProducts returns the value of IncludeProducts.
+func (s *OfferConditionsInput) GetIncludeProducts() []string {
+	return s.IncludeProducts
+}
+
+// GetExcludeProducts returns the value of ExcludeProducts.
+func (s *OfferConditionsInput) GetExcludeProducts() []string {
+	return s.ExcludeProducts
+}
+
+// GetStackableWith returns the value of StackableWith.
+func (s *OfferConditionsInput) GetStackableWith() OptNilStringArray {
+	return s.StackableWith
+}
+
+// GetRegionAllow returns the value of RegionAllow.
+func (s *OfferConditionsInput) GetRegionAllow() []string {
+	return s.RegionAllow
+}
+
+// GetRegionDeny returns the value of RegionDeny.
+func (s *OfferConditionsInput) GetRegionDeny() []string {
+	return s.RegionDeny
+}
+
+// GetRequirements returns the value of Requirements.
+func (s *OfferConditionsInput) GetRequirements() []OfferRequirement {
+	return s.Requirements
+}
+
+// GetAudience returns the value of Audience.
+func (s *OfferConditionsInput) GetAudience() []OfferAudience {
+	return s.Audience
+}
+
+// SetCustomerType sets the value of CustomerType.
+func (s *OfferConditionsInput) SetCustomerType(val OptCustomerType) {
+	s.CustomerType = val
+}
+
+// SetPlatform sets the value of Platform.
+func (s *OfferConditionsInput) SetPlatform(val OptPlatform) {
+	s.Platform = val
+}
+
+// SetMinOrderMinor sets the value of MinOrderMinor.
+func (s *OfferConditionsInput) SetMinOrderMinor(val OptNilInt64) {
+	s.MinOrderMinor = val
+}
+
+// SetMinOrderCurrency sets the value of MinOrderCurrency.
+func (s *OfferConditionsInput) SetMinOrderCurrency(val OptNilCurrency) {
+	s.MinOrderCurrency = val
+}
+
+// SetIncludeProducts sets the value of IncludeProducts.
+func (s *OfferConditionsInput) SetIncludeProducts(val []string) {
+	s.IncludeProducts = val
+}
+
+// SetExcludeProducts sets the value of ExcludeProducts.
+func (s *OfferConditionsInput) SetExcludeProducts(val []string) {
+	s.ExcludeProducts = val
+}
+
+// SetStackableWith sets the value of StackableWith.
+func (s *OfferConditionsInput) SetStackableWith(val OptNilStringArray) {
+	s.StackableWith = val
+}
+
+// SetRegionAllow sets the value of RegionAllow.
+func (s *OfferConditionsInput) SetRegionAllow(val []string) {
+	s.RegionAllow = val
+}
+
+// SetRegionDeny sets the value of RegionDeny.
+func (s *OfferConditionsInput) SetRegionDeny(val []string) {
+	s.RegionDeny = val
+}
+
+// SetRequirements sets the value of Requirements.
+func (s *OfferConditionsInput) SetRequirements(val []OfferRequirement) {
+	s.Requirements = val
+}
+
+// SetAudience sets the value of Audience.
+func (s *OfferConditionsInput) SetAudience(val []OfferAudience) {
+	s.Audience = val
+}
+
 // Ref: #/components/schemas/OfferEligibility
 type OfferEligibility struct {
 	Region           string    `json:"region"`
@@ -3346,6 +5350,65 @@ func (s *OfferEligibility) SetDuration(val string) {
 
 // SetRequirementsNote sets the value of RequirementsNote.
 func (s *OfferEligibility) SetRequirementsNote(val NilString) {
+	s.RequirementsNote = val
+}
+
+// Ref: #/components/schemas/OfferEligibilityInput
+type OfferEligibilityInput struct {
+	Region           string       `json:"region"`
+	AccountType      string       `json:"account_type"`
+	AccountRule      string       `json:"account_rule"`
+	Duration         string       `json:"duration"`
+	RequirementsNote OptNilString `json:"requirements_note"`
+}
+
+// GetRegion returns the value of Region.
+func (s *OfferEligibilityInput) GetRegion() string {
+	return s.Region
+}
+
+// GetAccountType returns the value of AccountType.
+func (s *OfferEligibilityInput) GetAccountType() string {
+	return s.AccountType
+}
+
+// GetAccountRule returns the value of AccountRule.
+func (s *OfferEligibilityInput) GetAccountRule() string {
+	return s.AccountRule
+}
+
+// GetDuration returns the value of Duration.
+func (s *OfferEligibilityInput) GetDuration() string {
+	return s.Duration
+}
+
+// GetRequirementsNote returns the value of RequirementsNote.
+func (s *OfferEligibilityInput) GetRequirementsNote() OptNilString {
+	return s.RequirementsNote
+}
+
+// SetRegion sets the value of Region.
+func (s *OfferEligibilityInput) SetRegion(val string) {
+	s.Region = val
+}
+
+// SetAccountType sets the value of AccountType.
+func (s *OfferEligibilityInput) SetAccountType(val string) {
+	s.AccountType = val
+}
+
+// SetAccountRule sets the value of AccountRule.
+func (s *OfferEligibilityInput) SetAccountRule(val string) {
+	s.AccountRule = val
+}
+
+// SetDuration sets the value of Duration.
+func (s *OfferEligibilityInput) SetDuration(val string) {
+	s.Duration = val
+}
+
+// SetRequirementsNote sets the value of RequirementsNote.
+func (s *OfferEligibilityInput) SetRequirementsNote(val OptNilString) {
 	s.RequirementsNote = val
 }
 
@@ -3598,6 +5661,32 @@ func (s *OfferHowToGetStep) SetTitle(val string) {
 
 // SetDescription sets the value of Description.
 func (s *OfferHowToGetStep) SetDescription(val NilString) {
+	s.Description = val
+}
+
+// Ref: #/components/schemas/OfferHowToGetStepInput
+type OfferHowToGetStepInput struct {
+	Title       string       `json:"title"`
+	Description OptNilString `json:"description"`
+}
+
+// GetTitle returns the value of Title.
+func (s *OfferHowToGetStepInput) GetTitle() string {
+	return s.Title
+}
+
+// GetDescription returns the value of Description.
+func (s *OfferHowToGetStepInput) GetDescription() OptNilString {
+	return s.Description
+}
+
+// SetTitle sets the value of Title.
+func (s *OfferHowToGetStepInput) SetTitle(val string) {
+	s.Title = val
+}
+
+// SetDescription sets the value of Description.
+func (s *OfferHowToGetStepInput) SetDescription(val OptNilString) {
 	s.Description = val
 }
 
@@ -4409,6 +6498,52 @@ func (o OptAdminMerchantVisibility) Or(d AdminMerchantVisibility) AdminMerchantV
 	return d
 }
 
+// NewOptAdminOfferPublicationStatus returns new OptAdminOfferPublicationStatus with value set to v.
+func NewOptAdminOfferPublicationStatus(v AdminOfferPublicationStatus) OptAdminOfferPublicationStatus {
+	return OptAdminOfferPublicationStatus{
+		Value: v,
+		Set:   true,
+	}
+}
+
+// OptAdminOfferPublicationStatus is optional AdminOfferPublicationStatus.
+type OptAdminOfferPublicationStatus struct {
+	Value AdminOfferPublicationStatus
+	Set   bool
+}
+
+// IsSet returns true if OptAdminOfferPublicationStatus was set.
+func (o OptAdminOfferPublicationStatus) IsSet() bool { return o.Set }
+
+// Reset unsets value.
+func (o *OptAdminOfferPublicationStatus) Reset() {
+	var v AdminOfferPublicationStatus
+	o.Value = v
+	o.Set = false
+}
+
+// SetTo sets value to v.
+func (o *OptAdminOfferPublicationStatus) SetTo(v AdminOfferPublicationStatus) {
+	o.Set = true
+	o.Value = v
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o OptAdminOfferPublicationStatus) Get() (v AdminOfferPublicationStatus, ok bool) {
+	if !o.Set {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o OptAdminOfferPublicationStatus) Or(d AdminOfferPublicationStatus) AdminOfferPublicationStatus {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
+
 // NewOptBenefitPatch returns new OptBenefitPatch with value set to v.
 func NewOptBenefitPatch(v BenefitPatch) OptBenefitPatch {
 	return OptBenefitPatch{
@@ -4685,6 +6820,52 @@ func (o OptDateTime) Or(d time.Time) time.Time {
 	return d
 }
 
+// NewOptFailReason returns new OptFailReason with value set to v.
+func NewOptFailReason(v FailReason) OptFailReason {
+	return OptFailReason{
+		Value: v,
+		Set:   true,
+	}
+}
+
+// OptFailReason is optional FailReason.
+type OptFailReason struct {
+	Value FailReason
+	Set   bool
+}
+
+// IsSet returns true if OptFailReason was set.
+func (o OptFailReason) IsSet() bool { return o.Set }
+
+// Reset unsets value.
+func (o *OptFailReason) Reset() {
+	var v FailReason
+	o.Value = v
+	o.Set = false
+}
+
+// SetTo sets value to v.
+func (o *OptFailReason) SetTo(v FailReason) {
+	o.Set = true
+	o.Value = v
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o OptFailReason) Get() (v FailReason, ok bool) {
+	if !o.Set {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o OptFailReason) Or(d FailReason) FailReason {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
+
 // NewOptInt returns new OptInt with value set to v.
 func NewOptInt(v int) OptInt {
 	return OptInt{
@@ -4823,6 +7004,210 @@ func (o OptLatestCheck) Or(d LatestCheck) LatestCheck {
 	return d
 }
 
+// NewOptNilAdMarking returns new OptNilAdMarking with value set to v.
+func NewOptNilAdMarking(v AdMarking) OptNilAdMarking {
+	return OptNilAdMarking{
+		Value: v,
+		Set:   true,
+	}
+}
+
+// OptNilAdMarking is optional nullable AdMarking.
+type OptNilAdMarking struct {
+	Value AdMarking
+	Set   bool
+	Null  bool
+}
+
+// IsSet returns true if OptNilAdMarking was set.
+func (o OptNilAdMarking) IsSet() bool { return o.Set }
+
+// Reset unsets value.
+func (o *OptNilAdMarking) Reset() {
+	var v AdMarking
+	o.Value = v
+	o.Set = false
+	o.Null = false
+}
+
+// SetTo sets value to v.
+func (o *OptNilAdMarking) SetTo(v AdMarking) {
+	o.Set = true
+	o.Null = false
+	o.Value = v
+}
+
+// IsNull returns true if value is Null.
+func (o OptNilAdMarking) IsNull() bool { return o.Null }
+
+// SetToNull sets value to null.
+func (o *OptNilAdMarking) SetToNull() {
+	o.Set = true
+	o.Null = true
+	var v AdMarking
+	o.Value = v
+}
+
+// IsEmpty returns true if the field was omitted from the payload (not Set and not Null).
+func (o OptNilAdMarking) IsEmpty() bool {
+	return !o.Set && !o.Null
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o OptNilAdMarking) Get() (v AdMarking, ok bool) {
+	if o.Null {
+		return v, false
+	}
+	if !o.Set {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o OptNilAdMarking) Or(d AdMarking) AdMarking {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
+
+// NewOptNilClockStart returns new OptNilClockStart with value set to v.
+func NewOptNilClockStart(v ClockStart) OptNilClockStart {
+	return OptNilClockStart{
+		Value: v,
+		Set:   true,
+	}
+}
+
+// OptNilClockStart is optional nullable ClockStart.
+type OptNilClockStart struct {
+	Value ClockStart
+	Set   bool
+	Null  bool
+}
+
+// IsSet returns true if OptNilClockStart was set.
+func (o OptNilClockStart) IsSet() bool { return o.Set }
+
+// Reset unsets value.
+func (o *OptNilClockStart) Reset() {
+	var v ClockStart
+	o.Value = v
+	o.Set = false
+	o.Null = false
+}
+
+// SetTo sets value to v.
+func (o *OptNilClockStart) SetTo(v ClockStart) {
+	o.Set = true
+	o.Null = false
+	o.Value = v
+}
+
+// IsNull returns true if value is Null.
+func (o OptNilClockStart) IsNull() bool { return o.Null }
+
+// SetToNull sets value to null.
+func (o *OptNilClockStart) SetToNull() {
+	o.Set = true
+	o.Null = true
+	var v ClockStart
+	o.Value = v
+}
+
+// IsEmpty returns true if the field was omitted from the payload (not Set and not Null).
+func (o OptNilClockStart) IsEmpty() bool {
+	return !o.Set && !o.Null
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o OptNilClockStart) Get() (v ClockStart, ok bool) {
+	if o.Null {
+		return v, false
+	}
+	if !o.Set {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o OptNilClockStart) Or(d ClockStart) ClockStart {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
+
+// NewOptNilCurrency returns new OptNilCurrency with value set to v.
+func NewOptNilCurrency(v Currency) OptNilCurrency {
+	return OptNilCurrency{
+		Value: v,
+		Set:   true,
+	}
+}
+
+// OptNilCurrency is optional nullable Currency.
+type OptNilCurrency struct {
+	Value Currency
+	Set   bool
+	Null  bool
+}
+
+// IsSet returns true if OptNilCurrency was set.
+func (o OptNilCurrency) IsSet() bool { return o.Set }
+
+// Reset unsets value.
+func (o *OptNilCurrency) Reset() {
+	var v Currency
+	o.Value = v
+	o.Set = false
+	o.Null = false
+}
+
+// SetTo sets value to v.
+func (o *OptNilCurrency) SetTo(v Currency) {
+	o.Set = true
+	o.Null = false
+	o.Value = v
+}
+
+// IsNull returns true if value is Null.
+func (o OptNilCurrency) IsNull() bool { return o.Null }
+
+// SetToNull sets value to null.
+func (o *OptNilCurrency) SetToNull() {
+	o.Set = true
+	o.Null = true
+	var v Currency
+	o.Value = v
+}
+
+// IsEmpty returns true if the field was omitted from the payload (not Set and not Null).
+func (o OptNilCurrency) IsEmpty() bool {
+	return !o.Set && !o.Null
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o OptNilCurrency) Get() (v Currency, ok bool) {
+	if o.Null {
+		return v, false
+	}
+	if !o.Set {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o OptNilCurrency) Or(d Currency) Currency {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
+
 // NewOptNilDateTime returns new OptNilDateTime with value set to v.
 func NewOptNilDateTime(v time.Time) OptNilDateTime {
 	return OptNilDateTime{
@@ -4891,6 +7276,550 @@ func (o OptNilDateTime) Or(d time.Time) time.Time {
 	return d
 }
 
+// NewOptNilFloat64 returns new OptNilFloat64 with value set to v.
+func NewOptNilFloat64(v float64) OptNilFloat64 {
+	return OptNilFloat64{
+		Value: v,
+		Set:   true,
+	}
+}
+
+// OptNilFloat64 is optional nullable float64.
+type OptNilFloat64 struct {
+	Value float64
+	Set   bool
+	Null  bool
+}
+
+// IsSet returns true if OptNilFloat64 was set.
+func (o OptNilFloat64) IsSet() bool { return o.Set }
+
+// Reset unsets value.
+func (o *OptNilFloat64) Reset() {
+	var v float64
+	o.Value = v
+	o.Set = false
+	o.Null = false
+}
+
+// SetTo sets value to v.
+func (o *OptNilFloat64) SetTo(v float64) {
+	o.Set = true
+	o.Null = false
+	o.Value = v
+}
+
+// IsNull returns true if value is Null.
+func (o OptNilFloat64) IsNull() bool { return o.Null }
+
+// SetToNull sets value to null.
+func (o *OptNilFloat64) SetToNull() {
+	o.Set = true
+	o.Null = true
+	var v float64
+	o.Value = v
+}
+
+// IsEmpty returns true if the field was omitted from the payload (not Set and not Null).
+func (o OptNilFloat64) IsEmpty() bool {
+	return !o.Set && !o.Null
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o OptNilFloat64) Get() (v float64, ok bool) {
+	if o.Null {
+		return v, false
+	}
+	if !o.Set {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o OptNilFloat64) Or(d float64) float64 {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
+
+// NewOptNilInt32 returns new OptNilInt32 with value set to v.
+func NewOptNilInt32(v int32) OptNilInt32 {
+	return OptNilInt32{
+		Value: v,
+		Set:   true,
+	}
+}
+
+// OptNilInt32 is optional nullable int32.
+type OptNilInt32 struct {
+	Value int32
+	Set   bool
+	Null  bool
+}
+
+// IsSet returns true if OptNilInt32 was set.
+func (o OptNilInt32) IsSet() bool { return o.Set }
+
+// Reset unsets value.
+func (o *OptNilInt32) Reset() {
+	var v int32
+	o.Value = v
+	o.Set = false
+	o.Null = false
+}
+
+// SetTo sets value to v.
+func (o *OptNilInt32) SetTo(v int32) {
+	o.Set = true
+	o.Null = false
+	o.Value = v
+}
+
+// IsNull returns true if value is Null.
+func (o OptNilInt32) IsNull() bool { return o.Null }
+
+// SetToNull sets value to null.
+func (o *OptNilInt32) SetToNull() {
+	o.Set = true
+	o.Null = true
+	var v int32
+	o.Value = v
+}
+
+// IsEmpty returns true if the field was omitted from the payload (not Set and not Null).
+func (o OptNilInt32) IsEmpty() bool {
+	return !o.Set && !o.Null
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o OptNilInt32) Get() (v int32, ok bool) {
+	if o.Null {
+		return v, false
+	}
+	if !o.Set {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o OptNilInt32) Or(d int32) int32 {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
+
+// NewOptNilInt64 returns new OptNilInt64 with value set to v.
+func NewOptNilInt64(v int64) OptNilInt64 {
+	return OptNilInt64{
+		Value: v,
+		Set:   true,
+	}
+}
+
+// OptNilInt64 is optional nullable int64.
+type OptNilInt64 struct {
+	Value int64
+	Set   bool
+	Null  bool
+}
+
+// IsSet returns true if OptNilInt64 was set.
+func (o OptNilInt64) IsSet() bool { return o.Set }
+
+// Reset unsets value.
+func (o *OptNilInt64) Reset() {
+	var v int64
+	o.Value = v
+	o.Set = false
+	o.Null = false
+}
+
+// SetTo sets value to v.
+func (o *OptNilInt64) SetTo(v int64) {
+	o.Set = true
+	o.Null = false
+	o.Value = v
+}
+
+// IsNull returns true if value is Null.
+func (o OptNilInt64) IsNull() bool { return o.Null }
+
+// SetToNull sets value to null.
+func (o *OptNilInt64) SetToNull() {
+	o.Set = true
+	o.Null = true
+	var v int64
+	o.Value = v
+}
+
+// IsEmpty returns true if the field was omitted from the payload (not Set and not Null).
+func (o OptNilInt64) IsEmpty() bool {
+	return !o.Set && !o.Null
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o OptNilInt64) Get() (v int64, ok bool) {
+	if o.Null {
+		return v, false
+	}
+	if !o.Set {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o OptNilInt64) Or(d int64) int64 {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
+
+// NewOptNilOfferAvailabilityStatus returns new OptNilOfferAvailabilityStatus with value set to v.
+func NewOptNilOfferAvailabilityStatus(v OfferAvailabilityStatus) OptNilOfferAvailabilityStatus {
+	return OptNilOfferAvailabilityStatus{
+		Value: v,
+		Set:   true,
+	}
+}
+
+// OptNilOfferAvailabilityStatus is optional nullable OfferAvailabilityStatus.
+type OptNilOfferAvailabilityStatus struct {
+	Value OfferAvailabilityStatus
+	Set   bool
+	Null  bool
+}
+
+// IsSet returns true if OptNilOfferAvailabilityStatus was set.
+func (o OptNilOfferAvailabilityStatus) IsSet() bool { return o.Set }
+
+// Reset unsets value.
+func (o *OptNilOfferAvailabilityStatus) Reset() {
+	var v OfferAvailabilityStatus
+	o.Value = v
+	o.Set = false
+	o.Null = false
+}
+
+// SetTo sets value to v.
+func (o *OptNilOfferAvailabilityStatus) SetTo(v OfferAvailabilityStatus) {
+	o.Set = true
+	o.Null = false
+	o.Value = v
+}
+
+// IsNull returns true if value is Null.
+func (o OptNilOfferAvailabilityStatus) IsNull() bool { return o.Null }
+
+// SetToNull sets value to null.
+func (o *OptNilOfferAvailabilityStatus) SetToNull() {
+	o.Set = true
+	o.Null = true
+	var v OfferAvailabilityStatus
+	o.Value = v
+}
+
+// IsEmpty returns true if the field was omitted from the payload (not Set and not Null).
+func (o OptNilOfferAvailabilityStatus) IsEmpty() bool {
+	return !o.Set && !o.Null
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o OptNilOfferAvailabilityStatus) Get() (v OfferAvailabilityStatus, ok bool) {
+	if o.Null {
+		return v, false
+	}
+	if !o.Set {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o OptNilOfferAvailabilityStatus) Or(d OfferAvailabilityStatus) OfferAvailabilityStatus {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
+
+// NewOptNilOfferBenefitInput returns new OptNilOfferBenefitInput with value set to v.
+func NewOptNilOfferBenefitInput(v OfferBenefitInput) OptNilOfferBenefitInput {
+	return OptNilOfferBenefitInput{
+		Value: v,
+		Set:   true,
+	}
+}
+
+// OptNilOfferBenefitInput is optional nullable OfferBenefitInput.
+type OptNilOfferBenefitInput struct {
+	Value OfferBenefitInput
+	Set   bool
+	Null  bool
+}
+
+// IsSet returns true if OptNilOfferBenefitInput was set.
+func (o OptNilOfferBenefitInput) IsSet() bool { return o.Set }
+
+// Reset unsets value.
+func (o *OptNilOfferBenefitInput) Reset() {
+	var v OfferBenefitInput
+	o.Value = v
+	o.Set = false
+	o.Null = false
+}
+
+// SetTo sets value to v.
+func (o *OptNilOfferBenefitInput) SetTo(v OfferBenefitInput) {
+	o.Set = true
+	o.Null = false
+	o.Value = v
+}
+
+// IsNull returns true if value is Null.
+func (o OptNilOfferBenefitInput) IsNull() bool { return o.Null }
+
+// SetToNull sets value to null.
+func (o *OptNilOfferBenefitInput) SetToNull() {
+	o.Set = true
+	o.Null = true
+	var v OfferBenefitInput
+	o.Value = v
+}
+
+// IsEmpty returns true if the field was omitted from the payload (not Set and not Null).
+func (o OptNilOfferBenefitInput) IsEmpty() bool {
+	return !o.Set && !o.Null
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o OptNilOfferBenefitInput) Get() (v OfferBenefitInput, ok bool) {
+	if o.Null {
+		return v, false
+	}
+	if !o.Set {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o OptNilOfferBenefitInput) Or(d OfferBenefitInput) OfferBenefitInput {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
+
+// NewOptNilOfferConditionsInput returns new OptNilOfferConditionsInput with value set to v.
+func NewOptNilOfferConditionsInput(v OfferConditionsInput) OptNilOfferConditionsInput {
+	return OptNilOfferConditionsInput{
+		Value: v,
+		Set:   true,
+	}
+}
+
+// OptNilOfferConditionsInput is optional nullable OfferConditionsInput.
+type OptNilOfferConditionsInput struct {
+	Value OfferConditionsInput
+	Set   bool
+	Null  bool
+}
+
+// IsSet returns true if OptNilOfferConditionsInput was set.
+func (o OptNilOfferConditionsInput) IsSet() bool { return o.Set }
+
+// Reset unsets value.
+func (o *OptNilOfferConditionsInput) Reset() {
+	var v OfferConditionsInput
+	o.Value = v
+	o.Set = false
+	o.Null = false
+}
+
+// SetTo sets value to v.
+func (o *OptNilOfferConditionsInput) SetTo(v OfferConditionsInput) {
+	o.Set = true
+	o.Null = false
+	o.Value = v
+}
+
+// IsNull returns true if value is Null.
+func (o OptNilOfferConditionsInput) IsNull() bool { return o.Null }
+
+// SetToNull sets value to null.
+func (o *OptNilOfferConditionsInput) SetToNull() {
+	o.Set = true
+	o.Null = true
+	var v OfferConditionsInput
+	o.Value = v
+}
+
+// IsEmpty returns true if the field was omitted from the payload (not Set and not Null).
+func (o OptNilOfferConditionsInput) IsEmpty() bool {
+	return !o.Set && !o.Null
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o OptNilOfferConditionsInput) Get() (v OfferConditionsInput, ok bool) {
+	if o.Null {
+		return v, false
+	}
+	if !o.Set {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o OptNilOfferConditionsInput) Or(d OfferConditionsInput) OfferConditionsInput {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
+
+// NewOptNilOfferEligibilityInput returns new OptNilOfferEligibilityInput with value set to v.
+func NewOptNilOfferEligibilityInput(v OfferEligibilityInput) OptNilOfferEligibilityInput {
+	return OptNilOfferEligibilityInput{
+		Value: v,
+		Set:   true,
+	}
+}
+
+// OptNilOfferEligibilityInput is optional nullable OfferEligibilityInput.
+type OptNilOfferEligibilityInput struct {
+	Value OfferEligibilityInput
+	Set   bool
+	Null  bool
+}
+
+// IsSet returns true if OptNilOfferEligibilityInput was set.
+func (o OptNilOfferEligibilityInput) IsSet() bool { return o.Set }
+
+// Reset unsets value.
+func (o *OptNilOfferEligibilityInput) Reset() {
+	var v OfferEligibilityInput
+	o.Value = v
+	o.Set = false
+	o.Null = false
+}
+
+// SetTo sets value to v.
+func (o *OptNilOfferEligibilityInput) SetTo(v OfferEligibilityInput) {
+	o.Set = true
+	o.Null = false
+	o.Value = v
+}
+
+// IsNull returns true if value is Null.
+func (o OptNilOfferEligibilityInput) IsNull() bool { return o.Null }
+
+// SetToNull sets value to null.
+func (o *OptNilOfferEligibilityInput) SetToNull() {
+	o.Set = true
+	o.Null = true
+	var v OfferEligibilityInput
+	o.Value = v
+}
+
+// IsEmpty returns true if the field was omitted from the payload (not Set and not Null).
+func (o OptNilOfferEligibilityInput) IsEmpty() bool {
+	return !o.Set && !o.Null
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o OptNilOfferEligibilityInput) Get() (v OfferEligibilityInput, ok bool) {
+	if o.Null {
+		return v, false
+	}
+	if !o.Set {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o OptNilOfferEligibilityInput) Or(d OfferEligibilityInput) OfferEligibilityInput {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
+
+// NewOptNilOfferSourceKind returns new OptNilOfferSourceKind with value set to v.
+func NewOptNilOfferSourceKind(v OfferSourceKind) OptNilOfferSourceKind {
+	return OptNilOfferSourceKind{
+		Value: v,
+		Set:   true,
+	}
+}
+
+// OptNilOfferSourceKind is optional nullable OfferSourceKind.
+type OptNilOfferSourceKind struct {
+	Value OfferSourceKind
+	Set   bool
+	Null  bool
+}
+
+// IsSet returns true if OptNilOfferSourceKind was set.
+func (o OptNilOfferSourceKind) IsSet() bool { return o.Set }
+
+// Reset unsets value.
+func (o *OptNilOfferSourceKind) Reset() {
+	var v OfferSourceKind
+	o.Value = v
+	o.Set = false
+	o.Null = false
+}
+
+// SetTo sets value to v.
+func (o *OptNilOfferSourceKind) SetTo(v OfferSourceKind) {
+	o.Set = true
+	o.Null = false
+	o.Value = v
+}
+
+// IsNull returns true if value is Null.
+func (o OptNilOfferSourceKind) IsNull() bool { return o.Null }
+
+// SetToNull sets value to null.
+func (o *OptNilOfferSourceKind) SetToNull() {
+	o.Set = true
+	o.Null = true
+	var v OfferSourceKind
+	o.Value = v
+}
+
+// IsEmpty returns true if the field was omitted from the payload (not Set and not Null).
+func (o OptNilOfferSourceKind) IsEmpty() bool {
+	return !o.Set && !o.Null
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o OptNilOfferSourceKind) Get() (v OfferSourceKind, ok bool) {
+	if o.Null {
+		return v, false
+	}
+	if !o.Set {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o OptNilOfferSourceKind) Or(d OfferSourceKind) OfferSourceKind {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
+
 // NewOptNilString returns new OptNilString with value set to v.
 func NewOptNilString(v string) OptNilString {
 	return OptNilString{
@@ -4953,6 +7882,74 @@ func (o OptNilString) Get() (v string, ok bool) {
 
 // Or returns value if set, or given parameter if does not.
 func (o OptNilString) Or(d string) string {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
+
+// NewOptNilStringArray returns new OptNilStringArray with value set to v.
+func NewOptNilStringArray(v []string) OptNilStringArray {
+	return OptNilStringArray{
+		Value: v,
+		Set:   true,
+	}
+}
+
+// OptNilStringArray is optional nullable []string.
+type OptNilStringArray struct {
+	Value []string
+	Set   bool
+	Null  bool
+}
+
+// IsSet returns true if OptNilStringArray was set.
+func (o OptNilStringArray) IsSet() bool { return o.Set }
+
+// Reset unsets value.
+func (o *OptNilStringArray) Reset() {
+	var v []string
+	o.Value = v
+	o.Set = false
+	o.Null = false
+}
+
+// SetTo sets value to v.
+func (o *OptNilStringArray) SetTo(v []string) {
+	o.Set = true
+	o.Null = false
+	o.Value = v
+}
+
+// IsNull returns true if value is Null.
+func (o OptNilStringArray) IsNull() bool { return o.Null }
+
+// SetToNull sets value to null.
+func (o *OptNilStringArray) SetToNull() {
+	o.Set = true
+	o.Null = true
+	var v []string
+	o.Value = v
+}
+
+// IsEmpty returns true if the field was omitted from the payload (not Set and not Null).
+func (o OptNilStringArray) IsEmpty() bool {
+	return !o.Set && !o.Null
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o OptNilStringArray) Get() (v []string, ok bool) {
+	if o.Null {
+		return v, false
+	}
+	if !o.Set {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o OptNilStringArray) Or(d []string) []string {
 	if v, ok := o.Get(); ok {
 		return v
 	}
@@ -5211,6 +8208,52 @@ func (o OptOfferSort) Or(d OfferSort) OfferSort {
 	return d
 }
 
+// NewOptOfferType returns new OptOfferType with value set to v.
+func NewOptOfferType(v OfferType) OptOfferType {
+	return OptOfferType{
+		Value: v,
+		Set:   true,
+	}
+}
+
+// OptOfferType is optional OfferType.
+type OptOfferType struct {
+	Value OfferType
+	Set   bool
+}
+
+// IsSet returns true if OptOfferType was set.
+func (o OptOfferType) IsSet() bool { return o.Set }
+
+// Reset unsets value.
+func (o *OptOfferType) Reset() {
+	var v OfferType
+	o.Value = v
+	o.Set = false
+}
+
+// SetTo sets value to v.
+func (o *OptOfferType) SetTo(v OfferType) {
+	o.Set = true
+	o.Value = v
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o OptOfferType) Get() (v OfferType, ok bool) {
+	if !o.Set {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o OptOfferType) Or(d OfferType) OfferType {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
+
 // NewOptPlatform returns new OptPlatform with value set to v.
 func NewOptPlatform(v Platform) OptPlatform {
 	return OptPlatform{
@@ -5297,6 +8340,98 @@ func (o OptString) Get() (v string, ok bool) {
 
 // Or returns value if set, or given parameter if does not.
 func (o OptString) Or(d string) string {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
+
+// NewOptSubmissionSelfChecked returns new OptSubmissionSelfChecked with value set to v.
+func NewOptSubmissionSelfChecked(v SubmissionSelfChecked) OptSubmissionSelfChecked {
+	return OptSubmissionSelfChecked{
+		Value: v,
+		Set:   true,
+	}
+}
+
+// OptSubmissionSelfChecked is optional SubmissionSelfChecked.
+type OptSubmissionSelfChecked struct {
+	Value SubmissionSelfChecked
+	Set   bool
+}
+
+// IsSet returns true if OptSubmissionSelfChecked was set.
+func (o OptSubmissionSelfChecked) IsSet() bool { return o.Set }
+
+// Reset unsets value.
+func (o *OptSubmissionSelfChecked) Reset() {
+	var v SubmissionSelfChecked
+	o.Value = v
+	o.Set = false
+}
+
+// SetTo sets value to v.
+func (o *OptSubmissionSelfChecked) SetTo(v SubmissionSelfChecked) {
+	o.Set = true
+	o.Value = v
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o OptSubmissionSelfChecked) Get() (v SubmissionSelfChecked, ok bool) {
+	if !o.Set {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o OptSubmissionSelfChecked) Or(d SubmissionSelfChecked) SubmissionSelfChecked {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
+
+// NewOptSubmissionStatus returns new OptSubmissionStatus with value set to v.
+func NewOptSubmissionStatus(v SubmissionStatus) OptSubmissionStatus {
+	return OptSubmissionStatus{
+		Value: v,
+		Set:   true,
+	}
+}
+
+// OptSubmissionStatus is optional SubmissionStatus.
+type OptSubmissionStatus struct {
+	Value SubmissionStatus
+	Set   bool
+}
+
+// IsSet returns true if OptSubmissionStatus was set.
+func (o OptSubmissionStatus) IsSet() bool { return o.Set }
+
+// Reset unsets value.
+func (o *OptSubmissionStatus) Reset() {
+	var v SubmissionStatus
+	o.Value = v
+	o.Set = false
+}
+
+// SetTo sets value to v.
+func (o *OptSubmissionStatus) SetTo(v SubmissionStatus) {
+	o.Set = true
+	o.Value = v
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o OptSubmissionStatus) Get() (v SubmissionStatus, ok bool) {
+	if !o.Set {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o OptSubmissionStatus) Or(d SubmissionStatus) SubmissionStatus {
 	if v, ok := o.Get(); ok {
 		return v
 	}
@@ -5679,6 +8814,359 @@ func (s *PromoCodePatch) SetTargetURL(val OptNilString) {
 	s.TargetURL = val
 }
 
+type PublishAdminSubmissionBadRequest Error
+
+func (*PublishAdminSubmissionBadRequest) publishAdminSubmissionRes() {}
+
+type PublishAdminSubmissionConflict Error
+
+func (*PublishAdminSubmissionConflict) publishAdminSubmissionRes() {}
+
+type PublishAdminSubmissionForbidden Error
+
+func (*PublishAdminSubmissionForbidden) publishAdminSubmissionRes() {}
+
+type PublishAdminSubmissionInternalServerError Error
+
+func (*PublishAdminSubmissionInternalServerError) publishAdminSubmissionRes() {}
+
+type PublishAdminSubmissionNotFound Error
+
+func (*PublishAdminSubmissionNotFound) publishAdminSubmissionRes() {}
+
+type PublishAdminSubmissionRequestEntityTooLarge Error
+
+func (*PublishAdminSubmissionRequestEntityTooLarge) publishAdminSubmissionRes() {}
+
+type PublishAdminSubmissionUnsupportedMediaType Error
+
+func (*PublishAdminSubmissionUnsupportedMediaType) publishAdminSubmissionRes() {}
+
+// Ref: #/components/schemas/PublishSubmissionRequest
+type PublishSubmissionRequest struct {
+	MerchantID         OptNilUUID                    `json:"merchant_id"`
+	OfferType          OptOfferType                  `json:"offer_type"`
+	Code               OptNilString                  `json:"code"`
+	Category           string                        `json:"category"`
+	Benefit            OfferBenefitInput             `json:"benefit"`
+	Conditions         OptNilOfferConditionsInput    `json:"conditions"`
+	ValidFrom          OptNilDateTime                `json:"valid_from"`
+	ValidUntil         OptNilDateTime                `json:"valid_until"`
+	SourceURL          OptNilString                  `json:"source_url"`
+	IsPersonal         OptBool                       `json:"is_personal"`
+	IsOneTime          OptBool                       `json:"is_one_time"`
+	Title              OptNilString                  `json:"title"`
+	DescriptionShort   OptNilString                  `json:"description_short"`
+	MechanicText       OptNilString                  `json:"mechanic_text"`
+	AvailableInRf      OptNilOfferAvailabilityStatus `json:"available_in_rf"`
+	AvailabilityReason OptNilString                  `json:"availability_reason"`
+	ClockStart         OptNilClockStart              `json:"clock_start"`
+	AfterEnd           OptNilString                  `json:"after_end"`
+	Gotchas            []string                      `json:"gotchas"`
+	Eligibility        OptNilOfferEligibilityInput   `json:"eligibility"`
+	HowToGet           []OfferHowToGetStepInput      `json:"how_to_get"`
+	TargetURL          OptNilString                  `json:"target_url"`
+	SourceName         OptNilString                  `json:"source_name"`
+	AdMarking          OptNilAdMarking               `json:"ad_marking"`
+}
+
+// GetMerchantID returns the value of MerchantID.
+func (s *PublishSubmissionRequest) GetMerchantID() OptNilUUID {
+	return s.MerchantID
+}
+
+// GetOfferType returns the value of OfferType.
+func (s *PublishSubmissionRequest) GetOfferType() OptOfferType {
+	return s.OfferType
+}
+
+// GetCode returns the value of Code.
+func (s *PublishSubmissionRequest) GetCode() OptNilString {
+	return s.Code
+}
+
+// GetCategory returns the value of Category.
+func (s *PublishSubmissionRequest) GetCategory() string {
+	return s.Category
+}
+
+// GetBenefit returns the value of Benefit.
+func (s *PublishSubmissionRequest) GetBenefit() OfferBenefitInput {
+	return s.Benefit
+}
+
+// GetConditions returns the value of Conditions.
+func (s *PublishSubmissionRequest) GetConditions() OptNilOfferConditionsInput {
+	return s.Conditions
+}
+
+// GetValidFrom returns the value of ValidFrom.
+func (s *PublishSubmissionRequest) GetValidFrom() OptNilDateTime {
+	return s.ValidFrom
+}
+
+// GetValidUntil returns the value of ValidUntil.
+func (s *PublishSubmissionRequest) GetValidUntil() OptNilDateTime {
+	return s.ValidUntil
+}
+
+// GetSourceURL returns the value of SourceURL.
+func (s *PublishSubmissionRequest) GetSourceURL() OptNilString {
+	return s.SourceURL
+}
+
+// GetIsPersonal returns the value of IsPersonal.
+func (s *PublishSubmissionRequest) GetIsPersonal() OptBool {
+	return s.IsPersonal
+}
+
+// GetIsOneTime returns the value of IsOneTime.
+func (s *PublishSubmissionRequest) GetIsOneTime() OptBool {
+	return s.IsOneTime
+}
+
+// GetTitle returns the value of Title.
+func (s *PublishSubmissionRequest) GetTitle() OptNilString {
+	return s.Title
+}
+
+// GetDescriptionShort returns the value of DescriptionShort.
+func (s *PublishSubmissionRequest) GetDescriptionShort() OptNilString {
+	return s.DescriptionShort
+}
+
+// GetMechanicText returns the value of MechanicText.
+func (s *PublishSubmissionRequest) GetMechanicText() OptNilString {
+	return s.MechanicText
+}
+
+// GetAvailableInRf returns the value of AvailableInRf.
+func (s *PublishSubmissionRequest) GetAvailableInRf() OptNilOfferAvailabilityStatus {
+	return s.AvailableInRf
+}
+
+// GetAvailabilityReason returns the value of AvailabilityReason.
+func (s *PublishSubmissionRequest) GetAvailabilityReason() OptNilString {
+	return s.AvailabilityReason
+}
+
+// GetClockStart returns the value of ClockStart.
+func (s *PublishSubmissionRequest) GetClockStart() OptNilClockStart {
+	return s.ClockStart
+}
+
+// GetAfterEnd returns the value of AfterEnd.
+func (s *PublishSubmissionRequest) GetAfterEnd() OptNilString {
+	return s.AfterEnd
+}
+
+// GetGotchas returns the value of Gotchas.
+func (s *PublishSubmissionRequest) GetGotchas() []string {
+	return s.Gotchas
+}
+
+// GetEligibility returns the value of Eligibility.
+func (s *PublishSubmissionRequest) GetEligibility() OptNilOfferEligibilityInput {
+	return s.Eligibility
+}
+
+// GetHowToGet returns the value of HowToGet.
+func (s *PublishSubmissionRequest) GetHowToGet() []OfferHowToGetStepInput {
+	return s.HowToGet
+}
+
+// GetTargetURL returns the value of TargetURL.
+func (s *PublishSubmissionRequest) GetTargetURL() OptNilString {
+	return s.TargetURL
+}
+
+// GetSourceName returns the value of SourceName.
+func (s *PublishSubmissionRequest) GetSourceName() OptNilString {
+	return s.SourceName
+}
+
+// GetAdMarking returns the value of AdMarking.
+func (s *PublishSubmissionRequest) GetAdMarking() OptNilAdMarking {
+	return s.AdMarking
+}
+
+// SetMerchantID sets the value of MerchantID.
+func (s *PublishSubmissionRequest) SetMerchantID(val OptNilUUID) {
+	s.MerchantID = val
+}
+
+// SetOfferType sets the value of OfferType.
+func (s *PublishSubmissionRequest) SetOfferType(val OptOfferType) {
+	s.OfferType = val
+}
+
+// SetCode sets the value of Code.
+func (s *PublishSubmissionRequest) SetCode(val OptNilString) {
+	s.Code = val
+}
+
+// SetCategory sets the value of Category.
+func (s *PublishSubmissionRequest) SetCategory(val string) {
+	s.Category = val
+}
+
+// SetBenefit sets the value of Benefit.
+func (s *PublishSubmissionRequest) SetBenefit(val OfferBenefitInput) {
+	s.Benefit = val
+}
+
+// SetConditions sets the value of Conditions.
+func (s *PublishSubmissionRequest) SetConditions(val OptNilOfferConditionsInput) {
+	s.Conditions = val
+}
+
+// SetValidFrom sets the value of ValidFrom.
+func (s *PublishSubmissionRequest) SetValidFrom(val OptNilDateTime) {
+	s.ValidFrom = val
+}
+
+// SetValidUntil sets the value of ValidUntil.
+func (s *PublishSubmissionRequest) SetValidUntil(val OptNilDateTime) {
+	s.ValidUntil = val
+}
+
+// SetSourceURL sets the value of SourceURL.
+func (s *PublishSubmissionRequest) SetSourceURL(val OptNilString) {
+	s.SourceURL = val
+}
+
+// SetIsPersonal sets the value of IsPersonal.
+func (s *PublishSubmissionRequest) SetIsPersonal(val OptBool) {
+	s.IsPersonal = val
+}
+
+// SetIsOneTime sets the value of IsOneTime.
+func (s *PublishSubmissionRequest) SetIsOneTime(val OptBool) {
+	s.IsOneTime = val
+}
+
+// SetTitle sets the value of Title.
+func (s *PublishSubmissionRequest) SetTitle(val OptNilString) {
+	s.Title = val
+}
+
+// SetDescriptionShort sets the value of DescriptionShort.
+func (s *PublishSubmissionRequest) SetDescriptionShort(val OptNilString) {
+	s.DescriptionShort = val
+}
+
+// SetMechanicText sets the value of MechanicText.
+func (s *PublishSubmissionRequest) SetMechanicText(val OptNilString) {
+	s.MechanicText = val
+}
+
+// SetAvailableInRf sets the value of AvailableInRf.
+func (s *PublishSubmissionRequest) SetAvailableInRf(val OptNilOfferAvailabilityStatus) {
+	s.AvailableInRf = val
+}
+
+// SetAvailabilityReason sets the value of AvailabilityReason.
+func (s *PublishSubmissionRequest) SetAvailabilityReason(val OptNilString) {
+	s.AvailabilityReason = val
+}
+
+// SetClockStart sets the value of ClockStart.
+func (s *PublishSubmissionRequest) SetClockStart(val OptNilClockStart) {
+	s.ClockStart = val
+}
+
+// SetAfterEnd sets the value of AfterEnd.
+func (s *PublishSubmissionRequest) SetAfterEnd(val OptNilString) {
+	s.AfterEnd = val
+}
+
+// SetGotchas sets the value of Gotchas.
+func (s *PublishSubmissionRequest) SetGotchas(val []string) {
+	s.Gotchas = val
+}
+
+// SetEligibility sets the value of Eligibility.
+func (s *PublishSubmissionRequest) SetEligibility(val OptNilOfferEligibilityInput) {
+	s.Eligibility = val
+}
+
+// SetHowToGet sets the value of HowToGet.
+func (s *PublishSubmissionRequest) SetHowToGet(val []OfferHowToGetStepInput) {
+	s.HowToGet = val
+}
+
+// SetTargetURL sets the value of TargetURL.
+func (s *PublishSubmissionRequest) SetTargetURL(val OptNilString) {
+	s.TargetURL = val
+}
+
+// SetSourceName sets the value of SourceName.
+func (s *PublishSubmissionRequest) SetSourceName(val OptNilString) {
+	s.SourceName = val
+}
+
+// SetAdMarking sets the value of AdMarking.
+func (s *PublishSubmissionRequest) SetAdMarking(val OptNilAdMarking) {
+	s.AdMarking = val
+}
+
+// Ref: #/components/schemas/PublishSubmissionResponse
+type PublishSubmissionResponse struct {
+	Submission AdminSubmission `json:"submission"`
+	Offer      Offer           `json:"offer"`
+}
+
+// GetSubmission returns the value of Submission.
+func (s *PublishSubmissionResponse) GetSubmission() AdminSubmission {
+	return s.Submission
+}
+
+// GetOffer returns the value of Offer.
+func (s *PublishSubmissionResponse) GetOffer() Offer {
+	return s.Offer
+}
+
+// SetSubmission sets the value of Submission.
+func (s *PublishSubmissionResponse) SetSubmission(val AdminSubmission) {
+	s.Submission = val
+}
+
+// SetOffer sets the value of Offer.
+func (s *PublishSubmissionResponse) SetOffer(val Offer) {
+	s.Offer = val
+}
+
+func (*PublishSubmissionResponse) publishAdminSubmissionRes() {}
+
+// Ref: #/components/schemas/RateLimitError
+type RateLimitError struct {
+	// Стабильное сообщение об ошибке («rate limit exceeded»).
+	Error string `json:"error"`
+	// Задержка в секундах до повторного запроса (дублирует
+	// заголовок Retry-After).
+	RetryAfterSeconds int64 `json:"retry_after_seconds"`
+}
+
+// GetError returns the value of Error.
+func (s *RateLimitError) GetError() string {
+	return s.Error
+}
+
+// GetRetryAfterSeconds returns the value of RetryAfterSeconds.
+func (s *RateLimitError) GetRetryAfterSeconds() int64 {
+	return s.RetryAfterSeconds
+}
+
+// SetError sets the value of Error.
+func (s *RateLimitError) SetError(val string) {
+	s.Error = val
+}
+
+// SetRetryAfterSeconds sets the value of RetryAfterSeconds.
+func (s *RateLimitError) SetRetryAfterSeconds(val int64) {
+	s.RetryAfterSeconds = val
+}
+
 // Ref: #/components/schemas/RecentOffersResponse
 type RecentOffersResponse struct {
 	Stats        RecentOffersStats `json:"stats"`
@@ -5742,6 +9230,77 @@ func (s *RecentOffersStats) SetVerifiedToday(val int64) {
 // SetMerchantsCount sets the value of MerchantsCount.
 func (s *RecentOffersStats) SetMerchantsCount(val int64) {
 	s.MerchantsCount = val
+}
+
+type RecordManualOfferCheckBadRequest Error
+
+func (*RecordManualOfferCheckBadRequest) recordManualOfferCheckRes() {}
+
+type RecordManualOfferCheckConflict Error
+
+func (*RecordManualOfferCheckConflict) recordManualOfferCheckRes() {}
+
+type RecordManualOfferCheckForbidden Error
+
+func (*RecordManualOfferCheckForbidden) recordManualOfferCheckRes() {}
+
+type RecordManualOfferCheckInternalServerError Error
+
+func (*RecordManualOfferCheckInternalServerError) recordManualOfferCheckRes() {}
+
+type RecordManualOfferCheckNotFound Error
+
+func (*RecordManualOfferCheckNotFound) recordManualOfferCheckRes() {}
+
+type RecordManualOfferCheckRequestEntityTooLarge Error
+
+func (*RecordManualOfferCheckRequestEntityTooLarge) recordManualOfferCheckRes() {}
+
+type RecordManualOfferCheckUnsupportedMediaType Error
+
+func (*RecordManualOfferCheckUnsupportedMediaType) recordManualOfferCheckRes() {}
+
+type RejectAdminSubmissionBadRequest Error
+
+func (*RejectAdminSubmissionBadRequest) rejectAdminSubmissionRes() {}
+
+type RejectAdminSubmissionConflict Error
+
+func (*RejectAdminSubmissionConflict) rejectAdminSubmissionRes() {}
+
+type RejectAdminSubmissionForbidden Error
+
+func (*RejectAdminSubmissionForbidden) rejectAdminSubmissionRes() {}
+
+type RejectAdminSubmissionInternalServerError Error
+
+func (*RejectAdminSubmissionInternalServerError) rejectAdminSubmissionRes() {}
+
+type RejectAdminSubmissionNotFound Error
+
+func (*RejectAdminSubmissionNotFound) rejectAdminSubmissionRes() {}
+
+type RejectAdminSubmissionRequestEntityTooLarge Error
+
+func (*RejectAdminSubmissionRequestEntityTooLarge) rejectAdminSubmissionRes() {}
+
+type RejectAdminSubmissionUnsupportedMediaType Error
+
+func (*RejectAdminSubmissionUnsupportedMediaType) rejectAdminSubmissionRes() {}
+
+// Ref: #/components/schemas/RejectSubmissionRequest
+type RejectSubmissionRequest struct {
+	Reason string `json:"reason"`
+}
+
+// GetReason returns the value of Reason.
+func (s *RejectSubmissionRequest) GetReason() string {
+	return s.Reason
+}
+
+// SetReason sets the value of Reason.
+func (s *RejectSubmissionRequest) SetReason(val string) {
+	s.Reason = val
 }
 
 type SearchCatalogBadRequest Error
@@ -6107,6 +9666,419 @@ func (s *StaffBearer) SetRoles(val []string) {
 	s.Roles = val
 }
 
+// Ref: #/components/schemas/SubmissionCreateRequest
+type SubmissionCreateRequest struct {
+	MerchantName   string                   `json:"merchant_name"`
+	MerchantSlug   OptNilString             `json:"merchant_slug"`
+	Code           string                   `json:"code"`
+	Value          string                   `json:"value"`
+	FirstOrderOnly OptBool                  `json:"first_order_only"`
+	MinOrder       OptNilFloat64            `json:"min_order"`
+	CategoriesNote OptNilString             `json:"categories_note"`
+	AppOnly        OptBool                  `json:"app_only"`
+	ExpiresAt      OptNilString             `json:"expires_at"`
+	SourceKind     SubmissionSourceKind     `json:"source_kind"`
+	SourceURL      OptNilString             `json:"source_url"`
+	SelfChecked    OptSubmissionSelfChecked `json:"self_checked"`
+	NotPersonal    bool                     `json:"not_personal"`
+}
+
+// GetMerchantName returns the value of MerchantName.
+func (s *SubmissionCreateRequest) GetMerchantName() string {
+	return s.MerchantName
+}
+
+// GetMerchantSlug returns the value of MerchantSlug.
+func (s *SubmissionCreateRequest) GetMerchantSlug() OptNilString {
+	return s.MerchantSlug
+}
+
+// GetCode returns the value of Code.
+func (s *SubmissionCreateRequest) GetCode() string {
+	return s.Code
+}
+
+// GetValue returns the value of Value.
+func (s *SubmissionCreateRequest) GetValue() string {
+	return s.Value
+}
+
+// GetFirstOrderOnly returns the value of FirstOrderOnly.
+func (s *SubmissionCreateRequest) GetFirstOrderOnly() OptBool {
+	return s.FirstOrderOnly
+}
+
+// GetMinOrder returns the value of MinOrder.
+func (s *SubmissionCreateRequest) GetMinOrder() OptNilFloat64 {
+	return s.MinOrder
+}
+
+// GetCategoriesNote returns the value of CategoriesNote.
+func (s *SubmissionCreateRequest) GetCategoriesNote() OptNilString {
+	return s.CategoriesNote
+}
+
+// GetAppOnly returns the value of AppOnly.
+func (s *SubmissionCreateRequest) GetAppOnly() OptBool {
+	return s.AppOnly
+}
+
+// GetExpiresAt returns the value of ExpiresAt.
+func (s *SubmissionCreateRequest) GetExpiresAt() OptNilString {
+	return s.ExpiresAt
+}
+
+// GetSourceKind returns the value of SourceKind.
+func (s *SubmissionCreateRequest) GetSourceKind() SubmissionSourceKind {
+	return s.SourceKind
+}
+
+// GetSourceURL returns the value of SourceURL.
+func (s *SubmissionCreateRequest) GetSourceURL() OptNilString {
+	return s.SourceURL
+}
+
+// GetSelfChecked returns the value of SelfChecked.
+func (s *SubmissionCreateRequest) GetSelfChecked() OptSubmissionSelfChecked {
+	return s.SelfChecked
+}
+
+// GetNotPersonal returns the value of NotPersonal.
+func (s *SubmissionCreateRequest) GetNotPersonal() bool {
+	return s.NotPersonal
+}
+
+// SetMerchantName sets the value of MerchantName.
+func (s *SubmissionCreateRequest) SetMerchantName(val string) {
+	s.MerchantName = val
+}
+
+// SetMerchantSlug sets the value of MerchantSlug.
+func (s *SubmissionCreateRequest) SetMerchantSlug(val OptNilString) {
+	s.MerchantSlug = val
+}
+
+// SetCode sets the value of Code.
+func (s *SubmissionCreateRequest) SetCode(val string) {
+	s.Code = val
+}
+
+// SetValue sets the value of Value.
+func (s *SubmissionCreateRequest) SetValue(val string) {
+	s.Value = val
+}
+
+// SetFirstOrderOnly sets the value of FirstOrderOnly.
+func (s *SubmissionCreateRequest) SetFirstOrderOnly(val OptBool) {
+	s.FirstOrderOnly = val
+}
+
+// SetMinOrder sets the value of MinOrder.
+func (s *SubmissionCreateRequest) SetMinOrder(val OptNilFloat64) {
+	s.MinOrder = val
+}
+
+// SetCategoriesNote sets the value of CategoriesNote.
+func (s *SubmissionCreateRequest) SetCategoriesNote(val OptNilString) {
+	s.CategoriesNote = val
+}
+
+// SetAppOnly sets the value of AppOnly.
+func (s *SubmissionCreateRequest) SetAppOnly(val OptBool) {
+	s.AppOnly = val
+}
+
+// SetExpiresAt sets the value of ExpiresAt.
+func (s *SubmissionCreateRequest) SetExpiresAt(val OptNilString) {
+	s.ExpiresAt = val
+}
+
+// SetSourceKind sets the value of SourceKind.
+func (s *SubmissionCreateRequest) SetSourceKind(val SubmissionSourceKind) {
+	s.SourceKind = val
+}
+
+// SetSourceURL sets the value of SourceURL.
+func (s *SubmissionCreateRequest) SetSourceURL(val OptNilString) {
+	s.SourceURL = val
+}
+
+// SetSelfChecked sets the value of SelfChecked.
+func (s *SubmissionCreateRequest) SetSelfChecked(val OptSubmissionSelfChecked) {
+	s.SelfChecked = val
+}
+
+// SetNotPersonal sets the value of NotPersonal.
+func (s *SubmissionCreateRequest) SetNotPersonal(val bool) {
+	s.NotPersonal = val
+}
+
+// Ref: #/components/schemas/SubmissionCreateResponse
+type SubmissionCreateResponse struct {
+	ID           uuid.UUID                      `json:"id"`
+	Status       SubmissionCreateResponseStatus `json:"status"`
+	MerchantName string                         `json:"merchant_name"`
+	MerchantSlug NilString                      `json:"merchant_slug"`
+}
+
+// GetID returns the value of ID.
+func (s *SubmissionCreateResponse) GetID() uuid.UUID {
+	return s.ID
+}
+
+// GetStatus returns the value of Status.
+func (s *SubmissionCreateResponse) GetStatus() SubmissionCreateResponseStatus {
+	return s.Status
+}
+
+// GetMerchantName returns the value of MerchantName.
+func (s *SubmissionCreateResponse) GetMerchantName() string {
+	return s.MerchantName
+}
+
+// GetMerchantSlug returns the value of MerchantSlug.
+func (s *SubmissionCreateResponse) GetMerchantSlug() NilString {
+	return s.MerchantSlug
+}
+
+// SetID sets the value of ID.
+func (s *SubmissionCreateResponse) SetID(val uuid.UUID) {
+	s.ID = val
+}
+
+// SetStatus sets the value of Status.
+func (s *SubmissionCreateResponse) SetStatus(val SubmissionCreateResponseStatus) {
+	s.Status = val
+}
+
+// SetMerchantName sets the value of MerchantName.
+func (s *SubmissionCreateResponse) SetMerchantName(val string) {
+	s.MerchantName = val
+}
+
+// SetMerchantSlug sets the value of MerchantSlug.
+func (s *SubmissionCreateResponse) SetMerchantSlug(val NilString) {
+	s.MerchantSlug = val
+}
+
+func (*SubmissionCreateResponse) createSubmissionRes() {}
+
+type SubmissionCreateResponseStatus string
+
+const (
+	SubmissionCreateResponseStatusPending SubmissionCreateResponseStatus = "pending"
+)
+
+// AllValues returns all SubmissionCreateResponseStatus values.
+func (SubmissionCreateResponseStatus) AllValues() []SubmissionCreateResponseStatus {
+	return []SubmissionCreateResponseStatus{
+		SubmissionCreateResponseStatusPending,
+	}
+}
+
+// MarshalText implements encoding.TextMarshaler.
+func (s SubmissionCreateResponseStatus) MarshalText() ([]byte, error) {
+	switch s {
+	case SubmissionCreateResponseStatusPending:
+		return []byte(s), nil
+	default:
+		return nil, errors.Errorf("invalid value: %q", s)
+	}
+}
+
+// UnmarshalText implements encoding.TextUnmarshaler.
+func (s *SubmissionCreateResponseStatus) UnmarshalText(data []byte) error {
+	switch SubmissionCreateResponseStatus(data) {
+	case SubmissionCreateResponseStatusPending:
+		*s = SubmissionCreateResponseStatusPending
+		return nil
+	default:
+		return errors.Errorf("invalid value: %q", data)
+	}
+}
+
+// Ref: #/components/schemas/SubmissionSelfChecked
+type SubmissionSelfChecked string
+
+const (
+	SubmissionSelfCheckedYes SubmissionSelfChecked = "yes"
+	SubmissionSelfCheckedNo  SubmissionSelfChecked = "no"
+)
+
+// AllValues returns all SubmissionSelfChecked values.
+func (SubmissionSelfChecked) AllValues() []SubmissionSelfChecked {
+	return []SubmissionSelfChecked{
+		SubmissionSelfCheckedYes,
+		SubmissionSelfCheckedNo,
+	}
+}
+
+// MarshalText implements encoding.TextMarshaler.
+func (s SubmissionSelfChecked) MarshalText() ([]byte, error) {
+	switch s {
+	case SubmissionSelfCheckedYes:
+		return []byte(s), nil
+	case SubmissionSelfCheckedNo:
+		return []byte(s), nil
+	default:
+		return nil, errors.Errorf("invalid value: %q", s)
+	}
+}
+
+// UnmarshalText implements encoding.TextUnmarshaler.
+func (s *SubmissionSelfChecked) UnmarshalText(data []byte) error {
+	switch SubmissionSelfChecked(data) {
+	case SubmissionSelfCheckedYes:
+		*s = SubmissionSelfCheckedYes
+		return nil
+	case SubmissionSelfCheckedNo:
+		*s = SubmissionSelfCheckedNo
+		return nil
+	default:
+		return errors.Errorf("invalid value: %q", data)
+	}
+}
+
+// Ref: #/components/schemas/SubmissionSourceKind
+type SubmissionSourceKind string
+
+const (
+	SubmissionSourceKindTelegram SubmissionSourceKind = "telegram"
+	SubmissionSourceKindEmail    SubmissionSourceKind = "email"
+	SubmissionSourceKindSite     SubmissionSourceKind = "site"
+	SubmissionSourceKindBlogger  SubmissionSourceKind = "blogger"
+	SubmissionSourceKindOther    SubmissionSourceKind = "other"
+)
+
+// AllValues returns all SubmissionSourceKind values.
+func (SubmissionSourceKind) AllValues() []SubmissionSourceKind {
+	return []SubmissionSourceKind{
+		SubmissionSourceKindTelegram,
+		SubmissionSourceKindEmail,
+		SubmissionSourceKindSite,
+		SubmissionSourceKindBlogger,
+		SubmissionSourceKindOther,
+	}
+}
+
+// MarshalText implements encoding.TextMarshaler.
+func (s SubmissionSourceKind) MarshalText() ([]byte, error) {
+	switch s {
+	case SubmissionSourceKindTelegram:
+		return []byte(s), nil
+	case SubmissionSourceKindEmail:
+		return []byte(s), nil
+	case SubmissionSourceKindSite:
+		return []byte(s), nil
+	case SubmissionSourceKindBlogger:
+		return []byte(s), nil
+	case SubmissionSourceKindOther:
+		return []byte(s), nil
+	default:
+		return nil, errors.Errorf("invalid value: %q", s)
+	}
+}
+
+// UnmarshalText implements encoding.TextUnmarshaler.
+func (s *SubmissionSourceKind) UnmarshalText(data []byte) error {
+	switch SubmissionSourceKind(data) {
+	case SubmissionSourceKindTelegram:
+		*s = SubmissionSourceKindTelegram
+		return nil
+	case SubmissionSourceKindEmail:
+		*s = SubmissionSourceKindEmail
+		return nil
+	case SubmissionSourceKindSite:
+		*s = SubmissionSourceKindSite
+		return nil
+	case SubmissionSourceKindBlogger:
+		*s = SubmissionSourceKindBlogger
+		return nil
+	case SubmissionSourceKindOther:
+		*s = SubmissionSourceKindOther
+		return nil
+	default:
+		return errors.Errorf("invalid value: %q", data)
+	}
+}
+
+// Ref: #/components/schemas/SubmissionStatus
+type SubmissionStatus string
+
+const (
+	SubmissionStatusPending   SubmissionStatus = "pending"
+	SubmissionStatusPublished SubmissionStatus = "published"
+	SubmissionStatusRejected  SubmissionStatus = "rejected"
+)
+
+// AllValues returns all SubmissionStatus values.
+func (SubmissionStatus) AllValues() []SubmissionStatus {
+	return []SubmissionStatus{
+		SubmissionStatusPending,
+		SubmissionStatusPublished,
+		SubmissionStatusRejected,
+	}
+}
+
+// MarshalText implements encoding.TextMarshaler.
+func (s SubmissionStatus) MarshalText() ([]byte, error) {
+	switch s {
+	case SubmissionStatusPending:
+		return []byte(s), nil
+	case SubmissionStatusPublished:
+		return []byte(s), nil
+	case SubmissionStatusRejected:
+		return []byte(s), nil
+	default:
+		return nil, errors.Errorf("invalid value: %q", s)
+	}
+}
+
+// UnmarshalText implements encoding.TextUnmarshaler.
+func (s *SubmissionStatus) UnmarshalText(data []byte) error {
+	switch SubmissionStatus(data) {
+	case SubmissionStatusPending:
+		*s = SubmissionStatusPending
+		return nil
+	case SubmissionStatusPublished:
+		*s = SubmissionStatusPublished
+		return nil
+	case SubmissionStatusRejected:
+		*s = SubmissionStatusRejected
+		return nil
+	default:
+		return errors.Errorf("invalid value: %q", data)
+	}
+}
+
+type SubmitOfferFeedbackBadRequest Error
+
+func (*SubmitOfferFeedbackBadRequest) submitOfferFeedbackRes() {}
+
+type SubmitOfferFeedbackConflict Error
+
+func (*SubmitOfferFeedbackConflict) submitOfferFeedbackRes() {}
+
+type SubmitOfferFeedbackForbidden Error
+
+func (*SubmitOfferFeedbackForbidden) submitOfferFeedbackRes() {}
+
+type SubmitOfferFeedbackInternalServerError Error
+
+func (*SubmitOfferFeedbackInternalServerError) submitOfferFeedbackRes() {}
+
+type SubmitOfferFeedbackNotFound Error
+
+func (*SubmitOfferFeedbackNotFound) submitOfferFeedbackRes() {}
+
+type SubmitOfferFeedbackRequestEntityTooLarge Error
+
+func (*SubmitOfferFeedbackRequestEntityTooLarge) submitOfferFeedbackRes() {}
+
+type SubmitOfferFeedbackUnsupportedMediaType Error
+
+func (*SubmitOfferFeedbackUnsupportedMediaType) submitOfferFeedbackRes() {}
+
 type SuggestSearchBadRequest Error
 
 func (*SuggestSearchBadRequest) suggestSearchRes() {}
@@ -6114,6 +10086,107 @@ func (*SuggestSearchBadRequest) suggestSearchRes() {}
 type SuggestSearchInternalServerError Error
 
 func (*SuggestSearchInternalServerError) suggestSearchRes() {}
+
+// TooManyRequestsHeaders wraps RateLimitError with response headers.
+type TooManyRequestsHeaders struct {
+	RateLimitLimit     int64
+	RateLimitPolicy    string
+	RateLimitRemaining int64
+	RateLimitReset     int64
+	RetryAfter         int64
+	Response           RateLimitError
+}
+
+// GetRateLimitLimit returns the value of RateLimitLimit.
+func (s *TooManyRequestsHeaders) GetRateLimitLimit() int64 {
+	return s.RateLimitLimit
+}
+
+// GetRateLimitPolicy returns the value of RateLimitPolicy.
+func (s *TooManyRequestsHeaders) GetRateLimitPolicy() string {
+	return s.RateLimitPolicy
+}
+
+// GetRateLimitRemaining returns the value of RateLimitRemaining.
+func (s *TooManyRequestsHeaders) GetRateLimitRemaining() int64 {
+	return s.RateLimitRemaining
+}
+
+// GetRateLimitReset returns the value of RateLimitReset.
+func (s *TooManyRequestsHeaders) GetRateLimitReset() int64 {
+	return s.RateLimitReset
+}
+
+// GetRetryAfter returns the value of RetryAfter.
+func (s *TooManyRequestsHeaders) GetRetryAfter() int64 {
+	return s.RetryAfter
+}
+
+// GetResponse returns the value of Response.
+func (s *TooManyRequestsHeaders) GetResponse() RateLimitError {
+	return s.Response
+}
+
+// SetRateLimitLimit sets the value of RateLimitLimit.
+func (s *TooManyRequestsHeaders) SetRateLimitLimit(val int64) {
+	s.RateLimitLimit = val
+}
+
+// SetRateLimitPolicy sets the value of RateLimitPolicy.
+func (s *TooManyRequestsHeaders) SetRateLimitPolicy(val string) {
+	s.RateLimitPolicy = val
+}
+
+// SetRateLimitRemaining sets the value of RateLimitRemaining.
+func (s *TooManyRequestsHeaders) SetRateLimitRemaining(val int64) {
+	s.RateLimitRemaining = val
+}
+
+// SetRateLimitReset sets the value of RateLimitReset.
+func (s *TooManyRequestsHeaders) SetRateLimitReset(val int64) {
+	s.RateLimitReset = val
+}
+
+// SetRetryAfter sets the value of RetryAfter.
+func (s *TooManyRequestsHeaders) SetRetryAfter(val int64) {
+	s.RetryAfter = val
+}
+
+// SetResponse sets the value of Response.
+func (s *TooManyRequestsHeaders) SetResponse(val RateLimitError) {
+	s.Response = val
+}
+
+func (*TooManyRequestsHeaders) archiveAdminMerchantRes()         {}
+func (*TooManyRequestsHeaders) checkOfferDuplicateRes()          {}
+func (*TooManyRequestsHeaders) createAdminMerchantRes()          {}
+func (*TooManyRequestsHeaders) createAdminOfferRes()             {}
+func (*TooManyRequestsHeaders) createSubmissionRes()             {}
+func (*TooManyRequestsHeaders) ensureGuestSessionRes()           {}
+func (*TooManyRequestsHeaders) getAdminMerchantRes()             {}
+func (*TooManyRequestsHeaders) getAdminSubmissionRes()           {}
+func (*TooManyRequestsHeaders) getMerchantRes()                  {}
+func (*TooManyRequestsHeaders) getOfferRes()                     {}
+func (*TooManyRequestsHeaders) getPromoCodeRes()                 {}
+func (*TooManyRequestsHeaders) getRecentOffersRes()              {}
+func (*TooManyRequestsHeaders) hideMerchantRes()                 {}
+func (*TooManyRequestsHeaders) hidePromoCodeRes()                {}
+func (*TooManyRequestsHeaders) listAdminMerchantsRes()           {}
+func (*TooManyRequestsHeaders) listAdminSubmissionsRes()         {}
+func (*TooManyRequestsHeaders) listMerchantOffersRes()           {}
+func (*TooManyRequestsHeaders) listMerchantsRes()                {}
+func (*TooManyRequestsHeaders) listOffersRes()                   {}
+func (*TooManyRequestsHeaders) listPromoCodesRes()               {}
+func (*TooManyRequestsHeaders) publishAdminSubmissionRes()       {}
+func (*TooManyRequestsHeaders) recordManualOfferCheckRes()       {}
+func (*TooManyRequestsHeaders) rejectAdminSubmissionRes()        {}
+func (*TooManyRequestsHeaders) searchCatalogRes()                {}
+func (*TooManyRequestsHeaders) setAdminMerchantVerificationRes() {}
+func (*TooManyRequestsHeaders) setAdminMerchantVisibilityRes()   {}
+func (*TooManyRequestsHeaders) submitOfferFeedbackRes()          {}
+func (*TooManyRequestsHeaders) suggestSearchRes()                {}
+func (*TooManyRequestsHeaders) updateMerchantRes()               {}
+func (*TooManyRequestsHeaders) updatePromoCodeRes()              {}
 
 // UnauthorizedHeaders wraps Error with response headers.
 type UnauthorizedHeaders struct {
@@ -6142,10 +10215,17 @@ func (s *UnauthorizedHeaders) SetResponse(val Error) {
 }
 
 func (*UnauthorizedHeaders) archiveAdminMerchantRes()         {}
+func (*UnauthorizedHeaders) createAdminMerchantRes()          {}
+func (*UnauthorizedHeaders) createAdminOfferRes()             {}
 func (*UnauthorizedHeaders) getAdminMerchantRes()             {}
+func (*UnauthorizedHeaders) getAdminSubmissionRes()           {}
 func (*UnauthorizedHeaders) hideMerchantRes()                 {}
 func (*UnauthorizedHeaders) hidePromoCodeRes()                {}
 func (*UnauthorizedHeaders) listAdminMerchantsRes()           {}
+func (*UnauthorizedHeaders) listAdminSubmissionsRes()         {}
+func (*UnauthorizedHeaders) publishAdminSubmissionRes()       {}
+func (*UnauthorizedHeaders) recordManualOfferCheckRes()       {}
+func (*UnauthorizedHeaders) rejectAdminSubmissionRes()        {}
 func (*UnauthorizedHeaders) setAdminMerchantVerificationRes() {}
 func (*UnauthorizedHeaders) setAdminMerchantVisibilityRes()   {}
 func (*UnauthorizedHeaders) updateMerchantRes()               {}

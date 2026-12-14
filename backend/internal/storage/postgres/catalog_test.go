@@ -433,7 +433,12 @@ func openCatalogTest(t *testing.T) catalogTestDB {
            AND NOT EXISTS (SELECT 1 FROM offer_history)
            AND NOT EXISTS (SELECT 1 FROM promo_checks)
            AND NOT EXISTS (SELECT 1 FROM feature_flags)
-           AND NOT EXISTS (SELECT 1 FROM users)`).Scan(&empty); err != nil {
+           AND NOT EXISTS (SELECT 1 FROM users)
+           AND NOT EXISTS (SELECT 1 FROM guest_sessions)
+           AND NOT EXISTS (SELECT 1 FROM ingest_sources)
+           AND NOT EXISTS (SELECT 1 FROM ingest_source_changes)
+           AND NOT EXISTS (SELECT 1 FROM promo_submissions)
+           AND NOT EXISTS (SELECT 1 FROM promo_feedback)`).Scan(&empty); err != nil {
 		t.Fatalf("expected a migrated PostgreSQL test database: %v", err)
 	}
 	if !empty {

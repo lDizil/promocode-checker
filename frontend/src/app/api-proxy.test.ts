@@ -123,18 +123,170 @@ describe('proxyApiRequest', () => {
     expect(fetchSpy).not.toHaveBeenCalled()
   })
 
-  it('rejects non-GET/HEAD methods with 405 without calling fetch', async () => {
+  it('rejects non-GET/HEAD methods on non-whitelisted paths with 405 without calling fetch', async () => {
     const fetchSpy = vi.fn<typeof fetch>()
     vi.stubGlobal('fetch', fetchSpy)
 
-    for (const method of ['POST', 'PATCH', 'DELETE']) {
-      const response = await proxyApiRequest(
-        new Request('http://127.0.0.1:3011/api/v1/merchants', { method }),
+    for (const path of [
+      '/api/v1/merchants',
+      '/api/v1/admin/merchants',
+      '/api/v1/guest/session/',
+      '/api/v1/offers/not-a-uuid/feedback',
+      '/api/v1/offers/11111111-1111-1111-1111-111111111111/feedback/',
+      '/api/v1/offers/11111111-1111-1111-1111-111111111111/feedback/extra',
+      '/api/v1/offers/11111111-1111-1111-1111-111111111111%2f11111111-1111-1111-1111-111111111111/feedback',
+    ]) {
+      for (const method of ['POST', 'PATCH', 'DELETE']) {
+        const response = await proxyApiRequest(
+          new Request(`http://127.0.0.1:3011${path}`, { method }),
+          'http://127.0.0.1:8080',
+        )
+        expect(response?.status).toBe(405)
+        expect(response?.headers.get('allow')).toBe('GET, HEAD')
+      }
+    }
+    expect(fetchSpy).not.toHaveBeenCalled()
+  })
+
+  it('allows POST /api/v1/guest/session for same-origin and rejects non-POST with Allow: POST', async () => {
+    const upstreamHeaders = new Headers({
+      'content-type': 'application/json',
+      'cache-control': 'no-store',
+      'retry-after': '42',
+      'ratelimit-limit': '30',
+      'ratelimit-remaining': '0',
+      'ratelimit-reset': '60',
+      'ratelimit-policy': '30;w=60',
+    })
+    upstreamHeaders.append('set-cookie', 'pc_guest=token123; Path=/; HttpOnly; SameSite=Lax')
+    upstreamHeaders.append('set-cookie', 'pc_guest_other=evil; Path=/')
+    upstreamHeaders.append('set-cookie', 'session=secret; Path=/')
+
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      new Response(JSON.stringify({ expires_at: '2027-03-13T12:00:00Z' }), {
+        status: 201,
+        headers: upstreamHeaders,
+      }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    for (const method of ['GET', 'HEAD', 'PUT', 'PATCH', 'DELETE']) {
+      const badMethod = await proxyApiRequest(
+        new Request('http://127.0.0.1:3011/api/v1/guest/session', { method }),
         'http://127.0.0.1:8080',
       )
-      expect(response?.status).toBe(405)
-      expect(response?.headers.get('allow')).toBe('GET, HEAD')
+      expect(badMethod?.status).toBe(405)
+      expect(badMethod?.headers.get('allow')).toBe('POST')
     }
+    expect(fetchMock).not.toHaveBeenCalled()
+
+    const req = new Request('http://127.0.0.1:3011/api/v1/guest/session', {
+      method: 'POST',
+      headers: {
+        accept: 'application/json',
+        origin: 'http://127.0.0.1:3011',
+        'sec-fetch-site': 'same-origin',
+        'content-type': 'application/json',
+        'x-forwarded-for': '1.2.3.4',
+        authorization: 'Bearer admin-secret',
+        cookie: 'theme=dark; pc_guest=first; other=x; pc_guest=second',
+      },
+    })
+
+    const res = await proxyApiRequest(req, 'http://127.0.0.1:8080')
+    expect(res?.status).toBe(201)
+    expect(await res?.json()).toEqual({ expires_at: '2027-03-13T12:00:00Z' })
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const [target, init] = fetchMock.mock.calls[0]!
+    expect(String(target)).toBe('http://127.0.0.1:8080/api/v1/guest/session')
+    expect(init?.method).toBe('POST')
+    expect(init?.body).toBeInstanceOf(Uint8Array)
+    expect(init?.body).toHaveLength(0)
+
+    const forwardedHeaders = new Headers(init?.headers)
+    expect(forwardedHeaders.get('cookie')).toBe('pc_guest=first; pc_guest=second')
+    expect(forwardedHeaders.get('content-type')).toBeNull()
+    expect(forwardedHeaders.get('origin')).toBeNull()
+    expect(forwardedHeaders.get('sec-fetch-site')).toBeNull()
+    expect(forwardedHeaders.get('x-forwarded-for')).toBeNull()
+    expect(forwardedHeaders.get('authorization')).toBeNull()
+
+    expect(res?.headers.getSetCookie()).toEqual(['pc_guest=token123; Path=/; HttpOnly; SameSite=Lax'])
+    expect(res?.headers.get('retry-after')).toBe('42')
+    expect(res?.headers.get('ratelimit-limit')).toBe('30')
+    expect(res?.headers.get('ratelimit-remaining')).toBe('0')
+    expect(res?.headers.get('ratelimit-reset')).toBe('60')
+    expect(res?.headers.get('ratelimit-policy')).toBe('30;w=60')
+  })
+
+  it('forwards non-empty POST body with content-type, upstream Allow header, and trusts same-origin Sec-Fetch-Site behind TLS proxy', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: 'method not allowed' }), {
+        status: 405,
+        headers: {
+          'content-type': 'application/json',
+          allow: 'POST, OPTIONS',
+        },
+      }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    const payload = JSON.stringify({ probe: true })
+    const res = await proxyApiRequest(
+      new Request('http://127.0.0.1:3011/api/v1/guest/session', {
+        method: 'POST',
+        headers: {
+          origin: 'https://promocode.example',
+          'sec-fetch-site': 'same-origin',
+          'content-type': 'application/json',
+        },
+        body: payload,
+      }),
+      'http://127.0.0.1:8080',
+    )
+
+    expect(res?.status).toBe(405)
+    expect(res?.headers.get('allow')).toBe('POST, OPTIONS')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const [, init] = fetchMock.mock.calls[0]!
+    const forwardedHeaders = new Headers(init?.headers)
+    expect(forwardedHeaders.get('content-type')).toBe('application/json')
+    expect(new TextDecoder().decode(init?.body as Uint8Array)).toBe(payload)
+  })
+
+  it('rejects cross-origin POST and payloads exceeding 64 KiB without calling fetch', async () => {
+    const fetchSpy = vi.fn<typeof fetch>()
+    vi.stubGlobal('fetch', fetchSpy)
+
+    const badOrigin = await proxyApiRequest(
+      new Request('http://127.0.0.1:3011/api/v1/guest/session', {
+        method: 'POST',
+        headers: { origin: 'https://evil.example' },
+      }),
+      'http://127.0.0.1:8080',
+    )
+    expect(badOrigin?.status).toBe(403)
+
+    const badFetchSite = await proxyApiRequest(
+      new Request('http://127.0.0.1:3011/api/v1/guest/session', {
+        method: 'POST',
+        headers: { 'sec-fetch-site': 'same-site' },
+      }),
+      'http://127.0.0.1:8080',
+    )
+    expect(badFetchSite?.status).toBe(403)
+
+    const oversized = new Uint8Array(64 * 1024 + 1)
+    const tooLarge = await proxyApiRequest(
+      new Request('http://127.0.0.1:3011/api/v1/guest/session', {
+        method: 'POST',
+        body: oversized,
+      }),
+      'http://127.0.0.1:8080',
+    )
+    expect(tooLarge?.status).toBe(413)
+    expect(await tooLarge?.json()).toEqual({ error: 'request body exceeds 64 KiB' })
     expect(fetchSpy).not.toHaveBeenCalled()
   })
 
@@ -160,5 +312,166 @@ describe('proxyApiRequest', () => {
     )
     expect(response?.status).toBe(502)
     expect(await response?.json()).toEqual({ error: 'upstream unavailable' })
+  })
+
+  it('proxies same-origin POST /api/v1/submissions with 64 KiB bound, CSRF check, and pc_guest cookie isolation', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      new Response(JSON.stringify({ id: 'sub-1', status: 'pending', merchant_name: 'Shop', merchant_slug: null }), {
+        status: 201,
+        headers: {
+          'content-type': 'application/json',
+          'set-cookie': 'pc_guest=tok-123; Path=/; HttpOnly; Secure; SameSite=Lax',
+        },
+      }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    const payload = JSON.stringify({
+      merchant_name: 'Shop',
+      merchant_slug: null,
+      code: 'SAVE10',
+      value: '10%',
+      source_kind: 'site',
+      not_personal: true,
+    })
+    const ok = await proxyApiRequest(
+      new Request('http://127.0.0.1:3011/api/v1/submissions', {
+        method: 'POST',
+        headers: {
+          origin: 'http://127.0.0.1:3011',
+          'content-type': 'application/json',
+          cookie: 'session=secret; pc_guest=prev-tok',
+        },
+        body: payload,
+      }),
+      'http://127.0.0.1:8080',
+    )
+    expect(ok?.status).toBe(201)
+    expect(ok?.headers.get('set-cookie')).toContain('pc_guest=tok-123')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const [, init] = fetchMock.mock.calls[0]!
+    expect(new Headers(init?.headers).get('cookie')).toBe('pc_guest=prev-tok')
+
+    const getRes = await proxyApiRequest(
+      new Request('http://127.0.0.1:3011/api/v1/submissions'),
+      'http://127.0.0.1:8080',
+    )
+    expect(getRes?.status).toBe(405)
+    expect(getRes?.headers.get('allow')).toBe('POST')
+
+    const badOrigin = await proxyApiRequest(
+      new Request('http://127.0.0.1:3011/api/v1/submissions', {
+        method: 'POST',
+        headers: { origin: 'https://evil.example', 'content-type': 'application/json' },
+        body: payload,
+      }),
+      'http://127.0.0.1:8080',
+    )
+    expect(badOrigin?.status).toBe(403)
+
+    const tooLarge = await proxyApiRequest(
+      new Request('http://127.0.0.1:3011/api/v1/submissions', {
+        method: 'POST',
+        headers: { origin: 'http://127.0.0.1:3011', 'content-type': 'application/json' },
+        body: new Uint8Array(64 * 1024 + 1),
+      }),
+      'http://127.0.0.1:8080',
+    )
+    expect(tooLarge?.status).toBe(413)
+  })
+
+  it('allows POST /api/v1/offers/{id}/feedback for same-origin and preserves pc_guest isolation and 64 KiB cap', async () => {
+    const offerId = '11111111-2222-3333-4444-555555555555'
+    const feedbackPath = `/api/v1/offers/${offerId}/feedback`
+    const payload = { offer_id: offerId, verdict: 'failed', reason: 'min_order', score: 58 }
+
+    const upstreamHeaders = new Headers({
+      'content-type': 'application/json',
+      'cache-control': 'no-store',
+      'retry-after': '12',
+      'ratelimit-limit': '10',
+      'ratelimit-remaining': '9',
+      'ratelimit-reset': '360',
+      'ratelimit-policy': '10;w=3600',
+    })
+    upstreamHeaders.append('set-cookie', 'pc_guest=lazy-token; Path=/; HttpOnly; SameSite=Lax')
+    upstreamHeaders.append('set-cookie', 'other_cookie=drop; Path=/')
+
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      new Response(JSON.stringify(payload), {
+        status: 200,
+        headers: upstreamHeaders,
+      }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    for (const method of ['GET', 'HEAD', 'PUT', 'PATCH', 'DELETE']) {
+      const badMethod = await proxyApiRequest(
+        new Request(`http://127.0.0.1:3011${feedbackPath}`, { method }),
+        'http://127.0.0.1:8080',
+      )
+      expect(badMethod?.status).toBe(405)
+      expect(badMethod?.headers.get('allow')).toBe('POST')
+    }
+
+    const crossOrigin = await proxyApiRequest(
+      new Request(`http://127.0.0.1:3011${feedbackPath}`, {
+        method: 'POST',
+        headers: {
+          origin: 'https://evil.example',
+          'sec-fetch-site': 'cross-site',
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ verdict: 'worked' }),
+      }),
+      'http://127.0.0.1:8080',
+    )
+    expect(crossOrigin?.status).toBe(403)
+    expect(fetchMock).not.toHaveBeenCalled()
+
+    const oversized = new Uint8Array(64 * 1024 + 1)
+    const tooLarge = await proxyApiRequest(
+      new Request(`http://127.0.0.1:3011${feedbackPath}`, {
+        method: 'POST',
+        headers: {
+          origin: 'http://127.0.0.1:3011',
+          'content-type': 'application/json',
+        },
+        body: oversized,
+      }),
+      'http://127.0.0.1:8080',
+    )
+    expect(tooLarge?.status).toBe(413)
+    expect(await tooLarge?.json()).toEqual({ error: 'request body exceeds 64 KiB' })
+    expect(fetchMock).not.toHaveBeenCalled()
+
+    const validReq = new Request(`http://127.0.0.1:3011${feedbackPath}`, {
+      method: 'POST',
+      headers: {
+        accept: 'application/json',
+        origin: 'http://127.0.0.1:3011',
+        'sec-fetch-site': 'same-origin',
+        'content-type': 'application/json',
+        authorization: 'Bearer admin-secret',
+        cookie: 'session=secret; pc_guest=existing-tok',
+      },
+      body: JSON.stringify({ verdict: 'failed', reason: 'min_order', comment: 'От 3000 ₽' }),
+    })
+
+    const res = await proxyApiRequest(validReq, 'http://127.0.0.1:8080')
+    expect(res?.status).toBe(200)
+    expect(await res?.json()).toEqual(payload)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+
+    const [upstreamTarget, upstreamInit] = fetchMock.mock.calls[0]!
+    expect(String(upstreamTarget)).toBe(`http://127.0.0.1:8080${feedbackPath}`)
+    const sentHeaders = upstreamInit?.headers as Headers
+    expect(sentHeaders.get('cookie')).toBe('pc_guest=existing-tok')
+    expect(sentHeaders.get('content-type')).toBe('application/json')
+    expect(sentHeaders.get('authorization')).toBeNull()
+
+    const setCookies = res?.headers.getSetCookie?.() ?? []
+    expect(setCookies).toEqual(['pc_guest=lazy-token; Path=/; HttpOnly; SameSite=Lax'])
+    expect(res?.headers.get('ratelimit-policy')).toBe('10;w=3600')
   })
 })

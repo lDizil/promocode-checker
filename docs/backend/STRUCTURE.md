@@ -9,17 +9,32 @@ backend/
 ├── api/openapi.yaml                # Контракт публичного и админского REST API (OpenAPI 3.0.3)
 ├── cmd/
 │   ├── api/main.go                 # Собирает зависимости, запускает HTTP, останавливает по сигналу
+│   ├── ingest/main.go              # Разовый или интервальный импорт открытых источников (`t.me/s/` и `official_page`)
 │   └── migrate/main.go             # Отдельная команда up / down / status
 ├── internal/
 │   ├── auth/
 │   │   ├── auth.go                 # HS256 JWT, статический admin-токен и DB-backed RBAC (editor / admin)
 │   │   └── auth_test.go
 │   ├── buildinfo/buildinfo.go      # Метаданные сборки (Version, Commit, Date через -ldflags)
-│   ├── config/config.go            # Viper: YAML и env-секреты/переопределения
+│   ├── config/
+│   │   ├── config.go               # Viper: YAML и env-секреты/переопределения
+│   │   └── ingest.go               # Конфигурация импортера и списков каналов/страниц
 │   ├── database/
-│   │   ├── postgres.go             # pgxpool для API, database/sql для Goose, готовность схемы и обязательных колонок
+│   │   ├── postgres.go             # pgxpool для API/ingest, database/sql для Goose, готовность схемы и обязательных колонок
 │   │   ├── migrations.go           # Настраивает Goose и путь к SQL
 │   │   └── migrations_test.go      # Применение, откат и готовность схемы
+│   ├── ingest/
+│   │   ├── model.go                # SourceAdapter, Repository, модели и итоги прогона
+│   │   ├── htmlutil.go             # Общие HTML/текстовые хелперы парсеров
+│   │   ├── httpfetch.go            # Вежливый HTTP-клиент и пассивный детект WAF/CAPTCHA без обхода
+│   │   ├── telegram.go             # Сборщик открытых Telegram-каналов через веб-превью t.me/s/
+│   │   ├── official_page.go        # Монитор открытых официальных страниц по change_hash
+│   │   ├── merchant_resolver.go    # Сопоставление магазинов по БД, доменам и алиасам
+│   │   ├── extractor.go            # Извлечение условий и фильтр ADR-02
+│   │   ├── normalize.go            # Нормализация под CHECK-инварианты и расчёт change_hash
+│   │   ├── pipeline.go             # Двухстадийный оркестратор Collector → Extractor/Normalizer → Storage
+│   │   ├── testdata/               # Реалистичные HTML-фикстуры t.me/s/ и официальных страниц
+│   │   └── *_test.go
 │   ├── catalog/
 │   │   ├── model.go                # Доменные модели без JSON-тегов
 │   │   ├── categories.go           # Справочник категорий, транслитерация и typo-подсказки
@@ -28,34 +43,64 @@ backend/
 │   │   ├── offers_service.go       # OfferService и валидация фильтров офферов/поиска
 │   │   ├── editor.go               # Валидация PATCH/DELETE каталога
 │   │   ├── admin.go                # AdminService и AdminMerchantRepository для админки магазинов
+│   │   ├── offer_write.go          # Общие входные модели и нормализация записи офферов (publish / admin create)
+│   │   ├── submissions.go          # SubmissionService, ADR-02 эвристика, дубли и модерация заявок
+│   │   ├── staff_catalog.go        # AdminCatalogService (создание магазинов/офферов и manual-проверки)
+│   │   ├── feedback.go             # FeedbackService, валидация отзывов и контракт FeedbackRepository
+│   │   ├── scoring.go              # Движок расчёта verification_score (0–100) и затухание свежести
+│   │   └── *_test.go
+│   ├── guest/
+│   │   ├── session.go              # Домен гостевых сессий pc_guest, SHA-256, touch/renew/rotate, ленивое PrepareCreate, GC
+│   │   └── session_test.go
+│   ├── ratelimit/
+│   │   ├── limiter.go              # Интерфейс Limiter, политики BR-815/BR-816/BR-817 и NoopLimiter
+│   │   ├── memory.go               # 64-шардовый GCRA MemoryLimiter с HMAC-ключами и min-tat eviction
+│   │   ├── client_ip.go            # ExtractClientIP (XFF справа налево, fail-closed), нормализация IPv4/IPv6
 │   │   └── *_test.go
 │   ├── storage/postgres/
 │   │   ├── catalog.go              # DB/withTx и чтение публичного каталога
 │   │   ├── catalog_write.go        # Запись каталога под FOR UPDATE и маппинг constraint-ошибок
 │   │   ├── offers.go               # OfferRepository, чтение профилей/офферов, поиск и offer_history
 │   │   ├── admin.go                # Репозиторий админки магазинов и EnqueuePromoCheck
+│   │   ├── feedback.go             # Транзакционный upsert отзывов (ленивая сессия + пересчёт score/fail_reasons)
+│   │   ├── guest.go                # Репозиторий гостевых сессий (маппинг ErrNoRows -> ErrSessionNotFound)
+│   │   ├── ingest.go               # Транзакционный репозиторий импорта (карантин, change_hash, ingest_sources)
+│   │   ├── submissions.go          # Репозиторий заявок и модерации (promo_submissions)
+│   │   ├── staff_catalog.go        # Репозиторий админского создания магазинов/офферов и manual-проверок
 │   │   ├── users.go                # Адаптер auth.UserStore к таблице users
 │   │   ├── catalog.sql             # Запросы публичного каталога и редактирования
 │   │   ├── offers.sql              # Запросы public_offers, поиска, suggest и offer_history
 │   │   ├── admin.sql               # Запросы админки магазинов, блокировок, проверок и users
+│   │   ├── feedback.sql            # Запросы promo_feedback, блокировки оффера и пересчёта 7-дневного score
+│   │   ├── guest.sql               # Запросы guest_sessions (CRUD, touch, rotate, batch GC)
+│   │   ├── ingest.sql              # Запросы идемпотентного импорта и истории изменений источников
+│   │   ├── submissions.sql         # SQL-запросы дублей, promo_submissions, создания и ручных проверок
 │   │   ├── catalogsql/             # Код, сгенерированный sqlc
 │   │   └── *_test.go               # Интеграционные тесты, триггеры и конкурентные блокировки на PostgreSQL
 │   └── httpapi/
-│       ├── httpapi.go              # Сборка HTTP, health/ready, лимиты тела и middleware
+│       ├── httpapi.go              # Сборка HTTP, health/ready, rate-limit, CSRF и маршрутизация
 │       ├── catalog.go              # Связывает HTTP с доменом, NewError и публичные DTO
 │       ├── catalog_write.go        # SecurityHandler (StaffBearer / AdminBearer) и PATCH/DELETE каталога
 │       ├── offers.go               # Ручки /api/v1/offers*, /api/v1/search* и Offer DTO
+│       ├── feedback.go             # POST /api/v1/offers/{id}/feedback, ленивый pc_guest и 7-уровневый rate-limit
 │       ├── admin_merchants.go      # Ручки /api/v1/admin/merchants* и AdminMerchant DTO
+│       ├── guest.go                # POST /api/v1/guest/session, разбор pc_guest и 429 TooManyRequests
+│       ├── submissions.go          # Ручки /api/v1/offers/check-duplicate, /api/v1/submissions и админской модерации
+│       ├── staff_catalog.go        # Ручки админского создания магазинов/офферов и ручных проверок
 │       ├── oas/                    # Сервер и DTO, сгенерированные ogen
 │       └── *_test.go
 ├── migrations/
 │   ├── 000001_core_schema.sql      # Таблицы, связи и публичные представления
 │   ├── 000002_admin_merchants.sql  # archived_at, verification_enabled и триггеры promo_checks
-│   └── 000003_offers_and_search.sql # Типы офферов ARD, free-поля, ad_marking, offer_history и поиск
+│   ├── 000003_offers_and_search.sql # Типы офферов ARD, free-поля, ad_marking, offer_history и поиск
+│   ├── 000004_guest_sessions.sql   # guest_sessions и привязка к promo_codes / promo_checks
+│   ├── 000005_open_sources_ingest.sql # Поля идемпотентности импорта, ingest_sources и ingest_source_changes
+│   ├── 000006_submissions_and_moderation.sql # Таблица promo_submissions, статусы модерации и индексы
+│   └── 000007_offer_feedback.sql   # promo_feedback (verdict/reason/comment) и частичный UNIQUE на голос гостя
 ├── testdata/demo_catalog.sql       # Вымышленные данные, загружаются вручную
 ├── config.yaml                     # Настройки без секретов
 ├── .golangci.yml                   # Конфигурация golangci-lint v2
-├── Dockerfile                      # Собирает две команды в один образ
+├── Dockerfile                      # Собирает три команды (api, migrate, ingest) в один образ
 └── go.mod / go.sum                 # Версии Go-зависимостей
 ```
 
@@ -66,10 +111,15 @@ flowchart LR
     Entry["cmd/api"] --> Config["config"]
     Entry --> Pool["database · pgxpool"]
     Entry --> Auth["auth.Authenticator"]
+    Entry --> Guest["guest.Service"]
+    Entry --> RL["ratelimit.MemoryLimiter"]
     Entry --> Handler["httpapi"]
     Handler --> Auth
-    Handler --> Catalog["catalog.Service · Editor · AdminService"]
+    Handler --> Guest
+    Handler --> RL
+    Handler --> Catalog["catalog.Service · Editor · AdminService · FeedbackService · SubmissionService · AdminCatalogService"]
     Auth --> Store["postgres.CatalogStore"]
+    Guest --> Store
     Catalog --> Store
     Store --> DB[("PostgreSQL")]
     Migrate["cmd/migrate · Goose"] --> DB
@@ -79,7 +129,7 @@ flowchart LR
 2. Сервер, сгенерированный `ogen` из [OpenAPI](../../backend/api/openapi.yaml), разбирает запрос, а каталог проверяет значения. Например, `merchant_id` должен быть UUID, поиск не длиннее 100 символов, `limit` не больше 100. Ошибочные данные не доходят до SQL.
 3. Репозиторий читает PostgreSQL параметризованными запросами через `sqlc`. Фильтр видимости один и тот же для выдачи по ID и для списков. Скрытый ресурс недоступен и по прямому адресу API.
 4. Для `/api/v1/promocodes*` сервис запрашивает на один элемент больше (`limit+1`), чтобы посчитать `has_more` без отдельного `COUNT`; для расширенных ручек `/api/v1/merchants`, `/api/v1/offers*` и `/api/v1/search`, возвращающих `total`/`offers_total`/`merchants_total`, подсчёт и выборка выполняются в одной транзакции чтения PostgreSQL. HTTP преобразует результат в публичный DTO или возвращает понятный код ошибки.
-5. При остановке HTTP завершает запросы в пределах таймаута, затем закрывается пул.
+5. При остановке HTTP завершает запросы в пределах таймаута, затем останавливаются фоновый GC гостевых сессий и cleaner rate-limiter, после чего закрывается пул БД.
 
 Когда добавляем новый фильтр, HTTP только разбирает параметр, валидация живёт в `catalog`, а условие запроса — в репозитории. Так выборка из БД и контракт ручки проверяются отдельно.
 
@@ -94,11 +144,11 @@ flowchart LR
 
 ## Конфигурация
 
-По умолчанию обе Go-команды читают `backend/config.yaml` при запуске из `backend/`. В образе этот файл и каталог `migrations/` лежат рядом с командами в `/app`. Для Docker Compose параметры подключения и внешние порты задаём отдельно по `compose.local.example`.
+По умолчанию Go-команды (`api`, `migrate`, `ingest`) читают `backend/config.yaml` при запуске из `backend/`. В образе этот файл и каталог `migrations/` лежат рядом с командами в `/app`. Для Docker Compose параметры подключения и внешние порты задаём отдельно по `compose.local.example`.
 
 | Переменная | Назначение | По умолчанию |
 |---|---|---|
-| `PROMOCODE_CONFIG_PATH` | Другой YAML-файл настроек для обеих команд | `config.yaml` в рабочей папке |
+| `PROMOCODE_CONFIG_PATH` | Другой YAML-файл настроек для Go-команд | `config.yaml` в рабочей папке |
 | `PROMOCODE_HTTP_ADDR` | HTTP-адрес. Compose переопределяет на `:8080` внутри контейнера | `127.0.0.1:8080` |
 | `PROMOCODE_CATALOG_WRITE_TOKEN` | Обратно совместимый серверный Bearer-токен с правами `admin` (env-only, ≥ 32 байт) | Отключён |
 | `PROMOCODE_AUTH_TOKEN_SECRET` | Секрет подписи HS256 JWT для DB-backed RBAC по таблице `users` (env-only, ≥ 32 байт) | Отключён |
@@ -108,6 +158,25 @@ flowchart LR
 | `PROMOCODE_SHUTDOWN_TIMEOUT` | Сколько ждём завершения HTTP-запросов | `10s` |
 | `PROMOCODE_MIGRATION_TIMEOUT` | Таймаут отдельной команды миграций | `2m` |
 | `PROMOCODE_MIGRATIONS_DIR` | Папка с SQL. Относительный путь — от каталога YAML-файла | `migrations` |
+| `PROMOCODE_GUEST_COOKIE_SECURE` | Флаг `Secure` для cookie `pc_guest` (`true`/`false`) | `true` |
+| `PROMOCODE_GUEST_SESSION_TTL` | Полный срок жизни гостевой сессии (`>= 1m`) | `2160h` (90д) |
+| `PROMOCODE_GUEST_TOUCH_INTERVAL` | Debounce обновления `last_seen_at` (`<= guest_renew_after`) | `1h` |
+| `PROMOCODE_GUEST_RENEW_AFTER` | Порог скользящего продления (`< guest_rotate_after`) | `360h` (15д) |
+| `PROMOCODE_GUEST_ROTATE_AFTER` | Порог ротации токена (`< guest_session_ttl`) | `720h` (30д) |
+| `PROMOCODE_GUEST_ROTATE_GRACE` | Grace-окно прежнего токена при параллельных запросах (`< guest_rotate_after`) | `60s` |
+| `PROMOCODE_TRUSTED_PROXIES` | Доверенные CIDR прокси для `X-Forwarded-For`/`X-Real-IP` (пустое значение отключает доверие) | `127.0.0.1/32,::1/128` |
+| `PROMOCODE_RATELIMIT_ENABLED` | Включение in-memory GCRA rate-limiter (`true`/`false`) | `true` |
+| `PROMOCODE_RATELIMIT_MAX_KEYS` | Лимит активных ключей rate-limiter (`1..1000000`) | `100000` |
+| `PROMOCODE_INGEST_INTERVAL` | Интервал фонового опроса `cmd/ingest` (`0s` — разовый прогон) | `0s` |
+| `PROMOCODE_INGEST_RUN_TIMEOUT` | Таймаут одного цикла импорта | `2m` |
+| `PROMOCODE_INGEST_REQUEST_TIMEOUT` | HTTP-таймаут запроса к открытому источнику | `15s` |
+| `PROMOCODE_INGEST_REQUEST_DELAY` | Вежливая пауза между запросами к одному хосту | `1s` |
+| `PROMOCODE_INGEST_MAX_PAGES_PER_CHANNEL` | Лимит страниц `t.me/s/` на канал за один прогон (`1..10`) | `1` |
+| `PROMOCODE_INGEST_MAX_ITEMS_PER_SOURCE` | Лимит элементов на источник за прогон (`1..200`) | `30` |
+| `PROMOCODE_INGEST_QUARANTINE_STATUS` | Карантинный статус новых кодов (`pending` или `check_only`) | `pending` |
+| `PROMOCODE_INGEST_TELEGRAM_CHANNELS` | Переопределение списка открытых Telegram-каналов через запятую | Из `config.yaml` |
+| `PROMOCODE_INGEST_OFFICIAL_PAGES` | Переопределение списка официальных страниц (`url` или `key=url`) | Из `config.yaml` |
+| `PROMOCODE_INGEST_USER_AGENT` | Переопределение заголовка `User-Agent` для HTTP-клиента импорта | Встроенный `User-Agent` |
 
 Без DSN надо явно задать цель подключения через `PGHOST`, `PGPORT`, `PGDATABASE` или `PGSERVICE`. Одних настроек пользователя или TLS недостаточно.
 
@@ -121,12 +190,14 @@ Compose пробрасывает порт API только на loopback. `API_P
 
 ## HTTP
 
-Маршруты, схемы безопасности (`StaffBearer` для `editor`/`admin`, `AdminBearer` только для `admin`) и форматы запросов — в [OpenAPI](../../backend/api/openapi.yaml). `DELETE` скрывает запись через `visible=false`, а `/api/v1/admin/merchants*` управляет видимостью, доступностью проверок и переводом магазина в архив без удаления истории проверок (`409 Conflict` при попытке изменить архивный магазин).
+Маршруты, схемы безопасности (`StaffBearer` для `editor`/`admin`, `AdminBearer` только для `admin`) и форматы запросов — в [OpenAPI](../../backend/api/openapi.yaml). `DELETE` скрывает запись через `visible=false`, `/api/v1/admin/merchants*` управляет видимостью, доступностью проверок и переводом магазина в архив без удаления истории проверок (`409 Conflict` при попытке изменить архивный магазин), `POST /api/v1/guest/session`, `POST /api/v1/offers/{id}/feedback` и `POST /api/v1/submissions` (защищённые `http.NewCrossOriginProtection()` и многоуровневыми лимитами) управляют анонимной cookie `pc_guest`, краудсорс-отзывами с атомарным пересчётом `verification_score` / `fail_reasons` и ленивым приёмом кодов с потолком `2000` заявок в очереди, а `StaffBearer`-ручки `/api/v1/admin/submissions*`, `POST /api/v1/admin/merchants`, `POST /api/v1/admin/offers` и `POST /api/v1/admin/offers/{id}/checks/manual` обеспечивают модерацию, пополнение каталога и ручную фиксацию результатов проверок. Многоуровневый GCRA rate-limiter ограничивает чтение, поиск (включая `/api/v1/offers/check-duplicate`), создание гостевых сессий, отзывы (включая защиту `(IP, offer_id)` от сброса cookie), отправку заявок и ошибки авторизации (`429 Too Many Requests` с заголовками `Retry-After` и `RateLimit-*`).
 
 ## Проверки
 
 - `auth`: строгая проверка HS256 JWT, статический токен и RBAC (`401`/`403`/проброс ошибок БД).
-- `catalog`: валидация входных данных, фильтров админки и пагинация без БД.
-- `httpapi`: вызов публичных и админских ручек, RBAC-матрица, JSON, HTTP-ошибки (`401`/`403`/`409`/`413`/`415`/`500`) и readiness.
-- `postgres`: реальные запросы, фильтры, скрытие, отключение проверок, архив, триггеры `promo_checks` и сериализация блокировок `FOR UPDATE` / `FOR KEY SHARE` на тестовой PostgreSQL.
-- `migrations`: отдельная тестовая схема для проверки применения (`Up`) и отката (`DownTo(1)`, `DownTo(0)`) миграций Goose.
+- `guest`: формат и хеширование токена `pc_guest`, `Lookup` / `PrepareCreate`, `touch`/`renew`/`rotate`, конкурентный fallback по `prev_token_hash` и очистка истёкшего grace-токена.
+- `ratelimit`: `ExtractClientIP` (недоверенный RemoteAddr, цепочка `X-Forwarded-For`, fail-closed), нормализация IPv4/IPv6, GCRA, атомарность `AllowAll` и min-`tat` eviction.
+- `catalog`: валидация входных данных, фильтров админки, отзывов (`FailReason`, `comment <= 200`), расчёт `ComputeOfferScore`, заявок/ручных проверок/офферов, ADR-02 эвристика и пагинация без БД.
+- `httpapi`: вызов публичных, гостевых, отзывных и админских ручек, RBAC-матрица, CSRF `403`, ленивый откат `pc_guest`, лимиты `429` (включая смену голоса и clear-cookies), `503` потолок очереди, JSON, HTTP-ошибки (`401`/`403`/`409`/`413`/`415`/`429`/`500`/`503`) и readiness.
+- `postgres`: реальные запросы, фильтры, скрытие, отключение проверок, архив, триггеры `promo_checks`, гостевые сессии (включая конкурентную ротацию и batch GC с `ON DELETE SET NULL`), транзакционность `promo_submissions` (advisory lock потолка, суточная квота), upsert `promo_feedback`, конкурентная модерация, ручные проверки и сериализация блокировок `FOR UPDATE` / `FOR KEY SHARE` на тестовой PostgreSQL.
+- `migrations`: отдельная тестовая схема для проверки применения (`Up`) и отката (`DownTo(6)`, `DownTo(5)`, `DownTo(4)`, `DownTo(3)`, `DownTo(2)`, `DownTo(1)`, `DownTo(0)`) миграций Goose.
