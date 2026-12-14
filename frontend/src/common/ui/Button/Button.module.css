@@ -69,17 +69,25 @@
       background: var(--color-surface-1);
     }
   }
+  &[data-variant='danger'] {
+    background: var(--color-danger);
+    color: var(--color-on-primary);
+
+    &:hover:not([data-disabled], [data-pending], [data-loading]) {
+      background: color-mix(in srgb, var(--color-danger) 88%, var(--color-on-primary));
+    }
+  }
   &[data-variant='danger-ghost'] {
     background: transparent;
     color: var(--color-danger);
     padding-inline: var(--space-2);
 
-    &:hover:not([data-disabled], [data-pending]) {
+    &:hover:not([data-disabled], [data-pending], [data-loading]) {
       background: var(--color-danger-bg);
     }
   }
 
-  &:active:not([data-disabled], [data-pending]) {
+  &:active:not([data-disabled], [data-pending], [data-loading]) {
     background-image: linear-gradient(var(--color-pressed-overlay-strong), var(--color-pressed-overlay-strong));
     transform: scale(0.985);
   }
@@ -87,16 +95,17 @@
   @media (prefers-reduced-motion: reduce) {
     transition: none;
 
-    &:active:not([data-disabled], [data-pending]) {
+    &:active:not([data-disabled], [data-pending], [data-loading]) {
       transform: none;
     }
   }
 
-  &[data-disabled] {
+  &[data-disabled]:not([data-loading]) {
     opacity: 0.4;
     cursor: not-allowed;
   }
-  &[data-pending] {
+  &[data-pending],
+  &[data-loading] {
     cursor: progress;
   }
 }
@@ -116,8 +125,8 @@
 }
 
 /* opacity, not visibility: the label must stay the button's accessible name while pending. */
-.button:not([data-pending]) .spinner,
-.button[data-pending] .content {
+.button:not([data-pending], [data-loading]) .spinner,
+.button:is([data-pending], [data-loading]) .content {
   opacity: 0;
 }
 

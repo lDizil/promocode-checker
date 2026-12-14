@@ -22,6 +22,7 @@ const MERCHANT: V1Merchant = {
   name: 'Demo Food',
   site_url: 'https://food.example',
   description: 'Локальные данные для примера',
+  verification_enabled: true,
 }
 
 const PROMO_PERCENT: V1PromoCode = {
@@ -43,6 +44,7 @@ const PROMO_PERCENT: V1PromoCode = {
     finished_at: '2026-12-08T13:35:53.762255Z',
     context: { customer_type: 'new', platform: 'web' },
   },
+  verification_enabled: true,
 }
 
 const PROMO_FREE_SHIP: V1PromoCode = {
@@ -53,6 +55,8 @@ const PROMO_FREE_SHIP: V1PromoCode = {
   benefit: { kind: 'free_shipping' },
   conditions: { customer_type: 'unknown', platform: 'unknown' },
   apply_url: 'https://food.example',
+  verification_enabled: false,
+  verification_message: 'Проверка временно недоступна',
 }
 
 afterEach(() => {
@@ -162,6 +166,8 @@ describe('v1PromoCodeToOfferDto', () => {
         score: null,
         check_status: null,
         check_context: null,
+        verification_enabled: false,
+        verification_message: 'Проверка временно недоступна',
       },
     })
 

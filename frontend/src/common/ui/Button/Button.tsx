@@ -7,7 +7,7 @@ import styles from './Button.module.css'
 
 type PrimitiveProps = ComponentProps<typeof Primitive>
 
-export type ButtonVariant = 'primary' | 'on-highlight' | 'secondary' | 'ghost' | 'danger-ghost'
+export type ButtonVariant = 'primary' | 'on-highlight' | 'secondary' | 'ghost' | 'danger' | 'danger-ghost'
 export type ButtonSize = 'lg' | 'md' | 'sm'
 
 export interface ButtonProps extends Pick<
@@ -22,6 +22,8 @@ export interface ButtonProps extends Pick<
   external?: boolean
   /** Full container width, e.g. «Перейти в магазин» on OfferCard. */
   block?: boolean
+  /** Controlled loading state (e.g. TanStack Query mutation pending). */
+  loading?: boolean
   type?: 'button' | 'submit' | 'reset'
   children: ReactNode
 }
@@ -40,6 +42,8 @@ export function Button({
   icon,
   external = false,
   block = false,
+  loading = false,
+  disabled,
   className,
   children,
   ...props
@@ -47,9 +51,12 @@ export function Button({
   return (
     <Primitive
       {...props}
+      disabled={disabled || loading}
+      aria-busy={loading || undefined}
       className={[styles.button, 'text-button', block && styles.block, className].filter(Boolean).join(' ')}
       data-variant={variant}
       data-size={size}
+      data-loading={loading ? '' : undefined}
     >
       <span className={styles.spinner} data-show="pending">
         <Icon icon={LoaderCircle} size={ICON_SIZE[size]} />

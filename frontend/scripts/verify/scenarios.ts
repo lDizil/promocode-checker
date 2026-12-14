@@ -22,6 +22,12 @@ export const viewports: Record<ViewportName, { width: number; height: number }> 
 
 export const themes = ['light', 'dark'] as const
 
+async function loginAsDemoAdmin(page: Page): Promise<void> {
+  await page.getByLabel('Bearer-токен').fill('demo-admin-token')
+  await page.getByRole('button', { name: 'Войти в панель' }).click()
+  await page.getByRole('heading', { name: 'Магазины', level: 1 }).waitFor()
+}
+
 export const scenarios: Scenario[] = [
   { name: 'home', path: '/' },
   { name: 'merchant', path: '/m/samokat' },
@@ -42,4 +48,50 @@ export const scenarios: Scenario[] = [
   { name: 'catalog-free', path: '/catalog/free' },
   { name: 'search', path: '/search?q=%D1%8F%D0%BD%D0%B4%D0%B5%D0%BA%D1%81' },
   { name: 'offer-free', path: '/m/yandex-cloud/o/f1' },
+  {
+    name: 'admin-login',
+    path: '/admin/merchants',
+    steps: async (page) => {
+      await page.getByRole('heading', { name: 'Вход в админку', level: 1 }).waitFor()
+    },
+  },
+  {
+    name: 'admin-merchants',
+    path: '/admin/merchants',
+    steps: async (page) => {
+      await loginAsDemoAdmin(page)
+      await page.getByRole('link', { name: 'Самокат' }).first().waitFor()
+    },
+  },
+  {
+    name: 'admin-archive-dialog',
+    path: '/admin/merchants',
+    steps: async (page) => {
+      await loginAsDemoAdmin(page)
+      await page.getByRole('link', { name: 'Самокат' }).first().waitFor()
+      await page.getByRole('button', { name: 'В архив', exact: true }).first().click()
+      await page.getByRole('alertdialog').waitFor()
+    },
+  },
+  {
+    name: 'admin-merchant-detail',
+    path: '/admin/merchants/11111111-1111-4111-8111-111111111101',
+    steps: async (page) => {
+      await page.getByLabel('Bearer-токен').fill('demo-admin-token')
+      await page.getByRole('button', { name: 'Войти в панель' }).click()
+      await page.getByRole('heading', { name: 'Самокат', level: 1 }).waitFor()
+      await page.getByText('SAMOKAT300', { exact: true }).waitFor()
+    },
+  },
+  {
+    name: 'admin-promo-drawer',
+    path: '/admin/merchants/11111111-1111-4111-8111-111111111101',
+    steps: async (page) => {
+      await page.getByLabel('Bearer-токен').fill('demo-admin-token')
+      await page.getByRole('button', { name: 'Войти в панель' }).click()
+      await page.getByText('SAMOKAT300', { exact: true }).waitFor()
+      await page.getByRole('button', { name: 'Редактировать', exact: true }).first().click()
+      await page.getByRole('dialog').waitFor()
+    },
+  },
 ]

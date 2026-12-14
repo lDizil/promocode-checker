@@ -1,0 +1,91 @@
+.wrap {
+  display: grid;
+  place-items: center;
+  min-block-size: calc(100dvh - 160px);
+  padding-block: var(--space-4);
+}
+
+.card {
+  display: grid;
+  gap: var(--space-5);
+  inline-size: 100%;
+  max-inline-size: 480px;
+  padding: var(--space-6);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-1);
+}
+
+.head {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.iconBadge {
+  display: grid;
+  place-items: center;
+  inline-size: 40px;
+  block-size: 40px;
+  border-radius: var(--radius-md);
+  background: var(--color-surface-2);
+  color: var(--color-accent);
+}
+
+.subtitle {
+  margin: 0;
+  color: var(--color-text-muted);
+}
+
+.subtitle code,
+.demoText code {
+  padding: 1px var(--space-1);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-2);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--color-text);
+}
+
+.form {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.error {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--color-danger-bg);
+  color: var(--color-danger);
+}
+
+.error svg {
+  flex: none;
+  margin-block-start: 1px;
+}
+
+.demoBox {
+  display: grid;
+  gap: var(--space-2);
+  padding-block-start: var(--space-4);
+  border-block-start: 1px solid var(--color-border);
+}
+
+.demoTitle {
+  color: var(--color-text-muted);
+}
+
+.demoText {
+  margin: 0;
+  color: var(--color-text-muted);
+}
+
+.demoActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-block-start: var(--space-1);
+}

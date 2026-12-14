@@ -19,6 +19,12 @@
   block-size: 100dvh;
 }
 
+.content[data-size='md'][data-side='left'],
+.content[data-size='md'][data-side='right'] {
+  inline-size: 520px;
+  max-inline-size: 95vw;
+}
+
 .content[data-side='left'] {
   border-inline-end: 1px solid color-mix(in srgb, var(--color-border-strong) 24%, transparent);
 }

@@ -12,6 +12,8 @@ export interface Merchant {
   howToApply: string[]
   faq: { question: string; answer: string }[]
   lastWorkingCodeAt: Date | null
+  verificationEnabled?: boolean
+  verificationMessage?: string | null
 }
 
 export interface MerchantSummary {
@@ -37,6 +39,8 @@ export function toMerchant(dto: MerchantDto): Merchant {
     howToApply: dto.how_to_apply,
     faq: dto.faq,
     lastWorkingCodeAt: dto.last_working_code_at === null ? null : new Date(dto.last_working_code_at),
+    verificationEnabled: dto.verification_enabled,
+    verificationMessage: dto.verification_message,
   }
 }
 

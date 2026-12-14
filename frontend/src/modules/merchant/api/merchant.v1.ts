@@ -69,6 +69,8 @@ export function v1MerchantToDto(merchant: V1Merchant, promoCodes: readonly V1Pro
     how_to_apply: [],
     faq: [],
     last_working_code_at: null,
+    verification_enabled: merchant.verification_enabled,
+    verification_message: merchant.verification_message ?? null,
   }
 }
 

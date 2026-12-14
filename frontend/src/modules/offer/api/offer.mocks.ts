@@ -71,6 +71,8 @@ const base = (now: Date): Omit<OfferDto, 'id' | 'title' | 'code' | 'value'> => (
     fail_7d: 2,
     check_status: null,
     check_context: null,
+    verification_enabled: true,
+    verification_message: null,
   },
   lifecycle: 'active',
 })
@@ -691,6 +693,8 @@ export function makeOfferDto(faker: Faker, now: Date, overrides: OfferDtoOverrid
     fail_7d: fail,
     check_status: null,
     check_context: null,
+    verification_enabled: true,
+    verification_message: null,
   }
   return {
     ...baseOffer,

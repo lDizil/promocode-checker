@@ -12,6 +12,9 @@ const base = process.env['VITE_BASE_PATH'] || '/'
 export default defineConfig({
   base,
   server: { port: 3000 },
+  optimizeDeps: {
+    include: ['@ui-sdk/react/alert-dialog', '@ui-sdk/react/switch'],
+  },
   resolve: { tsconfigPaths: true },
   css: {
     transformer: 'lightningcss',

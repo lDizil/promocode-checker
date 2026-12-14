@@ -1,35 +1,34 @@
-# PROGRESS — фронтенд (BR-787)
+# PROGRESS — фронтенд (BR-821, часть 1)
 
-YouTrack: BR-787 «Подключить фронтенд к реальному Core Service API» (`В разработке`), ветка `BR-787-connect-frontend-api` (от `main` `27a80b3`).
+YouTrack: BR-821 «Сделать базовый интерфейс админки на фронтенде» (`В разработке`), ветка `BR-821-admin-merchants-ui` (от `origin/main` `e58e575`).
 
 ## State
 
-- Завершены и влиты в `main` базовые страницы на моках (`BR-805`), verification gate (`BR-813`) и инфраструктура деплоя/CI (`BR-804`, `BR-812`).
-- Адаптированы API-клиент и доменные модели под OpenAPI `/api/v1/merchants` и `/api/v1/promocodes` (`src/common/catalog-v1.ts`, модули `merchant`, `offer`, `search`): пагинация по `has_more`, мгновенный `404` на не-UUID без лишнего запроса к бэкенду, строгие Zod-схемы, поддержка `latest_check` (`applied` / `rejected` / `inconclusive`), `min_order_currency`, неизвестных `customer_type` / `platform` (`unknown`) и пустых `site_url` / `apply_url` без фабрикации условий.
-- Переключён режим разработки по умолчанию на реальный API (`VITE_API_MOCKS=off` в `.env.development`, Vite `server.proxy` `/api → API_ORIGIN`, SSR fallback `http://127.0.0.1:8080`); `pnpm dev:mocks`, Storybook и `pnpm build:pages` остаются на MSW.
-- Выделены фича-флаги `apiFeatures` (`feedback`, `submissions`); пройдены unit/contract-тесты (`pnpm test`: 11 файлов, 79 тестов) и `oxlint`/`oxfmt` по контрактному и тестовому слоям.
+- Завершены и влиты в `main`: `BR-786`, `BR-813`, `BR-805`, `BR-787` (подключение каталога к v1 API) и бэкенд `BR-814` (админка магазинов и DB-backed RBAC).
+- Поддержаны новые поля публичного API из `BR-814` (`verification_enabled`, `verification_message`) в `common/catalog-v1.ts`, `merchant`, `offer`, `OfferCard`, `pages/merchant.tsx` и `pages/offer.tsx` («Проверка временно недоступна» без стирания `latest_check`).
+- Расширен `common/ui`: добавлены `Switch` (`@ui-sdk/react/switch`) и `AlertDialog` (`@ui-sdk/react/alert-dialog`) со сторис и a11y-тестами; расширены `Button` (`variant="danger"`, `loading`), `TextField` (`password`, `datetime-local`, `autoComplete`), `Tag` (`warning`, `neutral`), `Drawer` (`size="md"`), `Icon/icons.ts`.
+- Реализован модуль `modules/admin/` по FEOD:
+  - BFF на `createServerFn` (`admin.functions.ts`) с `HttpOnly; SameSite=Strict; Path=/` cookie `admin_token` и проксированием `Authorization: Bearer` к `API_ORIGIN` (публичный `api-proxy.ts` остался строго `GET`/`HEAD`); для `VITE_STATIC_DEMO=on` (GitHub Pages) — клиентский in-memory MSW fallback (`admin.api.ts`).
+  - Строгие Zod-схемы (`admin.dto.ts`), чистые модели и diff-патч-билдеры (`admin.ts`, `merchant-patch.ts`, `promocode-patch.ts`) с unit-тестами, stateful MSW-моки (`admin.mocks.ts`) с демо-токенами `demo-admin-token` / `demo-editor-token`.
+  - Отдельный `AdminShell` (`noindex, nofollow`, без публичного поиска/футера, декларативный `ADMIN_NAV` с заделом под `BR-817`), экран входа (`AdminLoginCard`), таблица/карточки магазинов (`AdminMerchantsTable` + `AdminMerchantsToolbar`), подтверждение архивации по названию (`ArchiveMerchantDialog`), карточка магазина (`MerchantEditForm`, `PromoCodeList`, `PromoCodeEditDrawer` + подтверждение скрытия промокода).
+- Пройдены `oxfmt --check`, `tsc --noEmit`, `oxlint` (0 ошибок/предупреждений, 345 файлов), `lint:tokens` (259 файлов), `pnpm test` (15 файлов, 96 тестов), `pnpm test:stories` (64 файла, 322 теста, axe a11y + геометрия), `pnpm test:verify` (28/28), `pnpm build` и `pnpm build:pages`.
+- Пройдены живая проверка в изолированном браузере (`chrome-devtools` MCP) и 12-шаговый E2E против реального Go API + PostgreSQL 18 + production Nitro SSR (403 для `editor` JWT, вход `admin` JWT с `HttpOnly` cookie, перезагрузка с сохранением сессии, kill-switch с отражением «Проверка временно недоступна» на `/m/<id>`, `PATCH` магазина 204, `PATCH`/`DELETE` промокода 204, архивация 200 -> read-only и 404 на витрине, выход).
+- Пройдена визуальная и геометрическая проверка `pnpm verify:ui --base origin/main` (16 сценариев, 62 снимка; 0 регрессий на 11 публичных экранах; проверены 5 новых сценариев админки в Light/Dark × Mobile/Desktop).
 
 ## Next step
 
-- Дождаться завершения адаптации UI-компонентов и страниц под реальный API и пустые/ручные состояния проверки (`ScoreBadge`, `OfferCard`, `MerchantHeader`, `pages/*`, сторис).
-- Выполнить полную проверку: `pnpm build`, `pnpm typecheck`, `pnpm lint --deny-warnings`, `pnpm lint:tokens`, `pnpm format:check`, `pnpm test`, `pnpm test:stories`, `pnpm verify:ui --base main` и smoke-проверку против локального Go API (`docker compose --profile backend up` + `backend/testdata/demo_catalog.sql`).
-- Зафиксировать коммит(ы) `BR-787:` и открыть PR `BR-787-connect-frontend-api` → `main`.
+- Создать GitHub Issue `[BR-821]` (локально `gh` не авторизован), закоммитить ветку `BR-821-admin-merchants-ui` с префиксом `BR-821:` и открыть PR в `main`.
+- После merge оставить `BR-821` в `В разработке` до готовности бэкенда `BR-817` (очередь `submissions`, создание магазинов/кодов, ручная проверка `manual`).
 
 ## Known issues
 
-- `@custom-media` не используется: Lightning CSS компилирует каждый CSS Module отдельно, общий `@custom-media` не виден. Брейкпоинт — литерал `(width >= 1024px)`.
-- Логгер в `src/common/logger.ts`, а не в `app/integrations`: его вызывает `common/http.ts`, а `common` не может импортировать `app`. Транспорт подменяется `setLogTransport` из `app`.
-- Прод: Vite `server.proxy` работает только в `dev`, а SSR ходит на бэкенд через `API_ORIGIN`; в production перед контейнерами `frontend` и `api` по-прежнему нужен reverse proxy `/api → backend`.
-- Публичные эндпоинты отзывов (`feedback`), отправки кодов (`submissions`) и on-demand проверки («Проверить код») ещё не реализованы на бэкенде — в режиме реального API соответствующие формы и ссылки скрыты через `apiFeatures`.
-- `Illustration/qr` (160×160) не выгружена: пока не используется ни одной страницей.
-- Отступ Toast от сайдбара — `--layout-sidebar-width` в `global.css`, дублирует 240 px из `AppShell.module.css`.
+- У бэкенда пока нет `/auth/me` и read-only `StaffBearer`-ручек — вход в `/admin` проверяется через `GET /api/v1/admin/merchants?limit=1` (роль `admin`), для `editor` показывается понятное сообщение о нехватке прав до `BR-817`.
+- `GET /api/v1/promocodes?merchant_id=<id>` читает `public_promo_codes`, поэтому у скрытого или архивного магазина список кодов недоступен — UI показывает явную подсказку со счётчиком `promo_code_count` из БД.
+- `@custom-media` не используется: Lightning CSS компилирует каждый CSS Module отдельно; брейкпоинт — литерал `(width >= 1024px)`.
 - `oxfmt` 0.x и `jsPlugins` oxlint в alpha — версии зафиксированы точно.
 
 ## Rejected
 
-- Подмена `customer_type: 'unknown'` / `platform: 'unknown'` на `'all'` или подстановка `stackable_with: []` при отсутствии поля в OpenAPI: искажает условия акции и ломает фильтрацию (`customer: 'new'`).
-- Удаление MSW-режима ради реального API: Storybook, `test:stories` и статический стенд GitHub Pages (`pnpm build:pages`) зависят от MSW-моков.
-- SPA на TanStack Router без SSR: SEO страниц магазинов — P0 (ADR 0001).
-- `modules/ui-kit` по канону FEOD: команда выбрала `common/ui` (ADR 0002).
-- Отдельный слой `shared` с ключами всех запросов: ключи живут в модулях, в `common` только соглашение.
-- Открытие детали оффера P-05/P-08 модальным окном/шторкой: выбран прямой маршрут `/m/$slug/o/$offerId` и `/catalog/free/$slug` (решение по BR-805).
+- Хранение админского Bearer-токена в `localStorage`/`sessionStorage` и открытие мутаций/Authorization на публичном `api-proxy.ts`: выбран TanStack Start BFF + `HttpOnly` cookie.
+- Отображение неактивных заглушек «Скоро» для `BR-817` в меню админки: оставлен чистый UI с декларативным `ADMIN_NAV` под расширение.
+- Размытие архивных строк через CSS `opacity`: снижает контраст `text-muted` ниже WCAG 4.5:1 (поймано axe); заменено токенным фоном и бейджем «В архиве».

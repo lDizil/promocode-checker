@@ -1,0 +1,109 @@
+.root {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-block-size: var(--tap-min);
+  color: var(--color-text);
+  font-family: var(--font-ui);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.root[data-disabled] {
+  cursor: not-allowed;
+}
+
+.track {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  inline-size: 44px;
+  block-size: 24px;
+  padding: 2px;
+  border: 1px solid color-mix(in srgb, var(--color-border-strong) 35%, transparent);
+  border-radius: var(--radius-full);
+  background: var(--color-neutral-bg);
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--easing-out),
+    border-color var(--duration-fast) var(--easing-out),
+    opacity var(--duration-fast) var(--easing-out);
+}
+
+/* Keep the 44 px minimum touch target even when rendered without visible label text. */
+.track::after {
+  content: '';
+  position: absolute;
+  inset: -10px 0;
+}
+
+.track[data-checked] {
+  border-color: var(--color-primary);
+  background: var(--color-primary);
+}
+
+.track:hover:not([data-disabled], [data-pending]) {
+  border-color: var(--color-border-strong);
+}
+
+.track[data-disabled] {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.track[data-pending] {
+  cursor: progress;
+}
+
+.thumb {
+  display: grid;
+  place-items: center;
+  inline-size: 18px;
+  block-size: 18px;
+  border-radius: var(--radius-full);
+  background: var(--color-border-strong);
+  color: var(--color-bg);
+  transition:
+    translate var(--duration-fast) var(--easing-out),
+    background-color var(--duration-fast) var(--easing-out);
+}
+
+.thumb[data-checked] {
+  translate: 20px 0;
+  background: var(--color-on-primary);
+  color: var(--color-primary);
+}
+
+.spinner {
+  inline-size: 10px;
+  block-size: 10px;
+  border: 1.5px solid currentColor;
+  border-inline-end-color: transparent;
+  border-radius: var(--radius-full);
+  animation: spin 0.8s linear infinite;
+}
+
+.label {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+@keyframes spin {
+  to {
+    rotate: 360deg;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .track,
+  .thumb {
+    transition: none;
+  }
+
+  .spinner {
+    animation: none;
+  }
+}

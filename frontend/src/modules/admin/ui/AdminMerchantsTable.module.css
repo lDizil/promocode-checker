@@ -1,0 +1,183 @@
+.container {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.tableWrap {
+  display: none;
+}
+
+.table {
+  inline-size: 100%;
+  border-collapse: collapse;
+  border-block: 1px solid var(--color-border);
+}
+
+.table th {
+  padding: var(--space-3) var(--space-3);
+  border-block-end: 1px solid var(--color-border);
+  text-align: start;
+  color: var(--color-text-muted);
+  font-family: var(--font-ui);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.table td {
+  padding: var(--space-3) var(--space-3);
+  border-block-end: 1px solid var(--color-border);
+  vertical-align: middle;
+}
+
+.table tbody tr:last-child td {
+  border-block-end: 0;
+}
+
+.table tbody tr[data-archived] {
+  background: color-mix(in srgb, var(--color-surface-1) 45%, transparent);
+}
+
+.table tbody tr:hover {
+  background: color-mix(in srgb, var(--color-surface-1) 55%, transparent);
+}
+
+.merchantCell {
+  display: grid;
+  gap: 2px;
+  min-inline-size: 0;
+}
+
+.merchantLink {
+  color: var(--color-text);
+  text-decoration: underline;
+  text-decoration-color: transparent;
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+}
+
+.merchantLink:hover {
+  text-decoration-color: currentColor;
+}
+
+.merchantSub {
+  color: var(--color-text-muted);
+  overflow-wrap: anywhere;
+}
+
+.switchCell {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.numCol {
+  text-align: end;
+  white-space: nowrap;
+}
+
+.counts {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.actionsCol {
+  text-align: end;
+  white-space: nowrap;
+}
+
+.rowActions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.cards {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.card {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-1);
+}
+
+.card[data-archived] {
+  background: var(--color-bg);
+}
+
+.cardHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.cardSwitches {
+  display: grid;
+  gap: var(--space-1);
+  padding-block: var(--space-2);
+  border-block: 1px solid var(--color-border);
+}
+
+.cardSwitchRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.cardMeta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.cardActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding-block-start: var(--space-2);
+}
+
+.pageRange {
+  color: var(--color-text-muted);
+}
+
+.pageButtons {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+@media (width >= 1024px) {
+  .tableWrap {
+    display: block;
+    overflow-x: auto;
+  }
+
+  .cards {
+    display: none;
+  }
+}

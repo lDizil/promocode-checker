@@ -4,6 +4,9 @@ import { defineConfig } from 'vite'
 
 export default defineConfig({
   resolve: { tsconfigPaths: true },
+  optimizeDeps: {
+    include: ['@ui-sdk/react/alert-dialog', '@ui-sdk/react/switch'],
+  },
   css: {
     transformer: 'lightningcss',
     lightningcss: {

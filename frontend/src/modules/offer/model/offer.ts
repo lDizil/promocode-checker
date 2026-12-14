@@ -47,6 +47,8 @@ export interface Verification {
   fail7d: number
   checkStatus?: CheckStatus | null
   checkContext?: CheckContext | null
+  enabled?: boolean
+  unavailableMessage?: string | null
 }
 
 export interface OfferEligibility {
@@ -199,6 +201,8 @@ export function toOffer(dto: OfferDto): Offer {
             platform: dto.verification.check_context.platform,
           }
         : null,
+      enabled: dto.verification.verification_enabled,
+      unavailableMessage: dto.verification.verification_message,
     },
     lifecycle: dto.lifecycle,
     isEnded: dto.lifecycle === 'ended' || dto.lifecycle === 'expired',

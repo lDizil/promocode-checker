@@ -258,6 +258,7 @@ describe('v1 OpenAPI catalog contract behavior', () => {
     name: 'Demo Food',
     site_url: 'https://food.example',
     description: 'Локальные данные для примера',
+    verification_enabled: true,
   }
 
   const DEMO10: V1PromoCode = {
@@ -279,6 +280,7 @@ describe('v1 OpenAPI catalog contract behavior', () => {
       finished_at: '2026-12-08T13:35:53.762255Z',
       context: { customer_type: 'new', platform: 'web' },
     },
+    verification_enabled: true,
   }
 
   const DEMOSHIP: V1PromoCode = {
@@ -289,6 +291,7 @@ describe('v1 OpenAPI catalog contract behavior', () => {
     benefit: { kind: 'free_shipping' },
     conditions: { customer_type: 'unknown', platform: 'unknown' },
     apply_url: 'https://food.example',
+    verification_enabled: true,
   }
 
   it('maps exact demo_catalog.sql payloads into domain offers and preserves unknown/empty fields', () => {

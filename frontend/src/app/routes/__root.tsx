@@ -1,5 +1,5 @@
 import type { QueryClient } from '@tanstack/react-query'
-import { createRootRouteWithContext, HeadContent, Scripts } from '@tanstack/react-router'
+import { createRootRouteWithContext, HeadContent, Scripts, useRouterState } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
 
 import { publicAssetUrl } from '@/common/http.ts'
@@ -45,6 +45,8 @@ export const Route = createRootRouteWithContext<RouterContext>()({
 /** Document + app shell; also wraps root error/not-found states, so navigation survives a failure. */
 function RootDocument({ children }: { children: ReactNode }) {
   const { theme: routeTheme } = Route.useRouteContext()
+  const pathname = useRouterState({ select: (state) => state.location.pathname })
+  const isAdmin = pathname === '/admin' || pathname.startsWith('/admin/')
   const theme = import.meta.env.VITE_STATIC_DEMO === 'on' ? readClientTheme() : routeTheme
   return (
     <html lang="ru" data-theme={theme === 'system' ? undefined : theme}>
@@ -52,7 +54,7 @@ function RootDocument({ children }: { children: ReactNode }) {
         <HeadContent />
       </head>
       <body>
-        <AppShell>{children}</AppShell>
+        {isAdmin ? children : <AppShell>{children}</AppShell>}
         <Toaster />
         <Scripts />
       </body>
