@@ -1,16 +1,16 @@
 import { useMutation } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 
-import { ApiError } from '@/common/http.ts'
 import { toast } from '@/common/ui/Toast/index.ts'
 
 import { submitOfferMutationOptions, type SubmittedOffer } from '../api/submission.mutations.ts'
-import { toSubmissionRequest, type SubmissionFormValues } from '../model/schema.ts'
+import { formatSubmissionError, toSubmissionRequest, type SubmissionFormValues } from '../model/schema.ts'
 
 export interface UseSubmitOfferResult {
   submit: (values: SubmissionFormValues) => void
   pending: boolean
   rateLimited: boolean
+  errorNotice: string | null
   submittedResult: SubmittedOffer | null
   reset: () => void
 }
@@ -18,20 +18,31 @@ export interface UseSubmitOfferResult {
 export function useSubmitOffer(): UseSubmitOfferResult {
   const [submittedResult, setSubmittedResult] = useState<SubmittedOffer | null>(null)
   const [rateLimited, setRateLimited] = useState(false)
+  const [errorNotice, setErrorNotice] = useState<string | null>(null)
   const submittingRef = useRef(false)
 
   const mutation = useMutation({
     ...submitOfferMutationOptions(),
     onSuccess: (data) => {
       setRateLimited(false)
+      setErrorNotice(null)
       setSubmittedResult(data)
     },
     onError: (error) => {
-      if (error instanceof ApiError && error.status === 429) {
+      const info = formatSubmissionError(error)
+      if (info.kind === 'rate-limit') {
         setRateLimited(true)
+        setErrorNotice(info.message)
         return
       }
-      toast.error('Не отправилось. Попробуйте ещё раз')
+      if (info.kind === 'queue-full') {
+        setRateLimited(false)
+        setErrorNotice(info.message)
+        return
+      }
+      setRateLimited(false)
+      setErrorNotice(null)
+      toast.error(info.message)
     },
     onSettled: () => {
       submittingRef.current = false
@@ -43,6 +54,7 @@ export function useSubmitOffer(): UseSubmitOfferResult {
     const payload = toSubmissionRequest(values)
     submittingRef.current = true
     setRateLimited(false)
+    setErrorNotice(null)
     mutation.mutate(payload)
   }
 
@@ -50,6 +62,7 @@ export function useSubmitOffer(): UseSubmitOfferResult {
     submittingRef.current = false
     setSubmittedResult(null)
     setRateLimited(false)
+    setErrorNotice(null)
     mutation.reset()
   }
 
@@ -57,6 +70,7 @@ export function useSubmitOffer(): UseSubmitOfferResult {
     submit,
     pending: mutation.isPending,
     rateLimited,
+    errorNotice,
     submittedResult,
     reset,
   }

@@ -1,122 +1,263 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import type { V1Merchant, V1PromoCode } from '@/common/catalog-v1.ts'
+import type { V1ApiMerchantSummary } from '@/modules/merchant/index.ts'
+import type { V1ApiOffer } from '@/modules/offer/index.ts'
 
+import { toSearchResults, toSearchSuggest } from '../model/search.ts'
 import { searchResultsDto, searchSuggestResponseDto } from './search.dto.ts'
-import { v1BuildSearchResultsDto, v1BuildSearchSuggestDto } from './search.v1.ts'
+import { fetchV1SearchResultsDto, fetchV1SearchSuggestDto } from './search.v1.ts'
 
-const MERCHANT: V1Merchant = {
+const MERCHANT_SUMMARY: V1ApiMerchantSummary = {
   id: '6336e68e-dd21-41db-96a1-e0f8e01118a1',
-  name: 'Demo Food',
-  site_url: 'https://food.example',
-  description: 'Локальные данные для примера',
-  verification_enabled: true,
+  slug: '6336e68e-dd21-41db-96a1-e0f8e01118a1',
+  name: 'Yandex Cloud',
+  site_url: 'https://yandex.cloud',
+  logo_url: '/brands/yandex-cloud.svg',
+  category: 'Бесплатно › Облака и VPS',
+  category_slug: 'free/cloud',
+  offer_count: 2,
+  featured: true,
+  verification_enabled: false,
+  verification_message: 'Проверка временно недоступна',
 }
 
-const PROMO_10: V1PromoCode = {
+const V1_SEARCH_OFFER: V1ApiOffer = {
   id: '50f3288e-21bc-49ef-876c-84b41028c081',
-  merchant_id: MERCHANT.id,
-  code: 'DEMO10',
-  category: 'food',
-  benefit: { kind: 'percent', value: '10' },
+  type: 'free_credit',
+  merchant_id: MERCHANT_SUMMARY.id,
+  merchant: {
+    id: MERCHANT_SUMMARY.id,
+    slug: MERCHANT_SUMMARY.slug,
+    name: MERCHANT_SUMMARY.name,
+    site_url: MERCHANT_SUMMARY.site_url,
+    logo_url: MERCHANT_SUMMARY.logo_url,
+  },
+  title: 'Стартовый грант на облако',
+  description_short: '4 000 ₽ на сервисы облака',
+  mechanic_text: 'Грант активируется после привязки карты',
+  code: null,
+  category: 'Бесплатно › Облака и VPS',
+  category_slug: 'free/cloud',
+  value: {
+    kind: 'credit',
+    amount: 4000,
+    value: '4000',
+    currency: 'RUB',
+    duration_days: 60,
+    label: null,
+  },
   conditions: {
     customer_type: 'new',
     platform: 'web',
-    min_order_minor: 100000,
-    min_order_currency: 'RUB',
+    min_order: null,
+    min_order_minor: null,
+    min_order_currency: null,
+    categories_include: [],
+    categories_exclude: [],
+    stackable_with: null,
+    region_allow: ['RU'],
+    region_deny: [],
+    requirements: ['card'],
   },
-  apply_url: 'https://food.example/demo10',
-  verification_enabled: true,
-}
-
-const PROMO_SHIP: V1PromoCode = {
-  id: '6db865f7-3193-4381-830c-62f6f90e4a77',
-  merchant_id: MERCHANT.id,
-  code: 'DEMOSHIP',
-  category: 'food',
-  benefit: { kind: 'free_shipping' },
-  conditions: { customer_type: 'unknown', platform: 'unknown' },
-  apply_url: '',
-  verification_enabled: true,
-}
-
-function stubCatalogFetch() {
-  return vi.fn<typeof fetch>().mockImplementation((input) => {
-    const rawUrl = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
-    const url = new URL(rawUrl, 'http://localhost:3000')
-    if (url.pathname === '/api/v1/merchants') {
-      return Promise.resolve(
-        new Response(JSON.stringify({ items: [MERCHANT], limit: 100, offset: 0, has_more: false }), { status: 200 }),
-      )
-    }
-    if (url.pathname === '/api/v1/promocodes') {
-      const search = url.searchParams.get('search')?.toLowerCase() ?? ''
-      const merchantId = url.searchParams.get('merchant_id')
-      const category = url.searchParams.get('category')
-      let items = [PROMO_10, PROMO_SHIP]
-      if (merchantId) items = items.filter((item) => item.merchant_id === merchantId)
-      if (category) items = items.filter((item) => item.category === category)
-      if (search) items = items.filter((item) => item.code.toLowerCase().includes(search))
-      return Promise.resolve(
-        new Response(JSON.stringify({ items, limit: 100, offset: 0, has_more: false }), { status: 200 }),
-      )
-    }
-    return Promise.resolve(new Response(JSON.stringify({ error: 'not found' }), { status: 404 }))
-  })
+  availability: { status: 'yes', reason: null },
+  starts_at: null,
+  expires_at: null,
+  ended_at: null,
+  clock_start: 'registration',
+  after_end: 'После 60 дней — платно',
+  gotchas: ['Лимит: не действует на Marketplace'],
+  eligibility: {
+    region: 'Россия',
+    account_type: 'Физлица и юрлица',
+    account_rule: 'Только новый платёжный аккаунт',
+    duration: '60 дней',
+    requirements_note: 'Списывается 1 ₽ для проверки карты',
+  },
+  how_to_get: [{ title: 'Создайте платёжный аккаунт', description: 'Привяжите карту российского банка' }],
+  fail_reasons: [{ reason: 'card_rejected', count: 2 }],
+  audience: ['individual', 'business'],
+  source: {
+    kind: 'user_forward',
+    name: '@cloud_grants',
+    url: '',
+    seen_at: '2026-12-10T09:00:00Z',
+  },
+  apply_url: 'https://yandex.cloud/ru/prices/grants',
+  target_url: '',
+  ad_marking: { advertiser: 'ООО «Яндекс.Облако»', inn: '7704458262', erid: '2VtzqwCloud1' },
+  verification: {
+    last_checked_at: '2026-12-10T10:00:00Z',
+    method: 'crowd',
+    score: 88,
+    success_7d: 14,
+    fail_7d: 2,
+    check_status: 'applied',
+    check_context: { customer_type: 'new', platform: 'web' },
+  },
+  verification_enabled: false,
+  verification_message: 'Проверка временно недоступна',
+  lifecycle: 'active',
+  changed_note: null,
+  history: [
+    {
+      id: '99999999-9999-4999-8999-999999999999',
+      date: '2026-12-10T10:00:00Z',
+      event_type: 'verified',
+      title: 'Проверено редакцией',
+      description: null,
+      state: 'current',
+    },
+  ],
 }
 
 afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-describe('search.v1', () => {
-  it('falls back to merchant_id lookup when a merchant matches phonetically', async () => {
-    vi.stubGlobal('fetch', stubCatalogFetch())
+describe('search.v1 server endpoints', () => {
+  it('calls GET /api/v1/search?limit=100&q=... and normalizes top-level Offer verification and user_forward source', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          query: 'яндекс',
+          merchants: [MERCHANT_SUMMARY],
+          offers: [V1_SEARCH_OFFER],
+          merchants_total: 4,
+          offers_total: 1,
+          limit: 100,
+          offset: 0,
+          has_more: false,
+        }),
+        { status: 200 },
+      ),
+    )
+    vi.stubGlobal('fetch', fetchMock)
 
-    const results = searchResultsDto.parse(await v1BuildSearchResultsDto('демо'))
-    expect(results.merchants.map((m) => m.name)).toEqual(['Demo Food'])
-    expect(results.offers.map((o) => o.code)).toEqual(['DEMO10', 'DEMOSHIP'])
+    const dto = searchResultsDto.parse(await fetchV1SearchResultsDto('  яндекс  '))
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const calledUrl = new URL(String(fetchMock.mock.calls[0]?.[0]), 'http://localhost:3000')
+    expect(calledUrl.pathname).toBe('/api/v1/search')
+    expect(calledUrl.searchParams.get('q')).toBe('яндекс')
+    expect(calledUrl.searchParams.get('limit')).toBe('100')
 
-    const suggest = searchSuggestResponseDto.parse(await v1BuildSearchSuggestDto('демо'))
-    expect(suggest.did_you_mean).toBeNull()
-    expect(suggest.items.map((item) => item.kind)).toEqual(['merchant', 'query'])
-    expect(suggest.items[0]?.offer_count).toBe(2)
+    const domain = toSearchResults(dto)
+    expect(domain.merchantsTotal).toBe(4)
+    expect(domain.offersTotal).toBe(1)
+    expect(domain.merchants[0]?.slug).toBe(MERCHANT_SUMMARY.id)
+    expect(domain.offers[0]?.verification.enabled).toBe(false)
+    expect(domain.offers[0]?.verification.unavailableMessage).toBe('Проверка временно недоступна')
+    expect(domain.offers[0]?.source).toMatchObject({ kind: 'user_forward', name: '@cloud_grants', url: null })
+    expect(domain.offers[0]?.targetUrl).toBe('https://yandex.cloud/ru/prices/grants')
+    expect(domain.offers[0]?.failReasons).toEqual([{ reason: 'Не прошла карта', count: 2 }])
+    expect(domain.offers[0]?.adMarking?.erid).toBe('2VtzqwCloud1')
   })
 
-  it('suggests typo correction when nothing matches directly', async () => {
-    vi.stubGlobal('fetch', stubCatalogFetch())
+  it('calls GET /api/v1/search/suggest?q=... and maps merchant_id on items and did_you_mean', async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            items: [
+              {
+                kind: 'merchant',
+                id: `merchant:${MERCHANT_SUMMARY.id}`,
+                title: 'Yandex Cloud',
+                subtitle: null,
+                merchant_id: MERCHANT_SUMMARY.id,
+                slug: '',
+                logo_url: '',
+                category_slug: 'free/cloud',
+                offer_count: 2,
+              },
+              {
+                kind: 'category',
+                id: 'category:free-cloud',
+                title: 'Облака и VPS',
+                subtitle: 'Категория',
+                merchant_id: null,
+                slug: null,
+                logo_url: null,
+                category_slug: 'free/cloud',
+                offer_count: 2,
+              },
+              {
+                kind: 'query',
+                id: 'query:облако',
+                title: 'облако',
+                subtitle: null,
+                merchant_id: null,
+                slug: null,
+                logo_url: null,
+                category_slug: null,
+                offer_count: 2,
+              },
+            ],
+            did_you_mean: null,
+          }),
+          { status: 200 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            items: [],
+            did_you_mean: {
+              merchant_id: MERCHANT_SUMMARY.id,
+              name: 'Yandex Cloud',
+              slug: MERCHANT_SUMMARY.id,
+            },
+          }),
+          { status: 200 },
+        ),
+      )
+    vi.stubGlobal('fetch', fetchMock)
 
-    const suggest = searchSuggestResponseDto.parse(await v1BuildSearchSuggestDto('дамо'))
-    expect(suggest.items).toEqual([])
-    expect(suggest.did_you_mean).toEqual({ name: 'Demo Food', slug: MERCHANT.id })
+    const suggest = toSearchSuggest(searchSuggestResponseDto.parse(await fetchV1SearchSuggestDto('облако')))
+    expect(suggest.didYouMean).toBeNull()
+    expect(suggest.items[0]).toMatchObject({
+      kind: 'merchant',
+      merchantId: MERCHANT_SUMMARY.id,
+      slug: MERCHANT_SUMMARY.id,
+      logoUrl: null,
+      offerCount: 2,
+    })
+
+    const typo = toSearchSuggest(searchSuggestResponseDto.parse(await fetchV1SearchSuggestDto('яндеск')))
+    expect(typo.items).toEqual([])
+    expect(typo.didYouMean).toEqual({
+      merchant_id: MERCHANT_SUMMARY.id,
+      name: 'Yandex Cloud',
+      slug: MERCHANT_SUMMARY.id,
+    })
   })
 
-  it('handles blank queries, category matching, and promo deduplication across query sources', async () => {
-    const fetchSpy = stubCatalogFetch()
-    vi.stubGlobal('fetch', fetchSpy)
+  it('short-circuits blank suggest queries without calling fetch and truncates >100-char queries', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          query: '',
+          merchants: [],
+          offers: [],
+          merchants_total: 0,
+          offers_total: 0,
+          limit: 100,
+          offset: 0,
+          has_more: false,
+        }),
+        { status: 200 },
+      ),
+    )
+    vi.stubGlobal('fetch', fetchMock)
 
-    const emptySuggest = searchSuggestResponseDto.parse(await v1BuildSearchSuggestDto('   '))
+    const emptySuggest = await fetchV1SearchSuggestDto('   \0  ')
     expect(emptySuggest).toEqual({ items: [], did_you_mean: null })
-    expect(fetchSpy).not.toHaveBeenCalled()
+    expect(fetchMock).not.toHaveBeenCalled()
 
-    const emptyResults = searchResultsDto.parse(await v1BuildSearchResultsDto('   '))
-    expect(emptyResults.query).toBe('')
-    expect(emptyResults.merchants).toHaveLength(1)
-    expect(emptyResults.offers.map((o) => o.code)).toEqual(['DEMO10', 'DEMOSHIP'])
-
-    const categorySuggest = searchSuggestResponseDto.parse(await v1BuildSearchSuggestDto('еда'))
-    expect(categorySuggest.items).toEqual([
-      expect.objectContaining({
-        kind: 'category',
-        id: 'category:food',
-        title: 'Еда и продукты',
-        category_slug: 'food',
-      }),
-      expect.objectContaining({ kind: 'query', title: 'еда', offer_count: 2 }),
-    ])
-
-    const codeResults = searchResultsDto.parse(await v1BuildSearchResultsDto('demoship'))
-    expect(codeResults.offers.map((o) => o.code)).toEqual(['DEMOSHIP'])
-    expect(codeResults.offers[0]?.target_url).toBe('')
+    await fetchV1SearchResultsDto('   ')
+    const emptySearchUrl = new URL(String(fetchMock.mock.calls[0]?.[0]), 'http://localhost:3000')
+    expect(emptySearchUrl.pathname).toBe('/api/v1/search')
+    expect(emptySearchUrl.searchParams.get('q')).toBeNull()
+    expect(emptySearchUrl.searchParams.get('limit')).toBe('100')
   })
 })

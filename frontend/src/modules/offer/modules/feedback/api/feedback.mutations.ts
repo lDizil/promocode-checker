@@ -13,7 +13,7 @@ export function feedbackMutationOptions(queryClient: QueryClient, offerId: strin
     mutationKey: ['offer', 'feedback', offerId],
     networkMode: 'online',
     mutationFn: (feedback: FeedbackRequest) =>
-      apiSend('POST', `/offers/${encodeURIComponent(offerId)}/feedback`, feedback, feedbackResponseDto),
+      apiSend('POST', `/v1/offers/${encodeURIComponent(offerId)}/feedback`, feedback, feedbackResponseDto),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: offerKeyRoot }),
   })
 }

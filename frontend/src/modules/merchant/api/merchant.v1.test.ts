@@ -1,9 +1,17 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { V1Merchant, V1PromoCode } from '@/common/catalog-v1.ts'
+import { ApiError } from '@/common/http.ts'
 
 import { merchantDto, merchantListDto } from './merchant.dto.ts'
-import { v1MerchantsToListDto, v1MerchantToDto } from './merchant.v1.ts'
+import {
+  fetchV1MerchantDetailDto,
+  fetchV1MerchantListDto,
+  v1ApiMerchantSchema,
+  v1MerchantsToListDto,
+  v1MerchantToDto,
+  type V1ApiMerchant,
+} from './merchant.v1.ts'
 
 const MERCHANT_1: V1Merchant = {
   id: '6336e68e-dd21-41db-96a1-e0f8e01118a1',
@@ -151,5 +159,144 @@ describe('v1MerchantsToListDto', () => {
     }
     const tied = v1MerchantsToListDto([tiedMerchant, MERCHANT_2], [], { featured: true })
     expect(tied.items.map((item) => item.name)).toEqual(['Alpha Shop', 'Beta Shop'])
+  })
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+describe('live /api/v1/merchants endpoints', () => {
+  const LIVE_MERCHANT: V1ApiMerchant = {
+    id: '6336e68e-dd21-41db-96a1-e0f8e01118a1',
+    slug: '6336e68e-dd21-41db-96a1-e0f8e01118a1',
+    name: 'Самокат',
+    site_url: 'https://samokat.ru/',
+    description: 'Доставка продуктов за 15 минут',
+    logo_url: '/brands/samokat.svg',
+    category: 'Еда и продукты',
+    category_slug: 'food',
+    offer_count: 4,
+    featured: true,
+    updated_at: '2026-12-12T10:00:00Z',
+    how_to_apply: ['Соберите корзину', 'Введите промокод'],
+    faq: [{ question: 'Суммируются ли коды?', answer: 'Нет, один код на заказ.' }],
+    last_working_code_at: '2026-12-10T08:30:00Z',
+    verification_enabled: true,
+  }
+
+  const DISABLED_MERCHANT: V1ApiMerchant = {
+    id: '11111111-1111-4111-8111-111111111111',
+    name: 'Cloudflare',
+    site_url: 'https://www.cloudflare.com/',
+    logo_url: '',
+    category_slug: 'free/hosting',
+    offer_count: 1,
+    featured: false,
+    updated_at: null,
+    how_to_apply: [],
+    faq: [],
+    last_working_code_at: null,
+    verification_enabled: false,
+    verification_message: 'Проверка временно недоступна',
+  }
+
+  it('paginates GET /api/v1/merchants with category and featured params without calling /v1/promocodes', async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            items: [LIVE_MERCHANT],
+            limit: 100,
+            offset: 0,
+            has_more: true,
+            total: 2,
+          }),
+          { status: 200 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            items: [DISABLED_MERCHANT],
+            limit: 100,
+            offset: 100,
+            has_more: false,
+            total: 2,
+          }),
+          { status: 200 },
+        ),
+      )
+    vi.stubGlobal('fetch', fetchMock)
+
+    const list = merchantListDto.parse(await fetchV1MerchantListDto({ category: 'food', featured: true }))
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+
+    const firstUrl = new URL(String(fetchMock.mock.calls[0]?.[0]), 'http://localhost:3000')
+    expect(firstUrl.pathname).toBe('/api/v1/merchants')
+    expect(firstUrl.searchParams.get('category')).toBe('food')
+    expect(firstUrl.searchParams.get('featured')).toBe('true')
+    expect(firstUrl.searchParams.get('limit')).toBe('100')
+
+    expect(list).toEqual({
+      total: 2,
+      items: [
+        {
+          slug: LIVE_MERCHANT.id,
+          name: 'Самокат',
+          logo_url: '/brands/samokat.svg',
+          category: 'Еда и продукты',
+          category_slug: 'food',
+          offer_count: 4,
+          featured: true,
+        },
+        {
+          slug: DISABLED_MERCHANT.id,
+          name: 'Cloudflare',
+          logo_url: null,
+          category: 'Бесплатно › Хостинг',
+          category_slug: 'free/hosting',
+          offer_count: 1,
+          featured: false,
+        },
+      ],
+    })
+  })
+
+  it('maps GET /api/v1/merchants/{id} profile fields and guards non-UUID slugs with 404 before fetch', async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(JSON.stringify(LIVE_MERCHANT), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify(DISABLED_MERCHANT), { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(fetchV1MerchantDetailDto('unknown-shop')).rejects.toBeInstanceOf(ApiError)
+    await expect(fetchV1MerchantDetailDto('samokat')).rejects.toMatchObject({ name: 'ApiError', status: 404 })
+    expect(fetchMock).not.toHaveBeenCalled()
+
+    expect(v1ApiMerchantSchema.parse(LIVE_MERCHANT).id).toBe(LIVE_MERCHANT.id)
+
+    const detail = merchantDto.parse(await fetchV1MerchantDetailDto(LIVE_MERCHANT.id))
+    expect(detail).toEqual({
+      slug: LIVE_MERCHANT.id,
+      name: 'Самокат',
+      logo_url: '/brands/samokat.svg',
+      site_url: 'https://samokat.ru/',
+      description: 'Доставка продуктов за 15 минут',
+      category: 'Еда и продукты',
+      category_slug: 'food',
+      updated_at: '2026-12-12T10:00:00Z',
+      how_to_apply: ['Соберите корзину', 'Введите промокод'],
+      faq: [{ question: 'Суммируются ли коды?', answer: 'Нет, один код на заказ.' }],
+      last_working_code_at: '2026-12-10T08:30:00Z',
+      verification_enabled: true,
+      verification_message: null,
+    })
+
+    const disabledDetail = merchantDto.parse(await fetchV1MerchantDetailDto(DISABLED_MERCHANT.id))
+    expect(disabledDetail.logo_url).toBeNull()
+    expect(disabledDetail.verification_enabled).toBe(false)
+    expect(disabledDetail.verification_message).toBe('Проверка временно недоступна')
   })
 })

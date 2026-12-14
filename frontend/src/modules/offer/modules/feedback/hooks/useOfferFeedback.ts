@@ -6,7 +6,7 @@ import { toast } from '@/common/ui/Toast/index.ts'
 
 import type { FailReason, FeedbackRequest, FeedbackResponse } from '../api/feedback.dto.ts'
 import { feedbackMutationOptions } from '../api/feedback.mutations.ts'
-import { FAIL_REASON_LABELS, type FailReasonInput } from '../model/reasons.ts'
+import { FAIL_REASON_LABELS, formatFeedbackError, type FailReasonInput } from '../model/reasons.ts'
 
 export type OfferFeedbackState = 'idle' | 'sent-success' | 'sent-fail'
 
@@ -73,6 +73,11 @@ export function useOfferFeedback(
         logger.error('OfferFeedback onSubmitted failed', { error })
       }
     },
+    onError: (err, variables) => {
+      if (variables.verdict === 'worked') {
+        toast.error(formatFeedbackError(err))
+      }
+    },
     onSettled: () => {
       submittingRef.current = false
     },
@@ -130,7 +135,7 @@ export function useOfferFeedback(
     reasonLabel: reason === null ? null : FAIL_REASON_LABELS[reason],
     sheetOpen,
     pending: mutation.isPending,
-    error: mutation.isError ? 'Не удалось отправить. Попробуйте ещё раз.' : null,
+    error: mutation.isError ? formatFeedbackError(mutation.error) : null,
     setSheetOpen,
     submitWorked,
     submitFailed,

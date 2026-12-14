@@ -28,6 +28,11 @@ async function loginAsDemoAdmin(page: Page): Promise<void> {
   await page.getByRole('heading', { name: 'Магазины', level: 1 }).waitFor()
 }
 
+async function loginAsDemoEditor(page: Page): Promise<void> {
+  await page.getByLabel('Bearer-токен').fill('demo-editor-token')
+  await page.getByRole('button', { name: 'Войти в панель' }).click()
+}
+
 export const scenarios: Scenario[] = [
   { name: 'home', path: '/' },
   { name: 'merchant', path: '/m/samokat' },
@@ -91,6 +96,62 @@ export const scenarios: Scenario[] = [
       await page.getByRole('button', { name: 'Войти в панель' }).click()
       await page.getByText('SAMOKAT300', { exact: true }).waitFor()
       await page.getByRole('button', { name: 'Редактировать', exact: true }).first().click()
+      await page.getByRole('dialog').waitFor()
+    },
+  },
+  {
+    name: 'offer-feedback-sheet',
+    path: '/m/samokat/o/o1',
+    steps: async (page) => {
+      await page.getByRole('button', { name: 'Нет', exact: true }).first().click()
+      await page.getByRole('dialog', { name: 'Что пошло не так?' }).waitFor()
+    },
+  },
+  {
+    name: 'submit-duplicate',
+    path: '/submit?m=samokat',
+    steps: async (page) => {
+      await page.getByLabel('Промокод').fill('SAMOKAT300')
+      await page.getByText(/Такой код уже есть/).waitFor()
+    },
+  },
+  {
+    name: 'admin-editor-submissions',
+    path: '/admin/merchants',
+    steps: async (page) => {
+      await loginAsDemoEditor(page)
+      await page.getByRole('heading', { name: 'Заявки на модерацию', level: 1 }).waitFor()
+      await page.locator('tr:visible, article:visible').filter({ hasText: 'PERSONAL999' }).first().waitFor()
+    },
+  },
+  {
+    name: 'admin-publish-submission-drawer',
+    path: '/admin/submissions',
+    steps: async (page) => {
+      await loginAsDemoEditor(page)
+      const row = page.locator('tr:visible, article:visible').filter({ hasText: 'SELECTEL2027' }).first()
+      await row.waitFor()
+      await row.getByRole('button', { name: 'Опубликовать', exact: true }).click()
+      await page.getByRole('dialog').waitFor()
+    },
+  },
+  {
+    name: 'admin-offers-editor',
+    path: '/admin/offers',
+    steps: async (page) => {
+      await loginAsDemoEditor(page)
+      await page.getByRole('heading', { name: 'Офферы каталога', level: 1 }).waitFor()
+      await page.locator('tr:visible, article:visible').filter({ hasText: 'SAMOKAT300' }).first().waitFor()
+    },
+  },
+  {
+    name: 'admin-manual-check-drawer',
+    path: '/admin/offers',
+    steps: async (page) => {
+      await loginAsDemoEditor(page)
+      const row = page.locator('tr:visible, article:visible').filter({ hasText: 'SAMOKAT300' }).first()
+      await row.waitFor()
+      await row.getByRole('button', { name: 'Ручная проверка', exact: true }).click()
       await page.getByRole('dialog').waitFor()
     },
   },

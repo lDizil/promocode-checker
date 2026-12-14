@@ -66,9 +66,9 @@ export function SearchPage({ query, now, filters: search, onFiltersChange }: Sea
   const offersView = viewOffers(results.offers, filters)
   const filtered = activeFilterCount(filters) > 0
 
-  const merchantCount = results.merchants.length
+  const merchantCount = results.merchantsTotal ?? results.merchants.length
   const offerCount = offersView.totalActive
-  const hasAnything = merchantCount > 0 || results.offers.length > 0
+  const hasAnything = results.merchants.length > 0 || results.offers.length > 0
 
   return (
     <>

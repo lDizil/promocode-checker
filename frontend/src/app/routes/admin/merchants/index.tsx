@@ -1,7 +1,7 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { createFileRoute, redirect } from '@tanstack/react-router'
 import { z } from 'zod'
 
-import { adminMerchantVisibilityDto, type AdminMerchantsSearchParams } from '@/modules/admin/index.ts'
+import { adminMerchantVisibilityDto, adminQueries, type AdminMerchantsSearchParams } from '@/modules/admin/index.ts'
 import { AdminMerchantsPage } from '@/pages/admin-merchants.tsx'
 
 const searchSchema = z.object({
@@ -15,6 +15,12 @@ export const Route = createFileRoute('/admin/merchants/')({
   validateSearch: (raw): AdminMerchantsSearchParams => {
     const parsed = searchSchema.safeParse(raw)
     return parsed.success ? parsed.data : {}
+  },
+  beforeLoad: async ({ context: { queryClient } }) => {
+    const session = await queryClient.ensureQueryData(adminQueries.session())
+    if (session.authenticated && session.role === 'editor') {
+      throw redirect({ to: '/admin/submissions', replace: true })
+    }
   },
   head: () => ({
     meta: [{ title: 'Магазины · Админка — Рабочий код' }, { name: 'robots', content: 'noindex, nofollow' }],

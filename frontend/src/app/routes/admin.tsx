@@ -1,4 +1,4 @@
-import { createFileRoute, Outlet } from '@tanstack/react-router'
+import { createFileRoute, Navigate, Outlet, useRouterState } from '@tanstack/react-router'
 
 import { Skeleton } from '@/common/ui/Skeleton/index.ts'
 import { adminQueries, AdminShell, useAdminLogout, useAdminSession } from '@/modules/admin/index.ts'
@@ -17,6 +17,7 @@ export const Route = createFileRoute('/admin')({
 function AdminLayoutRoute() {
   const sessionQuery = useAdminSession()
   const logoutMutation = useAdminLogout()
+  const pathname = useRouterState({ select: (state) => state.location.pathname })
   const session = sessionQuery.data
 
   if (sessionQuery.isPending && !session) {
@@ -38,9 +39,15 @@ function AdminLayoutRoute() {
     )
   }
 
+  const isAdminOnlyMerchantsPath = pathname === '/admin/merchants' || pathname.startsWith('/admin/merchants/')
+  if (session.role === 'editor' && isAdminOnlyMerchantsPath) {
+    return <Navigate to="/admin/submissions" replace />
+  }
+
   return (
     <AdminShell
       principal={session.principal}
+      role={session.role}
       loggingOut={logoutMutation.isPending}
       onLogout={() => logoutMutation.mutate()}
     >

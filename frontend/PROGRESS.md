@@ -1,34 +1,36 @@
-# PROGRESS — фронтенд (BR-821, часть 1)
+# PROGRESS — фронтенд (BR-820 + BR-821, часть 2)
 
-YouTrack: BR-821 «Сделать базовый интерфейс админки на фронтенде» (`В разработке`), ветка `BR-821-admin-merchants-ui` (от `origin/main` `e58e575`).
+YouTrack: `BR-820` «Подключить отзывы, отправку кодов, поиск и модерацию на фронтенде» и `BR-821` «Сделать базовый интерфейс админки на фронтенде» (`В разработке`), ветка `BR-820-reviews-submissions-admin` (от `origin/main` `9f2ef712`).
 
 ## State
 
-- Завершены и влиты в `main`: `BR-786`, `BR-813`, `BR-805`, `BR-787` (подключение каталога к v1 API) и бэкенд `BR-814` (админка магазинов и DB-backed RBAC).
-- Поддержаны новые поля публичного API из `BR-814` (`verification_enabled`, `verification_message`) в `common/catalog-v1.ts`, `merchant`, `offer`, `OfferCard`, `pages/merchant.tsx` и `pages/offer.tsx` («Проверка временно недоступна» без стирания `latest_check`).
-- Расширен `common/ui`: добавлены `Switch` (`@ui-sdk/react/switch`) и `AlertDialog` (`@ui-sdk/react/alert-dialog`) со сторис и a11y-тестами; расширены `Button` (`variant="danger"`, `loading`), `TextField` (`password`, `datetime-local`, `autoComplete`), `Tag` (`warning`, `neutral`), `Drawer` (`size="md"`), `Icon/icons.ts`.
-- Реализован модуль `modules/admin/` по FEOD:
-  - BFF на `createServerFn` (`admin.functions.ts`) с `HttpOnly; SameSite=Strict; Path=/` cookie `admin_token` и проксированием `Authorization: Bearer` к `API_ORIGIN` (публичный `api-proxy.ts` остался строго `GET`/`HEAD`); для `VITE_STATIC_DEMO=on` (GitHub Pages) — клиентский in-memory MSW fallback (`admin.api.ts`).
-  - Строгие Zod-схемы (`admin.dto.ts`), чистые модели и diff-патч-билдеры (`admin.ts`, `merchant-patch.ts`, `promocode-patch.ts`) с unit-тестами, stateful MSW-моки (`admin.mocks.ts`) с демо-токенами `demo-admin-token` / `demo-editor-token`.
-  - Отдельный `AdminShell` (`noindex, nofollow`, без публичного поиска/футера, декларативный `ADMIN_NAV` с заделом под `BR-817`), экран входа (`AdminLoginCard`), таблица/карточки магазинов (`AdminMerchantsTable` + `AdminMerchantsToolbar`), подтверждение архивации по названию (`ArchiveMerchantDialog`), карточка магазина (`MerchantEditForm`, `PromoCodeList`, `PromoCodeEditDrawer` + подтверждение скрытия промокода).
-- Пройдены `oxfmt --check`, `tsc --noEmit`, `oxlint` (0 ошибок/предупреждений, 345 файлов), `lint:tokens` (259 файлов), `pnpm test` (15 файлов, 96 тестов), `pnpm test:stories` (64 файла, 322 теста, axe a11y + геометрия), `pnpm test:verify` (28/28), `pnpm build` и `pnpm build:pages`.
-- Пройдены живая проверка в изолированном браузере (`chrome-devtools` MCP) и 12-шаговый E2E против реального Go API + PostgreSQL 18 + production Nitro SSR (403 для `editor` JWT, вход `admin` JWT с `HttpOnly` cookie, перезагрузка с сохранением сессии, kill-switch с отражением «Проверка временно недоступна» на `/m/<id>`, `PATCH` магазина 204, `PATCH`/`DELETE` промокода 204, архивация 200 -> read-only и 404 на витрине, выход).
-- Пройдена визуальная и геометрическая проверка `pnpm verify:ui --base origin/main` (16 сценариев, 62 снимка; 0 регрессий на 11 публичных экранах; проверены 5 новых сценариев админки в Light/Dark × Mobile/Desktop).
+- Завершены и влиты в `main`: `BR-786`, `BR-813`, `BR-805`, `BR-787`, `BR-814`, `BR-815`, `BR-816`, `BR-817`, `BR-818`, `BR-819` и первая часть `BR-821` (`9f2ef712`).
+- Реализована полная интеграция публичной витрины с живым API v1 (`BR-820`):
+  - включены `apiFeatures = { feedback: true, submissions: true }`, расширен `ApiError` (`serverMessage`, `retryAfterSeconds` + `Retry-After`) и изолирован проброс `pc_guest` при SSR-чтениях и same-origin мутациях;
+  - подключены отзывы `POST /api/v1/offers/{id}/feedback` с `FailReasonSheet`, идемпотентным «Изменить», русскими сообщениями для `409`/`429`/`503` и маппингом enum-причин бэкенда (`formatFailReasonLabel`), а также форма `/submit` (`POST /api/v1/submissions`, `GET /api/v1/offers/check-duplicate`) с поддержкой UUID-магазинов и непривязанного `merchant_name`;
+  - в режиме `!isMockApi` каталог, бесплатные программы (`free`), карточки магазинов/офферов, `erid`, 5-й тип источника `user_forward` и поиск/подсказки полностью переведены на `/api/v1/merchants*`, `/api/v1/offers*`, `/api/v1/search` и `/api/v1/search/suggest` со строгими OpenAPI Zod-схемами и защитой `!isV1Uuid -> 404` (ветки MSW сохранены без регрессий).
+- Реализована вторая часть веб-интерфейса админки (`BR-821` поверх `BR-817`):
+  - двухшаговая rate-limit-safe классификация ролей `editor` / `admin` в BFF (`HttpOnly; SameSite=Strict` cookies `admin_token` + `admin_role`), редирект `editor` с `/admin` и `/admin/merchants*` на `/admin/submissions` до монтирования `AdminBearer`-запросов (0 ответов `403`);
+  - очередь модерации `/admin/submissions` с фильтрами, предупреждением по эвристике персональных кодов (`ADR-02`), `PublishSubmissionDrawer` (`forbidPersonal`, `ad_marking`, встроенный `CreateMerchantDrawer` с автоподстановкой нового магазина) и `RejectSubmissionDialog` (с обработкой `409`);
+  - раздел `/admin/offers` для `editor` и `admin`, `CreateOfferDrawer` (все 8 `OfferType`, условия `free`-программ, источники, ОРД/`erid`) и `ManualCheckDrawer` (`POST /api/v1/admin/offers/{id}/checks/manual`) на `/admin/offers` и в карточке магазина.
+- Добавлены 6 новых сценариев в `scripts/verify/scenarios.ts` (`offer-feedback-sheet`, `submit-duplicate`, `admin-editor-submissions`, `admin-publish-submission-drawer`, `admin-offers-editor`, `admin-manual-check-drawer`).
+- Пройдены `pnpm format:check`, `pnpm typecheck`, `pnpm lint --deny-warnings`, `pnpm lint:tokens`, `pnpm test` (20 файлов, 124 теста), `pnpm test:verify`, `pnpm test:stories` (71 файл, 337 тестов browser + axe + геометрия), `pnpm build:pages`, `pnpm build` и `go test ./...`.
+- Пройдена сверка `pnpm verify:ui --base origin/main` (22 сценария, 86 снимков: 0 отличий на всех 13 публичных сценариях витрины, проверены все экраны и панели админки в Light/Dark × 390×844 и 1440×900) и полный живой Playwright E2E против Go API + PostgreSQL 18 + production Nitro SSR (`VITE_API_MOCKS=off`, 0 ошибок консоли/страницы, 0 ответов `403` под `editor`).
 
 ## Next step
 
-- Создать GitHub Issue `[BR-821]` (локально `gh` не авторизован), закоммитить ветку `BR-821-admin-merchants-ui` с префиксом `BR-821:` и открыть PR в `main`.
-- После merge оставить `BR-821` в `В разработке` до готовности бэкенда `BR-817` (очередь `submissions`, создание магазинов/кодов, ручная проверка `manual`).
+- Открыть PR ветки `BR-820-reviews-submissions-admin` в `main` (после пуша по запросу пользователя), связав с задачами `BR-820` и `BR-821` в YouTrack и зеркальными GitHub Issues.
+- После реализации публичного API on-demand проверок (`POST /api/v1/checks`, Фаза 5) добавить пользовательский сценарий «Проверить код» на витрине.
 
 ## Known issues
 
-- У бэкенда пока нет `/auth/me` и read-only `StaffBearer`-ручек — вход в `/admin` проверяется через `GET /api/v1/admin/merchants?limit=1` (роль `admin`), для `editor` показывается понятное сообщение о нехватке прав до `BR-817`.
-- `GET /api/v1/promocodes?merchant_id=<id>` читает `public_promo_codes`, поэтому у скрытого или архивного магазина список кодов недоступен — UI показывает явную подсказку со счётчиком `promo_code_count` из БД.
-- `@custom-media` не используется: Lightning CSS компилирует каждый CSS Module отдельно; брейкпоинт — литерал `(width >= 1024px)`.
-- `oxfmt` 0.x и `jsPlugins` oxlint в alpha — версии зафиксированы точно.
+- У бэкенда нет отдельной ручки `/api/v1/auth/me`: роль сессии определяется при входе через `GET /api/v1/admin/submissions?limit=1` (`StaffBearer`) и один проверочный запрос `GET /api/v1/admin/merchants?limit=1` (`AdminBearer`), после чего кэшируется в `HttpOnly` cookie `admin_role`, чтобы `editor` не расходовал лимит `AuthFailIPPolicy` на `403`.
+- Публичный `GET /api/v1/promocodes?merchant_id=<id>` читает `public_promo_codes`, поэтому для скрытых и архивных магазинов список кодов в карточке `/admin/merchants/$merchantId` остаётся скрыт с пояснением и счётчиками из БД.
+- `@custom-media` не используется из-за изолированной компиляции CSS Modules в Lightning CSS; десктопный брейкпоинт фиксируется литералом `(width >= 1024px)`.
+- Версии `oxfmt` 0.x и `jsPlugins` oxlint зафиксированы точно.
 
 ## Rejected
 
-- Хранение админского Bearer-токена в `localStorage`/`sessionStorage` и открытие мутаций/Authorization на публичном `api-proxy.ts`: выбран TanStack Start BFF + `HttpOnly` cookie.
-- Отображение неактивных заглушек «Скоро» для `BR-817` в меню админки: оставлен чистый UI с декларативным `ADMIN_NAV` под расширение.
-- Размытие архивных строк через CSS `opacity`: снижает контраст `text-muted` ниже WCAG 4.5:1 (поймано axe); заменено токенным фоном и бейджем «В архиве».
+- Пробинг `GET /api/v1/admin/merchants?limit=1` на каждый SSR-запрос роли `editor`: вызывает повторяющиеся `403` и бьёт в `AuthFailIPPolicy`; заменено сохранением `admin_role` в `HttpOnly` cookie с проверкой `editor` только через `StaffBearer`.
+- Проксирование staff/admin мутаций через публичный `api-proxy.ts` или хранение JWT в `localStorage`: сохранён изолированный BFF на TanStack Start server functions + `HttpOnly` cookies, а `api-proxy.ts` пропускает только публичные `GET`/`HEAD` и гостевые `POST` (`/api/v1/guest/session`, `/api/v1/submissions`, `/api/v1/offers/{id}/feedback`).
+- Фоновые тосты для ошибок голосования в `FailReasonSheet` и CSS `opacity`-затемнение карточек в админке: оставлены inline `role="alert"` внутри открытого шита и высококонтрастные токенные бейджи (WCAG AA).

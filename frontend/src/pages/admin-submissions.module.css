@@ -1,0 +1,28 @@
+.page {
+  display: grid;
+  gap: var(--space-5);
+  max-inline-size: 1180px;
+}
+
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.titleBlock {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.subtitle {
+  margin: 0;
+  color: var(--color-text-muted);
+}
+
+.skeletons {
+  display: grid;
+  gap: var(--space-2);
+}

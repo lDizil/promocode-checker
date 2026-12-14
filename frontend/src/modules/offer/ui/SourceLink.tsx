@@ -19,22 +19,25 @@ function label({ kind, name }: SourceLinkProps['source']): string {
       return 'Источник: сайт магазина'
     case 'user_submission':
       return 'Источник: прислал пользователь'
+    case 'user_forward':
+      return `Источник: переслал пользователь${name ? ` ${name}` : ''}`
   }
 }
 
 /** DESIGN_SPEC 3.17: caption source line; opens the source page in a new tab. */
 export function SourceLink({ source, className }: SourceLinkProps) {
+  const url = source.url || null
   const content = (
     <>
       {label(source)}
-      {source.url && <Icon icon={icons.ExternalLink} size={12} className={styles.icon} />}
+      {url && <Icon icon={icons.ExternalLink} size={12} className={styles.icon} />}
     </>
   )
 
   return (
     <p className={[styles.root, className].filter(Boolean).join(' ')}>
-      {source.url ? (
-        <a className={styles.link} href={source.url} target="_blank" rel="noreferrer">
+      {url ? (
+        <a className={styles.link} href={url} target="_blank" rel="noreferrer">
           {content}
         </a>
       ) : (

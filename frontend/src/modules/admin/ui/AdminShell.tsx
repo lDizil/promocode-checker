@@ -10,24 +10,27 @@ import { Tag } from '@/common/ui/Tag/index.ts'
 import { ThemeToggle, type ThemeValue } from '@/common/ui/ThemeToggle/index.ts'
 import { useThemePreference } from '@/modules/theme/index.ts'
 
-import type { AdminPrincipal } from '../api/admin.dto.ts'
-import { formatAdminDateTime } from '../model/admin.ts'
-import { ADMIN_NAV } from './admin-nav.ts'
+import type { AdminPrincipal, AdminRole } from '../api/admin.dto.ts'
+import { ADMIN_ROLE_LABELS, formatAdminDateTime } from '../model/admin.ts'
+import { getAdminHomeRoute, getAdminNavForRole } from './admin-nav.ts'
 import styles from './AdminShell.module.css'
 
 export interface AdminShellProps {
   children: ReactNode
   principal?: AdminPrincipal | null
+  role?: AdminRole | null
   onLogout?: () => void
   loggingOut?: boolean
 }
 
 function SessionSummary({
   principal,
+  role,
   onLogout,
   loggingOut,
 }: {
   principal: AdminPrincipal
+  role: AdminRole
   onLogout?: () => void
   loggingOut?: boolean
 }) {
@@ -36,13 +39,16 @@ function SessionSummary({
     principal.kind === 'jwt'
       ? principal.expiresAt
         ? `До ${formatAdminDateTime(new Date(principal.expiresAt))}`
-        : 'JWT · роль admin'
-      : 'Break-glass · роль admin'
+        : `JWT · роль ${role}`
+      : `Break-glass · роль ${role}`
 
   return (
     <div className={styles.sessionCard}>
       <div className={styles.sessionMeta}>
-        <span className={`text-caption ${styles.sessionLabel}`}>Активная сессия</span>
+        <div className={styles.sessionHeaderRow}>
+          <span className={`text-caption ${styles.sessionLabel}`}>Активная сессия</span>
+          <Tag tone={role === 'admin' ? 'partner' : 'merchant'}>{ADMIN_ROLE_LABELS[role]}</Tag>
+        </div>
         <span className={`text-body-sm-strong ${styles.sessionSubject}`} title={title}>
           {title}
         </span>
@@ -57,10 +63,14 @@ function SessionSummary({
   )
 }
 
-export function AdminShell({ children, principal, onLogout, loggingOut = false }: AdminShellProps) {
+export function AdminShell({ children, principal, role, onLogout, loggingOut = false }: AdminShellProps) {
   const [theme, saveTheme] = useThemePreference()
   const [menuOpen, setMenuOpen] = useState(false)
   const pathname = useRouterState({ select: (state) => state.location.pathname })
+
+  const activeRole: AdminRole = role ?? 'admin'
+  const homeTo = principal ? getAdminHomeRoute(activeRole) : '/admin'
+  const visibleNav = getAdminNavForRole(activeRole)
 
   const changeTheme = (next: ThemeValue) => {
     void saveTheme(next)
@@ -68,7 +78,7 @@ export function AdminShell({ children, principal, onLogout, loggingOut = false }
 
   const navLinks = (size: 'md' | 'lg', onNavigate?: () => void) => (
     <nav className={styles.nav} aria-label="Разделы админки">
-      {ADMIN_NAV.map((item) => {
+      {visibleNav.map((item) => {
         const active = pathname === item.to || pathname.startsWith(`${item.to}/`)
         return (
           <NavItem
@@ -96,14 +106,17 @@ export function AdminShell({ children, principal, onLogout, loggingOut = false }
         <aside className={styles.sidebar} aria-label="Навигация админки">
           <div className={styles.sidebarBrand}>
             <Logo
-              href="/admin/merchants"
+              href={homeTo}
               renderLink={(props) => (
-                <Link {...props} to="/admin/merchants">
+                <Link {...props} to={homeTo}>
                   {props.children}
                 </Link>
               )}
             />
-            <Tag tone="partner">Админка</Tag>
+            <div className={styles.brandBadges}>
+              <Tag tone="partner">Админка</Tag>
+              {principal && <Tag tone={activeRole === 'admin' ? 'neutral' : 'merchant'}>{activeRole}</Tag>}
+            </div>
           </div>
 
           {principal && <div className={styles.sidebarNav}>{navLinks('md')}</div>}
@@ -113,7 +126,9 @@ export function AdminShell({ children, principal, onLogout, loggingOut = false }
               <Icon icon={icons.ArrowLeft} size={16} />
               <span>На сайт</span>
             </Link>
-            {principal && <SessionSummary principal={principal} onLogout={onLogout} loggingOut={loggingOut} />}
+            {principal && (
+              <SessionSummary principal={principal} role={activeRole} onLogout={onLogout} loggingOut={loggingOut} />
+            )}
           </div>
         </aside>
 
@@ -121,9 +136,9 @@ export function AdminShell({ children, principal, onLogout, loggingOut = false }
           <header className={styles.header}>
             <div className={styles.headerBrand}>
               <Logo
-                href="/admin/merchants"
+                href={homeTo}
                 renderLink={(props) => (
-                  <Link {...props} to="/admin/merchants">
+                  <Link {...props} to={homeTo}>
                     {props.children}
                   </Link>
                 )}
@@ -158,9 +173,9 @@ export function AdminShell({ children, principal, onLogout, loggingOut = false }
         <div className={styles.drawerTop}>
           <div className={styles.headerBrand}>
             <Logo
-              href="/admin/merchants"
+              href={homeTo}
               renderLink={(props) => (
-                <Link {...props} to="/admin/merchants" onClick={() => setMenuOpen(false)}>
+                <Link {...props} to={homeTo} onClick={() => setMenuOpen(false)}>
                   {props.children}
                 </Link>
               )}
@@ -185,6 +200,7 @@ export function AdminShell({ children, principal, onLogout, loggingOut = false }
           {principal && (
             <SessionSummary
               principal={principal}
+              role={activeRole}
               onLogout={() => {
                 setMenuOpen(false)
                 onLogout?.()

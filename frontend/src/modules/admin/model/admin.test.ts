@@ -1,14 +1,28 @@
 import { describe, expect, it } from 'vitest'
 
-import { adminMerchantDto, adminMerchantPageDto } from '../api/admin.dto.ts'
 import {
+  adminLoginResultDto,
+  adminMerchantDto,
+  adminMerchantPageDto,
+  adminOfferDto,
+  adminSessionDto,
+  adminSubmissionDto,
+} from '../api/admin.dto.ts'
+import { adminMerchantFixtures, adminOfferFixtures, adminSubmissionFixtures } from '../api/admin.mocks.ts'
+import { getAdminHomeRoute, getAdminNavForRole } from '../ui/admin-nav.ts'
+import {
+  OFFER_SOURCE_KIND_LABELS,
   canMutateMerchant,
   extractJwtCookieMaxAgeSeconds,
+  formatAdminOfferValue,
   getGlobalFlagOverrides,
   isArchivedMerchant,
+  isFreeOfferType,
   normalizeTokenInput,
   parsePrincipalHint,
   toAdminMerchant,
+  toAdminOffer,
+  toAdminSubmission,
 } from './admin.ts'
 
 function encodeBase64UrlJson(obj: Record<string, unknown>): string {
@@ -19,7 +33,7 @@ function makeFakeJwt(payload: Record<string, unknown>): string {
   return `${encodeBase64UrlJson({ alg: 'HS256', typ: 'JWT' })}.${encodeBase64UrlJson(payload)}.signature`
 }
 
-describe('admin model & token helpers', () => {
+describe('admin model, RBAC & OpenAPI DTO mappers', () => {
   it('normalizes token input and strips accidental Bearer prefix', () => {
     expect(normalizeTokenInput('  demo-token  ')).toBe('demo-token')
     expect(normalizeTokenInput('Bearer   my.jwt.token  ')).toBe('my.jwt.token')
@@ -59,6 +73,31 @@ describe('admin model & token helpers', () => {
     expect(extractJwtCookieMaxAgeSeconds(expiredJwt, now)).toBe(0)
 
     expect(extractJwtCookieMaxAgeSeconds('static-token', now)).toBeUndefined()
+  })
+
+  it('validates role-aware session/login DTOs and filters navigation by admin vs editor role', () => {
+    const editorSession = adminSessionDto.parse({
+      authenticated: true,
+      role: 'editor',
+      principal: { kind: 'static' },
+    })
+    expect(editorSession.authenticated && editorSession.role).toBe('editor')
+
+    const adminLogin = adminLoginResultDto.parse({
+      ok: true,
+      role: 'admin',
+      principal: { kind: 'jwt', subject: 'boss@catalog.ru', expiresAt: null },
+    })
+    expect(adminLogin.ok && adminLogin.role).toBe('admin')
+
+    expect(getAdminHomeRoute('admin')).toBe('/admin/merchants')
+    expect(getAdminHomeRoute('editor')).toBe('/admin/submissions')
+    expect(getAdminNavForRole('admin').map((item) => item.to)).toEqual([
+      '/admin/merchants',
+      '/admin/submissions',
+      '/admin/offers',
+    ])
+    expect(getAdminNavForRole('editor').map((item) => item.to)).toEqual(['/admin/submissions', '/admin/offers'])
   })
 
   it('maps AdminMerchantDto strictly and detects global flag overrides vs archived state', () => {
@@ -114,5 +153,32 @@ describe('admin model & token helpers', () => {
         has_more: false,
       }),
     ).toThrow(/Unrecognized key/i)
+  })
+
+  it('strictly validates all mock fixtures against OpenAPI AdminMerchant, AdminSubmission, and Offer schemas', () => {
+    const merchants = adminMerchantFixtures().map((dto) => toAdminMerchant(adminMerchantDto.parse(dto)))
+    expect(merchants).toHaveLength(5)
+
+    const submissions = adminSubmissionFixtures().map((dto) => toAdminSubmission(adminSubmissionDto.parse(dto)))
+    expect(submissions).toHaveLength(3)
+    expect(submissions.some((s) => s.isPersonalSuspected && s.personalFlagReason !== null)).toBe(true)
+    expect(submissions.some((s) => s.merchantId === null)).toBe(true)
+
+    const offers = adminOfferFixtures().map((dto) => toAdminOffer(adminOfferDto.parse(dto)))
+    expect(offers.length).toBeGreaterThanOrEqual(6)
+
+    const eridOffer = offers.find((o) => o.adMarking !== null)
+    expect(eridOffer?.adMarking?.erid).toBe('2VtzqvX9Samokat2026')
+
+    const forwardedOffer = offers.find((o) => o.source?.kind === 'user_forward')
+    expect(forwardedOffer).toBeDefined()
+    expect(OFFER_SOURCE_KIND_LABELS.user_forward).toBe('Переслал пользователь')
+
+    const disabledVerOffer = offers.find((o) => !o.verificationEnabled)
+    expect(disabledVerOffer?.verificationMessage).toBe('Проверка временно недоступна')
+
+    const freeOffer = offers.find((o) => isFreeOfferType(o.type))
+    expect(freeOffer?.type).toBe('free_credit')
+    expect(freeOffer && formatAdminOfferValue(freeOffer.value)).toBe('4 000 ₽ на 60 дней')
   })
 })

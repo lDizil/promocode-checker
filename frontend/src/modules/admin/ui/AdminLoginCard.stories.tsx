@@ -28,12 +28,21 @@ export const Default = meta.story({
   },
 })
 
+export const EditorDemoLogin = meta.story({
+  play: async ({ canvas, userEvent }) => {
+    onSubmit.mockClear()
+    await userEvent.click(canvas.getByRole('button', { name: 'Подставить editor' }))
+    await userEvent.click(canvas.getByRole('button', { name: 'Войти в панель' }))
+    await expect(onSubmit).toHaveBeenCalledWith('demo-editor-token')
+  },
+})
+
 export const ForbiddenRole = meta.story({
   args: {
-    error: 'Недостаточно прав: для входа в админку требуется роль admin (режим editor откроется в BR-817)',
+    error: 'Недостаточно прав: для входа в панель требуется роль editor или admin',
   },
   play: async ({ canvas }) => {
-    await expect(canvas.getByRole('alert')).toHaveTextContent('требуется роль admin')
+    await expect(canvas.getByRole('alert')).toHaveTextContent('роль editor или admin')
   },
 })
 

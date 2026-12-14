@@ -137,7 +137,7 @@ export function CatalogPage({ branchSlug, now, filters: search, onFiltersChange 
 
   const branchDescription =
     !isMockApi && branch.fullSlug === 'all'
-      ? 'Проверенные промокоды с актуальными условиями в одном списке'
+      ? 'Проверенные промокоды, акции и бесплатные кредиты в одном списке'
       : branch.description
 
   return (

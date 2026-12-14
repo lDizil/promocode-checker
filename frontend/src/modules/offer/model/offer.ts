@@ -1,4 +1,5 @@
 import type { OfferDto } from '../api/offer.dto.ts'
+import { formatFailReasonLabel } from '../modules/feedback/index.ts'
 
 export type OfferType = OfferDto['type']
 export type OfferLifecycle = OfferDto['lifecycle']
@@ -69,11 +70,21 @@ export interface OfferFailReasonStat {
   count: number
 }
 
+export type OfferHistoryEventType = NonNullable<OfferDto['history'][number]['event_type']>
+
 export interface OfferHistoryItem {
   date: Date
   title: string
   description: string | null
   state: 'done' | 'current'
+  eventType?: OfferHistoryEventType
+}
+
+export interface OfferSource {
+  kind: SourceKind
+  name: string | null
+  url: string | null
+  seenAt?: Date | null
 }
 
 export interface Offer {
@@ -100,7 +111,7 @@ export interface Offer {
   history: OfferHistoryItem[]
   changedNote: string | null
   audience: OfferAudience[]
-  source: { kind: SourceKind; name: string | null; url: string | null } | null
+  source: OfferSource | null
   targetUrl: string
   adMarking: { advertiser: string; inn: string; erid: string } | null
   verification: Verification
@@ -176,16 +187,27 @@ export function toOffer(dto: OfferDto): Offer {
         }
       : null,
     howToGet: dto.how_to_get,
-    failReasons: dto.fail_reasons,
+    failReasons: dto.fail_reasons.map((item) => ({
+      reason: formatFailReasonLabel(item.reason),
+      count: item.count,
+    })),
     history: dto.history.map((item) => ({
       date: new Date(item.date),
       title: item.title,
       description: item.description,
       state: item.state,
+      ...(item.event_type !== undefined ? { eventType: item.event_type } : {}),
     })),
     changedNote: dto.changed_note,
     audience: dto.audience,
-    source: dto.source,
+    source: dto.source
+      ? {
+          kind: dto.source.kind,
+          name: dto.source.name,
+          url: dto.source.url || null,
+          ...(dto.source.seen_at !== undefined ? { seenAt: toDate(dto.source.seen_at) } : {}),
+        }
+      : null,
     targetUrl: dto.target_url,
     adMarking: dto.ad_marking,
     verification: {
@@ -201,8 +223,8 @@ export function toOffer(dto: OfferDto): Offer {
             platform: dto.verification.check_context.platform,
           }
         : null,
-      enabled: dto.verification.verification_enabled,
-      unavailableMessage: dto.verification.verification_message,
+      enabled: dto.verification_enabled ?? dto.verification.verification_enabled,
+      unavailableMessage: dto.verification_message ?? dto.verification.verification_message,
     },
     lifecycle: dto.lifecycle,
     isEnded: dto.lifecycle === 'ended' || dto.lifecycle === 'expired',

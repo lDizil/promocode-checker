@@ -1,3 +1,5 @@
+import { ApiError } from '@/common/http.ts'
+
 import type { FailReason } from '../api/feedback.dto.ts'
 
 export const ALL_FAIL_REASON_LABELS: Record<FailReason, string> = {
@@ -42,4 +44,36 @@ export const freeFailReasonOptions = FREE_REASONS.map((value) => ({ value, label
 export interface FailReasonInput {
   reason: FailReason
   comment?: string
+}
+
+export function formatFailReasonLabel(reason: string): string {
+  return Object.hasOwn(ALL_FAIL_REASON_LABELS, reason) ? ALL_FAIL_REASON_LABELS[reason as FailReason] : reason
+}
+
+export function formatFeedbackError(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.status === 409) {
+      return 'Оффер уже завершён — отзывы больше не принимаются.'
+    }
+    if (error.status === 429) {
+      const retry = error.retryAfterSeconds
+      if (retry !== undefined && retry < 60) {
+        return `Слишком много отзывов. Попробуйте через ${retry} сек.`
+      }
+      if (retry !== undefined && retry < 3600) {
+        return `Слишком много отзывов. Попробуйте через ${Math.ceil(retry / 60)} мин.`
+      }
+      return 'Слишком много отзывов. Попробуйте позже.'
+    }
+    if (error.status === 503) {
+      if (error.serverMessage === 'Проверка временно недоступна') {
+        return 'Проверка временно недоступна.'
+      }
+      return 'Сервис отзывов временно недоступен. Попробуйте позже.'
+    }
+    if (error.status === 403) {
+      return 'Не удалось подтвердить сессию. Обновите страницу и попробуйте снова.'
+    }
+  }
+  return 'Не удалось отправить. Попробуйте ещё раз.'
 }

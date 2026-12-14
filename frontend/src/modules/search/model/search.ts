@@ -15,6 +15,7 @@ export interface SearchSuggestItem {
   id: string
   title: string
   subtitle: string | null
+  merchantId?: string | null
   slug: string | null
   logoUrl: string | null
   categorySlug: string | null
@@ -32,6 +33,8 @@ export interface SearchResults {
   query: string
   merchants: MerchantSummary[]
   offers: Offer[]
+  merchantsTotal?: number
+  offersTotal?: number
 }
 
 export interface HighlightPart {
@@ -48,6 +51,7 @@ export function toSearchSuggest(dto: SearchSuggestResponseDto): SearchSuggestRes
       id: item.id,
       title: item.title,
       subtitle: item.subtitle,
+      ...(item.merchant_id !== undefined ? { merchantId: item.merchant_id } : {}),
       slug: item.slug,
       logoUrl: item.logo_url,
       categorySlug: item.category_slug,
@@ -62,6 +66,8 @@ export function toSearchResults(dto: SearchResultsDto): SearchResults {
     query: dto.query,
     merchants: dto.merchants.map(toMerchantSummary),
     offers: dto.offers.map(toOffer),
+    ...(dto.merchants_total !== undefined ? { merchantsTotal: dto.merchants_total } : {}),
+    ...(dto.offers_total !== undefined ? { offersTotal: dto.offers_total } : {}),
   }
 }
 

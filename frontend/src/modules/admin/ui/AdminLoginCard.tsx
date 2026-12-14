@@ -18,7 +18,7 @@ export interface AdminLoginCardProps {
 
 const SESSION_NOTICE: Record<'expired' | 'forbidden' | 'unavailable', string> = {
   expired: 'Предыдущая сессия истекла или была сброшена. Введите актуальный токен.',
-  forbidden: 'У прежнего токена больше нет прав администратора.',
+  forbidden: 'У прежнего токена больше нет прав доступа к панели каталога.',
   unavailable: 'Не удалось связаться с бэкендом при проверке сессии. Повторите вход позже.',
 }
 
@@ -36,7 +36,7 @@ export function AdminLoginCard({
   const submit = (event: FormEvent) => {
     event.preventDefault()
     if (token.trim() === '') {
-      setClientError('Введите Bearer-токен администратора')
+      setClientError('Введите Bearer-токен редактора или администратора')
       return
     }
     setClientError(null)
@@ -57,8 +57,8 @@ export function AdminLoginCard({
             Вход в админку
           </h1>
           <p className={`text-body-sm ${styles.subtitle}`}>
-            Введите подписанный JWT с ролью <code>admin</code> или серверный токен каталога. Токен хранится в{' '}
-            <code>HttpOnly</code> cookie и не доступен клиентским скриптам.
+            Введите подписанный JWT с ролью <code>editor</code> или <code>admin</code> либо серверный токен каталога.
+            Токен хранится в <code>HttpOnly</code> cookie и не доступен клиентским скриптам.
           </p>
         </div>
 
@@ -112,7 +112,7 @@ export function AdminLoginCard({
             <span className={`text-caption ${styles.demoTitle}`}>Локальный mock-режим</span>
             <p className={`text-body-sm ${styles.demoText}`}>
               Для проверки доступны токены <code>demo-admin-token</code> (администратор) и{' '}
-              <code>demo-editor-token</code> (проверка ошибки 403).
+              <code>demo-editor-token</code> (редактор каталога).
             </p>
             <div className={styles.demoActions}>
               <Button
@@ -129,7 +129,7 @@ export function AdminLoginCard({
               </Button>
               <Button
                 type="button"
-                variant="ghost"
+                variant="secondary"
                 size="sm"
                 disabled={pending}
                 onClick={() => {
@@ -137,7 +137,7 @@ export function AdminLoginCard({
                   setClientError(null)
                 }}
               >
-                Подставить editor (403)
+                Подставить editor
               </Button>
             </div>
           </div>
