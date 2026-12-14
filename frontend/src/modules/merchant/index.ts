@@ -5,7 +5,21 @@ export {
   type MerchantSummaryDto,
 } from './api/merchant.dto.ts'
 export { merchantQueries, type MerchantListParams } from './api/merchant.queries.ts'
-export { v1MerchantsToListDto, v1MerchantToDto } from './api/merchant.v1.ts'
+export {
+  fetchV1MerchantDetailDto,
+  fetchV1MerchantListDto,
+  v1ApiMerchantPageSchema,
+  v1ApiMerchantSchema,
+  v1ApiMerchantSummarySchema,
+  v1ApiMerchantToDto,
+  v1ApiMerchantToSummaryDto,
+  v1LogoUrlInputSchema,
+  v1MerchantsToListDto,
+  v1MerchantToDto,
+  type V1ApiMerchant,
+  type V1ApiMerchantPage,
+  type V1ApiMerchantSummary,
+} from './api/merchant.v1.ts'
 export { useMerchant } from './hooks/useMerchant.ts'
 export { useMerchants } from './hooks/useMerchants.ts'
 export { toMerchant, toMerchantSummary, type Merchant, type MerchantSummary } from './model/merchant.ts'

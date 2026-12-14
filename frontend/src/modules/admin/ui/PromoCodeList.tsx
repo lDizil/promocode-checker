@@ -14,6 +14,7 @@ export interface PromoCodeListProps {
   loading?: boolean
   onEdit: (promo: V1PromoCode) => void
   onRequestHide: (promo: V1PromoCode) => void
+  onManualCheck?: (promo: V1PromoCode) => void
 }
 
 const CUSTOMER_TEXT: Record<V1PromoCode['conditions']['customer_type'], string> = {
@@ -45,7 +46,14 @@ function formatConditionsSummary(promo: V1PromoCode): string {
   return parts.join(' · ')
 }
 
-export function PromoCodeList({ merchant, promoCodes, loading = false, onEdit, onRequestHide }: PromoCodeListProps) {
+export function PromoCodeList({
+  merchant,
+  promoCodes,
+  loading = false,
+  onEdit,
+  onRequestHide,
+  onManualCheck,
+}: PromoCodeListProps) {
   const mutable = canMutateMerchant(merchant)
 
   if (!merchant.effectiveVisible) {
@@ -120,6 +128,17 @@ export function PromoCodeList({ merchant, promoCodes, loading = false, onEdit, o
 
           {mutable && (
             <div className={styles.actions}>
+              {onManualCheck && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  icon={icons.ShieldCheck}
+                  onClick={() => onManualCheck(promo)}
+                >
+                  Ручная проверка
+                </Button>
+              )}
               <Button type="button" variant="secondary" size="sm" icon={icons.Pencil} onClick={() => onEdit(promo)}>
                 Редактировать
               </Button>

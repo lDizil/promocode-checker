@@ -1,16 +1,20 @@
 import { useState } from 'react'
 
+import { Button } from '@/common/ui/Button/index.ts'
 import { ErrorState } from '@/common/ui/EmptyState/index.ts'
+import { icons } from '@/common/ui/Icon/index.ts'
 import { Skeleton } from '@/common/ui/Skeleton/index.ts'
 import {
   ADMIN_MERCHANTS_PAGE_SIZE,
   AdminMerchantsTable,
   AdminMerchantsToolbar,
   ArchiveMerchantDialog,
+  CreateMerchantDrawer,
   isAdminApiError,
   useAdminMerchants,
   useAdminMerchantsActions,
   useAdminMerchantsFilters,
+  useCreateMerchant,
   type AdminMerchant,
   type AdminMerchantsSearchParams,
 } from '@/modules/admin/index.ts'
@@ -33,8 +37,12 @@ export function AdminMerchantsPage({ search, onSearchChange }: AdminMerchantsPag
   })
   const { pendingVisibility, pendingVerification, toggleVisibility, toggleVerification, archiveMutation } =
     useAdminMerchantsActions()
+  const createMerchantMutation = useCreateMerchant()
+
   const [archiveTarget, setArchiveTarget] = useState<AdminMerchant | null>(null)
   const [archiveError, setArchiveError] = useState<string | null>(null)
+  const [createMerchantOpen, setCreateMerchantOpen] = useState(false)
+  const [createMerchantError, setCreateMerchantError] = useState<string | null>(null)
 
   const hasFilters = Boolean(search.q?.trim() || filters.status || filters.verificationEnabled !== undefined)
 
@@ -47,6 +55,19 @@ export function AdminMerchantsPage({ search, onSearchChange }: AdminMerchantsPag
             Управление видимостью в каталоге, независимым kill-switch проверки промокодов и архивацией.
           </p>
         </div>
+
+        <Button
+          type="button"
+          variant="primary"
+          size="sm"
+          icon={icons.Plus}
+          onClick={() => {
+            setCreateMerchantError(null)
+            setCreateMerchantOpen(true)
+          }}
+        >
+          Создать магазин
+        </Button>
       </header>
 
       <AdminMerchantsToolbar
@@ -91,6 +112,28 @@ export function AdminMerchantsPage({ search, onSearchChange }: AdminMerchantsPag
           hasFilters={hasFilters}
         />
       )}
+
+      <CreateMerchantDrawer
+        open={createMerchantOpen}
+        onOpenChange={(open) => {
+          setCreateMerchantOpen(open)
+          if (!open) setCreateMerchantError(null)
+        }}
+        pending={createMerchantMutation.isPending}
+        serverError={createMerchantError}
+        onSubmit={(payload) => {
+          setCreateMerchantError(null)
+          createMerchantMutation.mutate(payload, {
+            onSuccess: () => {
+              setCreateMerchantOpen(false)
+              setCreateMerchantError(null)
+            },
+            onError: (err) => {
+              setCreateMerchantError(isAdminApiError(err) ? err.serverMessage : 'Не удалось создать магазин')
+            },
+          })
+        }}
+      />
 
       <ArchiveMerchantDialog
         merchant={archiveTarget}

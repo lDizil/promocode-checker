@@ -37,7 +37,7 @@ export const submissionQueries = {
     }).toString()
     return queryOptions({
       queryKey: keys.of('duplicate', normalizedMerchant.toLowerCase(), normalizedCode),
-      queryFn: ({ signal }) => apiGet(`/offers/check-duplicate?${qs}`, duplicateCheckDto, { signal }),
+      queryFn: ({ signal }) => apiGet(`/v1/offers/check-duplicate?${qs}`, duplicateCheckDto, { signal }),
       select: toDuplicateMatch,
     })
   },

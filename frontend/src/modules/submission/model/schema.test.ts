@@ -1,9 +1,16 @@
-import { describe, expect, it } from 'vitest'
+import { QueryClient } from '@tanstack/react-query'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { ApiError } from '@/common/http.ts'
+
+import { submitOfferMutationOptions } from '../api/submission.mutations.ts'
+import { submissionQueries } from '../api/submission.queries.ts'
 import {
   filterMerchantSuggestions,
   findMerchantSlug,
+  formatSubmissionError,
   INITIAL_SUBMISSION_VALUES,
+  resolveMerchantPrefill,
   submissionFormSchema,
   toSubmissionRequest,
   type SubmissionFormValues,
@@ -141,9 +148,138 @@ describe('merchant suggestion helpers', () => {
     expect(findMerchantSlug('Неизвестный магазин', merchants)).toBeNull()
   })
 
-  it('filters suggestions by name or slug', () => {
+  it('filters suggestions by name or slug without matching random hex substrings in UUID slugs', () => {
     expect(filterMerchantSuggestions(merchants, '')).toHaveLength(2)
     expect(filterMerchantSuggestions(merchants, 'янд').map((m) => m.slug)).toEqual(['yandex-eda'])
     expect(filterMerchantSuggestions(merchants, 'samo').map((m) => m.slug)).toEqual(['samokat'])
+
+    const uuidMerchants = [
+      { slug: '6336e68e-dd21-41db-96a1-e0f8e01118a1', name: 'Самокат' },
+      { slug: '11111111-1111-4111-8111-111111111111', name: 'Ozon' },
+    ]
+    expect(filterMerchantSuggestions(uuidMerchants, 'dd21')).toEqual([])
+    expect(filterMerchantSuggestions(uuidMerchants, 'само').map((m) => m.name)).toEqual(['Самокат'])
+    expect(filterMerchantSuggestions(uuidMerchants, '6336e68e-dd21-41db-96a1-e0f8e01118a1')).toHaveLength(1)
+  })
+
+  it('resolves prefill param across live UUIDs, human slugs, unlinked merchant names, and unknown UUIDs', () => {
+    const liveMerchants = [{ slug: '6336e68e-dd21-41db-96a1-e0f8e01118a1', name: 'Самокат' }, ...merchants]
+
+    expect(resolveMerchantPrefill(undefined, liveMerchants)).toEqual({ merchantName: '', merchantSlug: null })
+    expect(resolveMerchantPrefill('6336e68e-dd21-41db-96a1-e0f8e01118a1', liveMerchants)).toEqual({
+      merchantName: 'Самокат',
+      merchantSlug: '6336e68e-dd21-41db-96a1-e0f8e01118a1',
+    })
+    expect(resolveMerchantPrefill('yandex-eda', liveMerchants)).toEqual({
+      merchantName: 'Яндекс Еда',
+      merchantSlug: 'yandex-eda',
+    })
+    expect(resolveMerchantPrefill('Фокстрот', liveMerchants)).toEqual({
+      merchantName: 'Фокстрот',
+      merchantSlug: null,
+    })
+    expect(resolveMerchantPrefill('00000000-0000-4000-8000-000000000000', liveMerchants)).toEqual({
+      merchantName: '',
+      merchantSlug: null,
+    })
+  })
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+describe('submission error formatting and /v1 endpoints', () => {
+  it('formats 429 rate-limit windows, 503 queue full, and 400 validation errors', () => {
+    expect(formatSubmissionError(new ApiError(429, '/v1/submissions', { retryAfterSeconds: 45 }))).toEqual({
+      kind: 'rate-limit',
+      message: 'Слишком много отправок. Попробуйте через 45 сек.',
+      retryAfterSeconds: 45,
+    })
+    expect(formatSubmissionError(new ApiError(429, '/v1/submissions', { retryAfterSeconds: 300 }))).toEqual({
+      kind: 'rate-limit',
+      message: 'Слишком много отправок за час. Попробуйте через 5 мин.',
+      retryAfterSeconds: 300,
+    })
+    expect(formatSubmissionError(new ApiError(429, '/v1/submissions'))).toEqual({
+      kind: 'rate-limit',
+      message: 'Слишком много отправок за час. Попробуйте позже',
+      retryAfterSeconds: null,
+    })
+    expect(
+      formatSubmissionError(new ApiError(503, '/v1/submissions', { serverMessage: 'submission queue is full' })),
+    ).toEqual({
+      kind: 'queue-full',
+      message: 'Очередь модерации переполнена. Попробуйте отправить код позже',
+      retryAfterSeconds: null,
+    })
+    expect(
+      formatSubmissionError(
+        new ApiError(400, '/v1/submissions', { serverMessage: 'source_url must be a valid HTTP(S) URL' }),
+      ).message,
+    ).toBe('Проверьте ссылку на источник — укажите корректный HTTP(S)-адрес')
+  })
+
+  it('calls GET /api/v1/offers/check-duplicate and POST /api/v1/submissions with UUID or null merchant_slug', async () => {
+    const merchantUuid = '6336e68e-dd21-41db-96a1-e0f8e01118a1'
+    const offerUuid = '50f3288e-21bc-49ef-876c-84b41028c081'
+    const submissionUuid = '77777777-7777-4777-8777-777777777777'
+
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            duplicate: {
+              id: offerUuid,
+              merchant_slug: merchantUuid,
+              code: 'SAMOKAT300',
+              score: 86,
+              last_checked_at: '2026-12-12T09:00:00Z',
+            },
+          }),
+          { status: 200 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            id: submissionUuid,
+            status: 'pending',
+            merchant_name: 'Фокстрот',
+            merchant_slug: null,
+          }),
+          { status: 201 },
+        ),
+      )
+    vi.stubGlobal('fetch', fetchMock)
+
+    const queryClient = new QueryClient()
+    const dupOptions = submissionQueries.duplicate(merchantUuid, 'samokat300')
+    const rawDup = await queryClient.fetchQuery(dupOptions)
+    const dup = dupOptions.select!(rawDup)
+    expect(dup).toMatchObject({
+      id: offerUuid,
+      merchantSlug: merchantUuid,
+      code: 'SAMOKAT300',
+      score: 86,
+    })
+    const dupUrl = new URL(String(fetchMock.mock.calls[0]?.[0]), 'http://localhost:3000')
+    expect(dupUrl.pathname).toBe('/api/v1/offers/check-duplicate')
+    expect(dupUrl.searchParams.get('merchant')).toBe(merchantUuid)
+    expect(dupUrl.searchParams.get('code')).toBe('SAMOKAT300')
+
+    const mutation = submitOfferMutationOptions()
+    const payload = toSubmissionRequest(validValues({ merchantName: 'Фокстрот', merchantSlug: null }))
+    const created = await mutation.mutationFn!(payload, { client: queryClient, meta: undefined })
+    expect(created).toEqual({
+      id: submissionUuid,
+      status: 'pending',
+      merchantName: 'Фокстрот',
+      merchantSlug: null,
+    })
+    const [submitUrl, submitInit] = fetchMock.mock.calls[1]!
+    expect(String(submitUrl)).toContain('/api/v1/submissions')
+    expect(submitInit?.credentials).toBe('same-origin')
   })
 })

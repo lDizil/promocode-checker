@@ -6,7 +6,7 @@ import { createQueryKeys } from '@/common/query-keys.ts'
 
 import { toSearchResults, toSearchSuggest } from '../model/search.ts'
 import { searchResultsDto, searchSuggestResponseDto } from './search.dto.ts'
-import { v1BuildSearchResultsDto, v1BuildSearchSuggestDto } from './search.v1.ts'
+import { fetchV1SearchResultsDto, fetchV1SearchSuggestDto } from './search.v1.ts'
 
 const keys = createQueryKeys('search')
 
@@ -19,7 +19,7 @@ export const searchQueries = {
       queryFn: ({ signal }) =>
         isMockApi
           ? apiGet(`/search/suggest?q=${encodeURIComponent(trimmed)}`, searchSuggestResponseDto, { signal })
-          : v1BuildSearchSuggestDto(trimmed, signal),
+          : fetchV1SearchSuggestDto(trimmed, signal),
       select: toSearchSuggest,
       enabled: trimmed.length > 0,
     })
@@ -31,7 +31,7 @@ export const searchQueries = {
       queryFn: ({ signal }) =>
         isMockApi
           ? apiGet(`/search?q=${encodeURIComponent(trimmed)}`, searchResultsDto, { signal })
-          : v1BuildSearchResultsDto(trimmed, signal),
+          : fetchV1SearchResultsDto(trimmed, signal),
       select: toSearchResults,
     })
   },

@@ -1,0 +1,71 @@
+import { describe, expect, it } from 'vitest'
+
+import { createMerchantRequestDto } from '../api/admin.dto.ts'
+import {
+  buildCreateMerchantRequest,
+  createEmptyMerchantDraft,
+  hasCreateMerchantErrors,
+  isValidMerchantLogoUrl,
+  validateCreateMerchantDraft,
+} from './merchant-create.ts'
+
+describe('merchant-create validation & request builder', () => {
+  it('accepts safe HTTP(S) and relative /path logo URLs while rejecting //protocol-relative or credentials', () => {
+    expect(isValidMerchantLogoUrl('https://cdn.example.ru/logo.svg')).toBe(true)
+    expect(isValidMerchantLogoUrl('/brands/samokat.svg')).toBe(true)
+    expect(isValidMerchantLogoUrl('//evil.example/logo.svg')).toBe(false)
+    expect(isValidMerchantLogoUrl('https://user:pass@example.ru/logo.svg')).toBe(false)
+    expect(isValidMerchantLogoUrl('javascript:alert(1)')).toBe(false)
+  })
+
+  it('validates required fields, FAQ completeness, and builds strict CreateMerchantRequestDto', () => {
+    const empty = createEmptyMerchantDraft()
+    const emptyErrors = validateCreateMerchantDraft(empty)
+    expect(hasCreateMerchantErrors(emptyErrors)).toBe(true)
+    expect(emptyErrors.name).toBeDefined()
+    expect(emptyErrors.siteUrl).toBeDefined()
+
+    const incompleteFaq = {
+      ...createEmptyMerchantDraft('Selectel'),
+      siteUrl: 'https://selectel.ru',
+      faq: [{ id: '1', question: 'Как активировать грант?', answer: '   ' }],
+    }
+    expect(validateCreateMerchantDraft(incompleteFaq).faq).toMatch(/вопрос, и ответ/i)
+
+    const validDraft = {
+      ...createEmptyMerchantDraft('  Selectel Cloud  '),
+      siteUrl: '  https://selectel.ru/promo  ',
+      description: '  Облачный провайдер и дата-центры  ',
+      category: 'free/cloud',
+      logoUrl: '/brands/selectel.svg',
+      featured: true,
+      howToApplyText: ' Зарегистрируйте аккаунт \n\n Введите промокод в биллинге ',
+      faq: [
+        {
+          id: '1',
+          question: '  Нужна ли карта? ',
+          answer: ' Да, требуется карта банка РФ для верификации. ',
+        },
+      ],
+      visible: true,
+      verificationEnabled: false,
+    }
+
+    const errors = validateCreateMerchantDraft(validDraft)
+    expect(hasCreateMerchantErrors(errors)).toBe(false)
+
+    const payload = createMerchantRequestDto.parse(buildCreateMerchantRequest(validDraft))
+    expect(payload).toEqual({
+      name: 'Selectel Cloud',
+      site_url: 'https://selectel.ru/promo',
+      description: 'Облачный провайдер и дата-центры',
+      category: 'free/cloud',
+      logo_url: '/brands/selectel.svg',
+      featured: true,
+      how_to_apply: ['Зарегистрируйте аккаунт', 'Введите промокод в биллинге'],
+      faq: [{ question: 'Нужна ли карта?', answer: 'Да, требуется карта банка РФ для верификации.' }],
+      visible: true,
+      verification_enabled: false,
+    })
+  })
+})

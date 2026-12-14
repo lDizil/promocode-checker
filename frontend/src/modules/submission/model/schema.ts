@@ -1,5 +1,8 @@
 import { z } from 'zod'
 
+import { isV1Uuid } from '@/common/catalog-v1.ts'
+import { ApiError } from '@/common/http.ts'
+
 import {
   submissionRequestDto,
   submissionSourceDto,
@@ -99,6 +102,26 @@ export function findMerchantSlug(
   return match?.slug ?? null
 }
 
+export function resolveMerchantPrefill(
+  prefillParam: string | undefined,
+  merchants: readonly { slug: string; name: string }[],
+): { merchantName: string; merchantSlug: string | null } {
+  const trimmed = prefillParam?.trim() ?? ''
+  if (!trimmed) return { merchantName: '', merchantSlug: null }
+  const lower = trimmed.toLowerCase()
+  const matched =
+    merchants.find((item) => item.slug === trimmed) ??
+    merchants.find((item) => item.slug.toLowerCase() === lower || item.name.toLowerCase() === lower) ??
+    null
+  if (matched) {
+    return { merchantName: matched.name, merchantSlug: matched.slug }
+  }
+  if (isV1Uuid(trimmed)) {
+    return { merchantName: '', merchantSlug: null }
+  }
+  return { merchantName: trimmed, merchantSlug: null }
+}
+
 export function filterMerchantSuggestions<T extends { slug: string; name: string }>(
   merchants: readonly T[],
   query: string,
@@ -106,8 +129,45 @@ export function filterMerchantSuggestions<T extends { slug: string; name: string
   const needle = query.trim().toLowerCase()
   if (!needle) return [...merchants]
   return merchants.filter(
-    (item) => item.name.toLowerCase().includes(needle) || item.slug.toLowerCase().includes(needle),
+    (item) =>
+      item.name.toLowerCase().includes(needle) ||
+      ((!isV1Uuid(item.slug) || isV1Uuid(needle)) && item.slug.toLowerCase().includes(needle)),
   )
+}
+
+export interface SubmissionErrorInfo {
+  kind: 'rate-limit' | 'queue-full' | 'validation' | 'generic'
+  message: string
+  retryAfterSeconds: number | null
+}
+
+export function formatSubmissionError(error: unknown): SubmissionErrorInfo {
+  if (error instanceof ApiError) {
+    if (error.status === 429) {
+      const retry = error.retryAfterSeconds ?? null
+      const message =
+        retry !== null && retry < 60
+          ? `Слишком много отправок. Попробуйте через ${retry} сек.`
+          : retry !== null && retry < 3600
+            ? `Слишком много отправок за час. Попробуйте через ${Math.ceil(retry / 60)} мин.`
+            : 'Слишком много отправок за час. Попробуйте позже'
+      return { kind: 'rate-limit', message, retryAfterSeconds: retry }
+    }
+    if (error.status === 503) {
+      return {
+        kind: 'queue-full',
+        message: 'Очередь модерации переполнена. Попробуйте отправить код позже',
+        retryAfterSeconds: null,
+      }
+    }
+    if (error.status === 400 || error.status === 422) {
+      const message = error.serverMessage?.includes('source_url')
+        ? 'Проверьте ссылку на источник — укажите корректный HTTP(S)-адрес'
+        : 'Проверьте введённые данные и попробуйте ещё раз'
+      return { kind: 'validation', message, retryAfterSeconds: null }
+    }
+  }
+  return { kind: 'generic', message: 'Не отправилось. Попробуйте ещё раз', retryAfterSeconds: null }
 }
 
 export function toSubmissionRequest(values: SubmissionFormValues): SubmissionRequest {

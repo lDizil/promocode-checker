@@ -2,6 +2,7 @@ import { useForm, useStore } from '@tanstack/react-form'
 import { Link } from '@tanstack/react-router'
 
 import { apiFeatures } from '@/common/api-mode.ts'
+import { isV1Uuid } from '@/common/catalog-v1.ts'
 import { Autocomplete, type AutocompleteGroupData } from '@/common/ui/Autocomplete/index.ts'
 import { Button } from '@/common/ui/Button/index.ts'
 import { Checkbox } from '@/common/ui/Checkbox/index.ts'
@@ -17,6 +18,7 @@ import {
   filterMerchantSuggestions,
   findMerchantSlug,
   INITIAL_SUBMISSION_VALUES,
+  resolveMerchantPrefill,
   SELF_CHECK_OPTIONS,
   SUBMISSION_SOURCES,
   submissionFormSchema,
@@ -89,14 +91,12 @@ function SubmitFormPage({ prefillMerchantSlug }: SubmitPageProps) {
   const merchants = useMerchants()
   const submitOffer = useSubmitOffer()
 
-  const prefillMerchant = prefillMerchantSlug
-    ? (merchants.find((item) => item.slug === prefillMerchantSlug) ?? null)
-    : null
+  const prefill = resolveMerchantPrefill(prefillMerchantSlug, merchants)
 
   const initialValues: SubmissionFormValues = {
     ...INITIAL_SUBMISSION_VALUES,
-    merchantName: prefillMerchant?.name ?? '',
-    merchantSlug: prefillMerchant?.slug ?? null,
+    merchantName: prefill.merchantName,
+    merchantSlug: prefill.merchantSlug,
   }
 
   const form = useForm({
@@ -110,9 +110,9 @@ function SubmitFormPage({ prefillMerchantSlug }: SubmitPageProps) {
     },
   })
 
-  useMerchantPrefill(prefillMerchantSlug, merchants, (matched) => {
-    form.setFieldValue('merchantName', matched?.name ?? '', { dontUpdateMeta: true })
-    form.setFieldValue('merchantSlug', matched?.slug ?? null, { dontUpdateMeta: true })
+  useMerchantPrefill(prefillMerchantSlug, merchants, (resolved) => {
+    form.setFieldValue('merchantName', resolved.merchantName, { dontUpdateMeta: true })
+    form.setFieldValue('merchantSlug', resolved.merchantSlug, { dontUpdateMeta: true })
   })
 
   const submissionAttempts = useStore(form.store, (s) => s.submissionAttempts)
@@ -191,7 +191,7 @@ function SubmitFormPage({ prefillMerchantSlug }: SubmitPageProps) {
                         label: merchant.name,
                         leading: <MerchantAvatar name={merchant.name} logoUrl={merchant.logoUrl} size={32} />,
                         subtitle: formatOffers(merchant.offerCount),
-                        keywords: [merchant.slug],
+                        keywords: isV1Uuid(merchant.slug) ? undefined : [merchant.slug],
                       })),
                     },
                   ]
@@ -481,9 +481,9 @@ function SubmitFormPage({ prefillMerchantSlug }: SubmitPageProps) {
                 }}
               </form.Field>
 
-              {submitOffer.rateLimited && (
+              {(submitOffer.errorNotice || submitOffer.rateLimited) && (
                 <GotchaNote tone="warning" showTitle={false}>
-                  Слишком много отправок за час. Попробуйте позже
+                  {submitOffer.errorNotice ?? 'Слишком много отправок за час. Попробуйте позже'}
                 </GotchaNote>
               )}
 

@@ -1,175 +1,117 @@
-import { fetchAllV1Merchants, fetchAllV1PromoCodes, type V1Merchant, type V1PromoCode } from '@/common/catalog-v1.ts'
-import { v1MerchantsToListDto } from '@/modules/merchant/index.ts'
-import { v1PromoCodeToOfferDto } from '@/modules/offer/index.ts'
+import { z } from 'zod'
 
-import { findTypoSuggestion, normalizeSearchText, toSearchPhonetic } from '../model/search.ts'
-import type { SearchResultsDto, SearchSuggestItemDto, SearchSuggestResponseDto } from './search.dto.ts'
+import { v1UuidSchema } from '@/common/catalog-v1.ts'
+import { apiGet } from '@/common/http.ts'
+import {
+  v1ApiMerchantSummarySchema,
+  v1ApiMerchantToSummaryDto,
+  v1LogoUrlInputSchema,
+} from '@/modules/merchant/index.ts'
+import { v1ApiOfferSchema, v1ApiOfferToDto } from '@/modules/offer/index.ts'
 
-interface V1CategoryEntry {
-  id: string
-  title: string
-  slug: string
-  aliases: readonly string[]
+import type { SearchResultsDto, SearchSuggestResponseDto } from './search.dto.ts'
+
+const V1_SEARCH_LIMIT = 100
+const V1_MAX_QUERY_LEN = 100
+
+export const v1ApiSearchSuggestItemSchema = z
+  .object({
+    kind: z.enum(['merchant', 'category', 'query']),
+    id: z.string(),
+    title: z.string(),
+    subtitle: z.string().nullable(),
+    merchant_id: v1UuidSchema.nullable().optional(),
+    slug: z.string().nullable(),
+    logo_url: v1LogoUrlInputSchema,
+    category_slug: z.string().nullable(),
+    offer_count: z.number().int().nonnegative().nullable(),
+  })
+  .strict()
+
+export const v1ApiDidYouMeanSchema = z
+  .object({
+    merchant_id: v1UuidSchema,
+    name: z.string(),
+    slug: z.string(),
+  })
+  .strict()
+
+export const v1ApiSearchSuggestResponseSchema = z
+  .object({
+    items: z.array(v1ApiSearchSuggestItemSchema),
+    did_you_mean: v1ApiDidYouMeanSchema.nullable(),
+  })
+  .strict()
+
+export const v1ApiSearchResponseSchema = z
+  .object({
+    query: z.string(),
+    merchants: z.array(v1ApiMerchantSummarySchema),
+    offers: z.array(v1ApiOfferSchema),
+    merchants_total: z.number().int().nonnegative(),
+    offers_total: z.number().int().nonnegative(),
+    limit: z.number().int(),
+    offset: z.number().int(),
+    has_more: z.boolean(),
+  })
+  .strict()
+
+export type V1ApiSearchResponse = z.infer<typeof v1ApiSearchResponseSchema>
+export type V1ApiSearchSuggestResponse = z.infer<typeof v1ApiSearchSuggestResponseSchema>
+
+function sanitizeSearchQuery(rawQuery: string): string {
+  return rawQuery.replaceAll('\0', '').trim().slice(0, V1_MAX_QUERY_LEN)
 }
 
-const V1_CATEGORIES: readonly V1CategoryEntry[] = [
-  { id: 'category:food', title: 'Еда и продукты', slug: 'food', aliases: ['доставка еды', 'продукты'] },
-  { id: 'category:marketplaces', title: 'Маркетплейсы', slug: 'marketplaces', aliases: ['магазины'] },
-  { id: 'category:clothing', title: 'Одежда', slug: 'clothing', aliases: ['обувь', 'мода'] },
-  { id: 'category:subscriptions', title: 'Подписки', slug: 'subscriptions', aliases: ['книги', 'сервисы'] },
-  { id: 'category:travel', title: 'Путешествия', slug: 'travel', aliases: ['отели', 'туры'] },
-  { id: 'category:free', title: 'Бесплатно', slug: 'free', aliases: ['гранты', 'free'] },
-]
-
-function textMatchesQuery(text: string | null | undefined, query: string): boolean {
-  if (!text) return false
-  const qNorm = normalizeSearchText(query)
-  if (!qNorm) return false
-  const tNorm = normalizeSearchText(text)
-  if (tNorm.includes(qNorm)) return true
-  const qPhonetic = toSearchPhonetic(qNorm)
-  return qPhonetic.length > 0 && toSearchPhonetic(tNorm).includes(qPhonetic)
-}
-
-function anyMatchesQuery(candidates: readonly (string | null | undefined)[], query: string): boolean {
-  return candidates.some((candidate) => textMatchesQuery(candidate, query))
-}
-
-function matchMerchants(merchants: readonly V1Merchant[], query: string): V1Merchant[] {
-  return merchants.filter((merchant) => anyMatchesQuery([merchant.name, merchant.description], query))
-}
-
-function matchCategories(query: string): V1CategoryEntry[] {
-  return V1_CATEGORIES.filter((category) =>
-    anyMatchesQuery([category.title, category.slug, ...category.aliases], query),
-  )
-}
-
-function mergePromos(groups: readonly (readonly V1PromoCode[])[]): V1PromoCode[] {
-  const byId = new Map<string, V1PromoCode>()
-  for (const group of groups) {
-    for (const promo of group) {
-      byId.set(promo.id, promo)
-    }
+export async function fetchV1SearchResultsDto(rawQuery: string, signal?: AbortSignal): Promise<SearchResultsDto> {
+  const trimmed = sanitizeSearchQuery(rawQuery)
+  const qs = new URLSearchParams({ limit: String(V1_SEARCH_LIMIT) })
+  if (trimmed) {
+    qs.set('q', trimmed)
   }
-  return [...byId.values()]
-}
 
-export async function v1BuildSearchResultsDto(rawQuery: string, signal?: AbortSignal): Promise<SearchResultsDto> {
-  const trimmed = rawQuery.trim()
-  if (!trimmed) {
-    const [merchants, promos] = await Promise.all([
-      fetchAllV1Merchants(signal),
-      fetchAllV1PromoCodes(undefined, signal),
-    ])
-    const merchantById = new Map(merchants.map((merchant) => [merchant.id, merchant]))
-    return {
-      query: '',
-      merchants: v1MerchantsToListDto(merchants, promos).items,
-      offers: promos.map((promo) => v1PromoCodeToOfferDto(promo, merchantById.get(promo.merchant_id))),
-    }
-  }
-
-  const [merchants, searchPromos] = await Promise.all([
-    fetchAllV1Merchants(signal),
-    fetchAllV1PromoCodes({ search: trimmed }, signal),
-  ])
-  const matchedMerchants = matchMerchants(merchants, trimmed)
-  const matchedCategories = matchCategories(trimmed)
-
-  const [merchantPromoGroups, categoryPromoGroups] = await Promise.all([
-    matchedMerchants.length > 0
-      ? Promise.all(matchedMerchants.map((merchant) => fetchAllV1PromoCodes({ merchantId: merchant.id }, signal)))
-      : Promise.resolve([]),
-    matchedCategories.length > 0
-      ? Promise.all(matchedCategories.map((category) => fetchAllV1PromoCodes({ category: category.slug }, signal)))
-      : Promise.resolve([]),
-  ])
-
-  const combinedPromos = mergePromos([searchPromos, ...merchantPromoGroups, ...categoryPromoGroups])
-  const merchantById = new Map(merchants.map((merchant) => [merchant.id, merchant]))
-
+  const response = await apiGet(`/v1/search?${qs.toString()}`, v1ApiSearchResponseSchema, { signal })
   return {
-    query: trimmed,
-    merchants: v1MerchantsToListDto(matchedMerchants, combinedPromos).items,
-    offers: combinedPromos.map((promo) => v1PromoCodeToOfferDto(promo, merchantById.get(promo.merchant_id))),
+    query: response.query,
+    merchants: response.merchants.map(v1ApiMerchantToSummaryDto),
+    offers: response.offers.map(v1ApiOfferToDto),
+    merchants_total: response.merchants_total,
+    offers_total: response.offers_total,
   }
 }
 
-export async function v1BuildSearchSuggestDto(
+export async function fetchV1SearchSuggestDto(
   rawQuery: string,
   signal?: AbortSignal,
 ): Promise<SearchSuggestResponseDto> {
-  const trimmed = rawQuery.trim()
+  const trimmed = sanitizeSearchQuery(rawQuery)
   if (!trimmed) {
     return { items: [], did_you_mean: null }
   }
 
-  const [merchants, searchPromos] = await Promise.all([
-    fetchAllV1Merchants(signal),
-    fetchAllV1PromoCodes({ search: trimmed }, signal),
-  ])
-  const matchedMerchants = matchMerchants(merchants, trimmed)
-  const matchedCategories = matchCategories(trimmed)
-  const topMerchants = matchedMerchants.slice(0, 4)
-
-  const [merchantPromoGroups, categoryPromoGroups] = await Promise.all([
-    topMerchants.length > 0
-      ? Promise.all(topMerchants.map((merchant) => fetchAllV1PromoCodes({ merchantId: merchant.id }, signal)))
-      : Promise.resolve([]),
-    matchedCategories.length > 0
-      ? Promise.all(
-          matchedCategories.slice(0, 2).map((category) => fetchAllV1PromoCodes({ category: category.slug }, signal)),
-        )
-      : Promise.resolve([]),
-  ])
-
-  const combinedPromos = mergePromos([searchPromos, ...merchantPromoGroups, ...categoryPromoGroups])
-
-  if (matchedMerchants.length === 0 && matchedCategories.length === 0 && combinedPromos.length === 0) {
-    const didYouMean = findTypoSuggestion(
-      trimmed,
-      merchants.map((merchant) => ({ name: merchant.name, slug: merchant.id })),
-    )
-    return { items: [], did_you_mean: didYouMean }
+  const qs = new URLSearchParams({ q: trimmed })
+  const response = await apiGet(`/v1/search/suggest?${qs.toString()}`, v1ApiSearchSuggestResponseSchema, { signal })
+  return {
+    items: response.items.map((item) => ({
+      kind: item.kind,
+      id: item.id,
+      title: item.title,
+      subtitle: item.subtitle,
+      merchant_id: item.merchant_id ?? null,
+      slug: item.kind === 'merchant' ? item.slug?.trim() || item.merchant_id || null : item.slug,
+      logo_url: item.logo_url || null,
+      category_slug: item.category_slug,
+      offer_count: item.offer_count,
+    })),
+    did_you_mean: response.did_you_mean
+      ? {
+          merchant_id: response.did_you_mean.merchant_id,
+          name: response.did_you_mean.name,
+          slug: response.did_you_mean.slug.trim() || response.did_you_mean.merchant_id,
+        }
+      : null,
   }
-
-  const merchantSummaries = v1MerchantsToListDto(topMerchants, combinedPromos).items
-  const merchantItems: SearchSuggestItemDto[] = merchantSummaries.map((merchant) => ({
-    kind: 'merchant',
-    id: `merchant:${merchant.slug}`,
-    title: merchant.name,
-    subtitle: null,
-    slug: merchant.slug,
-    logo_url: merchant.logo_url,
-    category_slug: merchant.category_slug,
-    offer_count: merchant.offer_count,
-  }))
-
-  const categoryItems: SearchSuggestItemDto[] = matchedCategories.slice(0, 2).map((category) => ({
-    kind: 'category',
-    id: category.id,
-    title: category.title,
-    subtitle: 'Категория',
-    slug: null,
-    logo_url: null,
-    category_slug: category.slug,
-    offer_count: null,
-  }))
-
-  const queryItem: SearchSuggestItemDto = {
-    kind: 'query',
-    id: `query:${trimmed}`,
-    title: trimmed,
-    subtitle: null,
-    slug: null,
-    logo_url: null,
-    category_slug: null,
-    offer_count: combinedPromos.length,
-  }
-
-  const items: SearchSuggestItemDto[] = [...merchantItems, ...categoryItems].slice(0, 5)
-  items.push(queryItem)
-
-  return { items, did_you_mean: null }
 }
+
+export const v1BuildSearchResultsDto = fetchV1SearchResultsDto
+export const v1BuildSearchSuggestDto = fetchV1SearchSuggestDto

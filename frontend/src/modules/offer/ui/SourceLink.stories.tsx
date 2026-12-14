@@ -27,6 +27,10 @@ export const UserSubmission = meta.story({
   args: { source: { kind: 'user_submission', name: null, url: null } },
 })
 
+export const UserForward = meta.story({
+  args: { source: { kind: 'user_forward', name: '@skidki_msk', url: null } },
+})
+
 export const AllKinds = meta.story({
   render: () => (
     <div style={{ display: 'grid', gap: 8 }}>
@@ -34,6 +38,7 @@ export const AllKinds = meta.story({
       <SourceLink source={{ kind: 'official_page', name: null, url: 'https://samokat.ru/promo' }} />
       <SourceLink source={{ kind: 'partner_channel', name: '@promo_samokat', url: 'https://t.me/promo_samokat' }} />
       <SourceLink source={{ kind: 'user_submission', name: null, url: null }} />
+      <SourceLink source={{ kind: 'user_forward', name: null, url: null }} />
     </div>
   ),
 })

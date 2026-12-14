@@ -28,7 +28,7 @@ export function submitOfferMutationOptions() {
     mutationKey: keys.of('create'),
     networkMode: 'online',
     mutationFn: async (payload: SubmissionRequest): Promise<SubmittedOffer> => {
-      const dto = await apiSend('POST', '/submissions', payload, submissionResponseDto)
+      const dto = await apiSend('POST', '/v1/submissions', payload, submissionResponseDto)
       return toSubmittedOffer(dto)
     },
   })

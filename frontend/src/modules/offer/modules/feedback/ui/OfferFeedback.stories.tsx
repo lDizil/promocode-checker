@@ -1,4 +1,5 @@
 import { onlineManager } from '@tanstack/react-query'
+import { http, HttpResponse } from 'msw'
 import { expect, fn, waitFor } from 'storybook/test'
 
 import preview from '#.storybook/preview'
@@ -94,5 +95,35 @@ export const EndedOffer = meta.story({
   args: { disabled: true },
   play: async ({ canvas }) => {
     await expect(canvas.queryByText('Сработал?')).not.toBeInTheDocument()
+  },
+})
+
+export const ConflictAndRateLimitErrors = meta.story({
+  args: { offerId: '50f3288e-21bc-49ef-876c-84b41028c081' },
+  beforeEach({ msw }) {
+    let calls = 0
+    msw.use(
+      http.post('*/api/v1/offers/:id/feedback', () => {
+        calls += 1
+        if (calls === 1) {
+          return HttpResponse.json({ error: 'feedback is not accepted for ended or expired offers' }, { status: 409 })
+        }
+        return HttpResponse.json(
+          { error: 'rate limit exceeded', retry_after_seconds: 30 },
+          { status: 429, headers: { 'retry-after': '30' } },
+        )
+      }),
+    )
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole('button', { name: 'Нет' }))
+    await userEvent.click(await canvas.findByRole('radio', { name: FAIL_REASON_LABELS.min_order }))
+    await userEvent.click(canvas.getByRole('button', { name: 'Отправить' }))
+    await expect(await canvas.findByRole('alert')).toHaveTextContent(
+      'Оффер уже завершён — отзывы больше не принимаются.',
+    )
+
+    await userEvent.click(canvas.getByRole('button', { name: 'Отправить' }))
+    await expect(await canvas.findByRole('alert')).toHaveTextContent('Слишком много отзывов. Попробуйте через 30 сек.')
   },
 })

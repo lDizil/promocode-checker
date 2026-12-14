@@ -3,7 +3,7 @@ import { useEffect } from 'react'
 
 import { isAdminApiError, type AdminSession } from '../api/admin.dto.ts'
 import { adminQueries } from '../api/admin.queries.ts'
-import type { AdminMerchantFilter } from '../model/admin.ts'
+import type { AdminMerchantFilter, AdminOfferFilter, AdminSubmissionFilter } from '../model/admin.ts'
 
 export function useAdminSession() {
   return useQuery(adminQueries.session())
@@ -25,6 +25,12 @@ export function useAdminMerchants(filter: AdminMerchantFilter) {
   return query
 }
 
+export function useStaffMerchants() {
+  const query = useQuery(adminQueries.staffMerchants())
+  useHandleUnauthorizedQueryError(query.error)
+  return query
+}
+
 export function useAdminMerchantDetail(id: string) {
   const merchantQuery = useQuery(adminQueries.merchant(id))
   const promoCodesQuery = useQuery({
@@ -34,4 +40,16 @@ export function useAdminMerchantDetail(id: string) {
   useHandleUnauthorizedQueryError(merchantQuery.error)
   useHandleUnauthorizedQueryError(promoCodesQuery.error)
   return { merchantQuery, promoCodesQuery }
+}
+
+export function useAdminSubmissions(filter: AdminSubmissionFilter) {
+  const query = useQuery(adminQueries.submissions(filter))
+  useHandleUnauthorizedQueryError(query.error)
+  return query
+}
+
+export function useStaffOffers(filter: AdminOfferFilter) {
+  const query = useQuery(adminQueries.offers(filter))
+  useHandleUnauthorizedQueryError(query.error)
+  return query
 }

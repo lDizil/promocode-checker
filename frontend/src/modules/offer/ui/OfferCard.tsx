@@ -40,6 +40,7 @@ const SOURCE_TAG: Record<SourceKind, { tone: TagTone; label: string }> = {
   official_page: { tone: 'merchant', label: 'Магазин' },
   partner_channel: { tone: 'partner', label: 'Партнёр' },
   user_submission: { tone: 'user', label: 'Пользователь' },
+  user_forward: { tone: 'user', label: 'Пользователь' },
 }
 
 const AVAILABILITY_SHORT = {

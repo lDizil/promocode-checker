@@ -1,9 +1,11 @@
 import { useEffect, useRef } from 'react'
 
+import { resolveMerchantPrefill } from '../model/schema.ts'
+
 export function useMerchantPrefill(
   prefillSlug: string | undefined,
   merchants: readonly { slug: string; name: string }[],
-  onPrefill: (merchant: { slug: string; name: string } | null) => void,
+  onPrefill: (prefill: { merchantName: string; merchantSlug: string | null }) => void,
 ): void {
   const prevSlug = useRef(prefillSlug)
   const onPrefillRef = useRef(onPrefill)
@@ -15,7 +17,6 @@ export function useMerchantPrefill(
   useEffect(() => {
     if (prevSlug.current === prefillSlug) return
     prevSlug.current = prefillSlug
-    const matched = prefillSlug ? (merchants.find((item) => item.slug === prefillSlug) ?? null) : null
-    onPrefillRef.current(matched)
+    onPrefillRef.current(resolveMerchantPrefill(prefillSlug, merchants))
   }, [prefillSlug, merchants])
 }

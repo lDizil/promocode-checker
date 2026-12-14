@@ -61,10 +61,19 @@ export const verificationDto = z.object({
   verification_message: z.string().nullable().default(null),
 })
 
+export const sourceKindDto = z.enum([
+  'partner_api',
+  'official_page',
+  'partner_channel',
+  'user_submission',
+  'user_forward',
+])
+
 export const sourceDto = z.object({
-  kind: z.enum(['partner_api', 'official_page', 'partner_channel', 'user_submission']),
+  kind: sourceKindDto,
   name: z.string().nullable(),
-  url: z.url().nullable(),
+  url: z.union([z.literal(''), z.url()]).nullable(),
+  seen_at: z.iso.datetime({ offset: true }).nullable().optional(),
 })
 
 export const adMarkingDto = z.object({
@@ -91,8 +100,19 @@ export const failReasonStatDto = z.object({
   count: z.number().int().nonnegative(),
 })
 
+export const offerHistoryEventTypeDto = z.enum([
+  'created',
+  'terms_changed',
+  'verified',
+  'expired',
+  'ended',
+  'reactivated',
+])
+
 export const offerHistoryItemDto = z.object({
+  id: z.string().optional(),
   date: z.iso.datetime({ offset: true }),
+  event_type: offerHistoryEventTypeDto.optional(),
   title: z.string(),
   description: z.string().nullable(),
   state: z.enum(['done', 'current']),
@@ -129,6 +149,8 @@ export const offerDto = z.object({
   target_url: z.union([z.literal(''), z.url()]),
   ad_marking: adMarkingDto.nullable(),
   verification: verificationDto,
+  verification_enabled: z.boolean().optional(),
+  verification_message: z.string().nullable().optional(),
   lifecycle: z.enum(['active', 'changed', 'expired', 'ended']),
 })
 

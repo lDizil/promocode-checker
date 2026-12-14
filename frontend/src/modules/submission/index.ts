@@ -13,10 +13,13 @@ export {
   CODE_PATTERN,
   filterMerchantSuggestions,
   findMerchantSlug,
+  formatSubmissionError,
   INITIAL_SUBMISSION_VALUES,
+  resolveMerchantPrefill,
   SELF_CHECK_OPTIONS,
   SUBMISSION_SOURCES,
   submissionFormSchema,
   toSubmissionRequest,
+  type SubmissionErrorInfo,
   type SubmissionFormValues,
 } from './model/schema.ts'

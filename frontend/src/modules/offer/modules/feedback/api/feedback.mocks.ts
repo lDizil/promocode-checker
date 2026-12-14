@@ -12,10 +12,18 @@ export function makeFeedbackResponse(offerId: string, feedback: FeedbackRequest)
   }
 }
 
+async function respondFeedbackPost(offerId: string, request: Request) {
+  const parsed = feedbackRequestDto.safeParse(await request.json())
+  if (!parsed.success)
+    return HttpResponse.json({ error: 'invalid request body', message: 'Invalid feedback' }, { status: 422 })
+  return HttpResponse.json(makeFeedbackResponse(offerId, parsed.data))
+}
+
 export const feedbackHandlers = [
-  http.post('*/api/offers/:id/feedback', async ({ params, request }) => {
-    const parsed = feedbackRequestDto.safeParse(await request.json())
-    if (!parsed.success) return HttpResponse.json({ message: 'Invalid feedback' }, { status: 422 })
-    return HttpResponse.json(makeFeedbackResponse(String(params['id']), parsed.data))
-  }),
+  http.post('*/api/v1/offers/:id/feedback', async ({ params, request }) =>
+    respondFeedbackPost(String(params['id']), request),
+  ),
+  http.post('*/api/offers/:id/feedback', async ({ params, request }) =>
+    respondFeedbackPost(String(params['id']), request),
+  ),
 ]

@@ -13,19 +13,25 @@ import { Skeleton } from '@/common/ui/Skeleton/index.ts'
 import { Switch } from '@/common/ui/Switch/index.ts'
 import {
   ArchiveMerchantDialog,
-  canMutateMerchant,
-  formatAdminDateTime,
-  getGlobalFlagOverrides,
-  isAdminApiError,
+  CreateOfferDrawer,
+  ManualCheckDrawer,
   MerchantEditForm,
   MerchantStatusBadge,
   PromoCodeEditDrawer,
   PromoCodeList,
+  canMutateMerchant,
+  formatAdminDateTime,
+  getGlobalFlagOverrides,
+  isAdminApiError,
   useAdminMerchantDetail,
   useAdminMerchantsActions,
+  useCreateOffer,
   useHidePromoCode,
+  useRecordManualCheck,
   useUpdateMerchant,
   useUpdatePromoCode,
+  type ManualCheckTarget,
+  type StaffMerchant,
 } from '@/modules/admin/index.ts'
 
 import styles from './admin-merchant-detail.module.css'
@@ -41,6 +47,8 @@ export function AdminMerchantDetailPage({ merchantId }: AdminMerchantDetailPageP
   const updateMerchantMutation = useUpdateMerchant()
   const updatePromoMutation = useUpdatePromoCode(merchantId)
   const hidePromoMutation = useHidePromoCode(merchantId)
+  const createOfferMutation = useCreateOffer()
+  const manualCheckMutation = useRecordManualCheck(merchantId)
 
   const [archiveOpen, setArchiveOpen] = useState(false)
   const [archiveError, setArchiveError] = useState<string | null>(null)
@@ -49,6 +57,10 @@ export function AdminMerchantDetailPage({ merchantId }: AdminMerchantDetailPageP
   const [hidingPromo, setHidingPromo] = useState<V1PromoCode | null>(null)
   const [hidePromoError, setHidePromoError] = useState<string | null>(null)
   const [merchantEditError, setMerchantEditError] = useState<string | null>(null)
+  const [createOfferOpen, setCreateOfferOpen] = useState(false)
+  const [createOfferError, setCreateOfferError] = useState<string | null>(null)
+  const [manualCheckTarget, setManualCheckTarget] = useState<ManualCheckTarget | null>(null)
+  const [manualCheckError, setManualCheckError] = useState<string | null>(null)
 
   if (merchantQuery.isPending) {
     return (
@@ -98,6 +110,16 @@ export function AdminMerchantDetailPage({ merchantId }: AdminMerchantDetailPageP
   const mutable = canMutateMerchant(merchant)
   const overrides = getGlobalFlagOverrides(merchant)
   const formResetKey = `${merchant.id}:${merchant.name}:${merchant.siteUrl}:${merchant.description ?? ''}`
+  const singleMerchantOption: StaffMerchant[] = [
+    {
+      id: merchant.id,
+      name: merchant.name,
+      siteUrl: merchant.siteUrl,
+      category: null,
+      categorySlug: null,
+      verificationEnabled: merchant.effectiveVerificationEnabled,
+    },
+  ]
 
   return (
     <main className={styles.page}>
@@ -124,6 +146,20 @@ export function AdminMerchantDetailPage({ merchantId }: AdminMerchantDetailPageP
               render={<Link to="/m/$slug" params={{ slug: merchant.id }} />}
             >
               Открыть на витрине
+            </Button>
+          )}
+          {mutable && (
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              icon={icons.Plus}
+              onClick={() => {
+                setCreateOfferError(null)
+                setCreateOfferOpen(true)
+              }}
+            >
+              Добавить оффер
             </Button>
           )}
           {mutable && (
@@ -248,6 +284,16 @@ export function AdminMerchantDetailPage({ merchantId }: AdminMerchantDetailPageP
           merchant={merchant}
           promoCodes={promoCodesQuery.data ?? []}
           loading={merchant.effectiveVisible && promoCodesQuery.isPending}
+          onManualCheck={(promo) => {
+            setManualCheckError(null)
+            setManualCheckTarget({
+              id: promo.id,
+              label: promo.code,
+              merchantName: merchant.name,
+              customerType: promo.conditions.customer_type,
+              platform: promo.conditions.platform,
+            })
+          }}
           onEdit={(promo) => {
             setPromoEditError(null)
             setEditingPromo(promo)
@@ -258,6 +304,58 @@ export function AdminMerchantDetailPage({ merchantId }: AdminMerchantDetailPageP
           }}
         />
       </section>
+
+      <CreateOfferDrawer
+        open={createOfferOpen}
+        onOpenChange={(open) => {
+          setCreateOfferOpen(open)
+          if (!open) setCreateOfferError(null)
+        }}
+        merchants={singleMerchantOption}
+        defaultMerchantId={merchant.id}
+        pending={createOfferMutation.isPending}
+        serverError={createOfferError}
+        onSubmit={(payload) => {
+          setCreateOfferError(null)
+          createOfferMutation.mutate(payload, {
+            onSuccess: () => {
+              setCreateOfferOpen(false)
+              setCreateOfferError(null)
+            },
+            onError: (err) => {
+              setCreateOfferError(isAdminApiError(err) ? err.serverMessage : 'Не удалось создать оффер')
+            },
+          })
+        }}
+      />
+
+      <ManualCheckDrawer
+        target={manualCheckTarget}
+        open={manualCheckTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            setManualCheckTarget(null)
+            setManualCheckError(null)
+          }
+        }}
+        pending={manualCheckMutation.isPending}
+        serverError={manualCheckError}
+        onSubmit={(offerId, body) => {
+          setManualCheckError(null)
+          manualCheckMutation.mutate(
+            { offerId, body },
+            {
+              onSuccess: () => {
+                setManualCheckTarget(null)
+                setManualCheckError(null)
+              },
+              onError: (err) => {
+                setManualCheckError(isAdminApiError(err) ? err.serverMessage : 'Не удалось сохранить ручную проверку')
+              },
+            },
+          )
+        }}
+      />
 
       <PromoCodeEditDrawer
         promo={editingPromo}

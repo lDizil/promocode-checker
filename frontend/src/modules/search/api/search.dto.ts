@@ -10,6 +10,7 @@ export const searchSuggestItemDto = z.object({
   id: z.string(),
   title: z.string(),
   subtitle: z.string().nullable(),
+  merchant_id: z.string().nullable().optional(),
   slug: z.string().nullable(),
   logo_url: logoUrlDto,
   category_slug: z.string().nullable(),
@@ -17,6 +18,7 @@ export const searchSuggestItemDto = z.object({
 })
 
 export const didYouMeanDto = z.object({
+  merchant_id: z.string().optional(),
   name: z.string(),
   slug: z.string(),
 })
@@ -30,6 +32,8 @@ export const searchResultsDto = z.object({
   query: z.string(),
   merchants: z.array(merchantSummaryDto),
   offers: z.array(offerDto),
+  merchants_total: z.number().int().nonnegative().optional(),
+  offers_total: z.number().int().nonnegative().optional(),
 })
 
 export type SearchSuggestItemDto = z.infer<typeof searchSuggestItemDto>

@@ -1,12 +1,27 @@
 export { offerDto, type OfferDto } from './api/offer.dto.ts'
 export { offerQueries, type OfferListParams } from './api/offer.queries.ts'
-export { v1BuildRecentOffersDto, v1PromoCodeToOfferDto } from './api/offer.v1.ts'
+export {
+  fetchV1MerchantOffersDto,
+  fetchV1OfferDetailDto,
+  fetchV1OffersListDto,
+  fetchV1RecentOffersDto,
+  v1ApiOfferSchema,
+  v1ApiOfferToDto,
+  v1BuildRecentOffersDto,
+  v1PromoCodeToOfferDto,
+  type V1ApiOffer,
+} from './api/offer.v1.ts'
 export { useMerchantOffers, type MerchantOffers } from './hooks/useMerchantOffers.ts'
 export { useOffer, useOffers, useRecentOffers } from './hooks/useOffers.ts'
 export { useCopyCode, type CopyCodeResult } from './hooks/useCopyCode.ts'
 export { useOfferFilters } from './hooks/useOfferFilters.ts'
 export { useOfferRecommendation } from './hooks/useOfferRecommendation.ts'
-export { OfferFeedback, type FeedbackResponse } from './modules/feedback/index.ts'
+export {
+  ALL_FAIL_REASON_LABELS,
+  formatFailReasonLabel,
+  OfferFeedback,
+  type FeedbackResponse,
+} from './modules/feedback/index.ts'
 export { buildConditions, type Condition, type ConditionKind } from './model/conditions.ts'
 export {
   activeFilterCount,

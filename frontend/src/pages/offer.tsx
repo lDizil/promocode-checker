@@ -24,6 +24,7 @@ import {
   CodeBox,
   formatAgo,
   formatDate,
+  formatFailReasonLabel,
   formatHeadline,
   formatMoney,
   formatTime,
@@ -165,6 +166,8 @@ function formatSourceSummary(source: NonNullable<Offer['source']>): string {
       return source.name ?? 'Сайт магазина'
     case 'user_submission':
       return 'Прислал пользователь'
+    case 'user_forward':
+      return source.name ? `Переслал пользователь (${source.name})` : 'Переслал пользователь'
   }
 }
 
@@ -227,8 +230,9 @@ function buildSourceItems(offer: Offer): KeyValueItem[] {
 
   if (offer.source) {
     const summary = formatSourceSummary(offer.source)
-    const sourceValue = offer.source.url ? (
-      <a className={styles.inlineLink} href={offer.source.url} target="_blank" rel="noreferrer">
+    const sourceUrl = offer.source.url || null
+    const sourceValue = sourceUrl ? (
+      <a className={styles.inlineLink} href={sourceUrl} target="_blank" rel="noreferrer">
         <span>{summary}</span>
         <Icon icon={icons.ExternalLink} size={12} />
       </a>
@@ -256,7 +260,7 @@ function buildHistorySteps(offer: Offer): StepListItem[] {
     icon:
       item.state === 'current'
         ? icons.ShieldCheck
-        : item.title.toLowerCase().includes('измен')
+        : item.eventType === 'terms_changed' || item.title.toLowerCase().includes('измен')
           ? icons.TriangleAlert
           : icons.Plus,
   }))
@@ -616,7 +620,9 @@ function PromoOfferView({ offer, otherOffers, now, copied, onCopy }: PromoOfferV
                   <Icon icon={icons.TriangleAlert} size={16} className={styles.metaNoteIcon} />
                   <span>
                     Частые причины неудач:{' '}
-                    {offer.failReasons.map((item) => `${item.reason} (${item.count})`).join(', ')}
+                    {offer.failReasons
+                      .map((item) => `${formatFailReasonLabel(item.reason)} (${item.count})`)
+                      .join(', ')}
                   </span>
                 </p>
               )}
@@ -678,7 +684,14 @@ function FreeOfferView({ offer, similarOffers, now }: FreeOfferViewProps) {
   const subPath: string = `/catalog/${offer.categorySlug}`
   const typeLabel = FREE_TYPE_LABEL[offer.type]
   const checkedAt = offer.verification.lastCheckedAt
-  const sourceName = offer.source ? (offer.source.name ?? 'официальная документация') : null
+  const sourceName = offer.source
+    ? (offer.source.name ??
+      (offer.source.kind === 'user_submission'
+        ? 'прислал пользователь'
+        : offer.source.kind === 'user_forward'
+          ? 'переслал пользователь'
+          : 'официальная документация'))
+    : null
 
   const anchorItems: AnchorNavItem[] = [
     { id: 'eligibility', label: 'Кто может получить' },
@@ -767,6 +780,12 @@ function FreeOfferView({ offer, similarOffers, now }: FreeOfferViewProps) {
 
         {offer.isEnded && (
           <GotchaNote tone="neutral">Оффер завершён {formatDate(offer.endedAt ?? offer.expiresAt ?? now)}</GotchaNote>
+        )}
+
+        {!offer.isEnded && offer.verification.enabled === false && (
+          <GotchaNote tone="neutral" icon={icons.Info} showTitle={false}>
+            {offer.verification.unavailableMessage ?? 'Проверка временно недоступна'}
+          </GotchaNote>
         )}
 
         {offer.lifecycle === 'changed' && offer.changedNote && (
