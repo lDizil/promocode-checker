@@ -10,15 +10,22 @@ import {
   AdminOffersToolbar,
   CreateMerchantDrawer,
   CreateOfferDrawer,
+  FarmCheckDrawer,
+  FarmStatusSummary,
   ManualCheckDrawer,
   isAdminApiError,
+  useAdminFarmCheckQuery,
   useAdminOffersFilters,
+  useAdminVerificationCapabilities,
+  useCancelAdminFarmCheck,
   useCreateMerchant,
   useCreateOffer,
   useRecordManualCheck,
   useStaffMerchants,
   useStaffOffers,
+  useStartAdminFarmCheck,
   type AdminOffersSearchParams,
+  type FarmCheckTarget,
   type ManualCheckTarget,
 } from '@/modules/admin/index.ts'
 
@@ -42,9 +49,12 @@ export function AdminOffersPage({ search, onSearchChange }: AdminOffersPageProps
     offset: filters.offset,
   })
 
+  const capabilitiesQuery = useAdminVerificationCapabilities()
   const createMerchantMutation = useCreateMerchant()
   const createOfferMutation = useCreateOffer()
   const manualCheckMutation = useRecordManualCheck()
+  const startFarmCheckMutation = useStartAdminFarmCheck()
+  const cancelFarmCheckMutation = useCancelAdminFarmCheck()
 
   const [createMerchantOpen, setCreateMerchantOpen] = useState(false)
   const [createMerchantError, setCreateMerchantError] = useState<string | null>(null)
@@ -52,6 +62,23 @@ export function AdminOffersPage({ search, onSearchChange }: AdminOffersPageProps
   const [createOfferError, setCreateOfferError] = useState<string | null>(null)
   const [manualCheckTarget, setManualCheckTarget] = useState<ManualCheckTarget | null>(null)
   const [manualCheckError, setManualCheckError] = useState<string | null>(null)
+  const [farmCheckTarget, setFarmCheckTarget] = useState<FarmCheckTarget | null>(null)
+  const [activeFarmCheckId, setActiveFarmCheckId] = useState<string | null>(null)
+  const [farmCheckError, setFarmCheckError] = useState<string | null>(null)
+
+  const farmCheckQuery = useAdminFarmCheckQuery(activeFarmCheckId, farmCheckTarget !== null)
+  const capabilitiesError = capabilitiesQuery.isError
+    ? isAdminApiError(capabilitiesQuery.error)
+      ? capabilitiesQuery.error.serverMessage
+      : 'Не удалось получить статус фермы'
+    : null
+  const farmDrawerError =
+    farmCheckError ??
+    (farmCheckQuery.isError
+      ? isAdminApiError(farmCheckQuery.error)
+        ? farmCheckQuery.error.serverMessage
+        : 'Не удалось обновить статус проверки'
+      : null)
 
   return (
     <main className={styles.page}>
@@ -90,6 +117,13 @@ export function AdminOffersPage({ search, onSearchChange }: AdminOffersPageProps
           </Button>
         </div>
       </header>
+
+      <FarmStatusSummary
+        capabilities={capabilitiesQuery.data}
+        loading={capabilitiesQuery.isPending}
+        error={capabilitiesError}
+        onRetry={() => void capabilitiesQuery.refetch()}
+      />
 
       <AdminOffersToolbar
         search={filters.queryInput}
@@ -138,6 +172,21 @@ export function AdminOffersPage({ search, onSearchChange }: AdminOffersPageProps
               merchantName: offer.merchantName,
               customerType: offer.conditions.customer_type,
               platform: offer.conditions.platform,
+            })
+          }}
+          onFarmCheck={(offer) => {
+            if (!offer.code) return
+            setFarmCheckError(null)
+            setActiveFarmCheckId(null)
+            setFarmCheckTarget({
+              id: offer.id,
+              code: offer.code,
+              title: offer.title,
+              merchantName: offer.merchantName,
+              merchantSlug: offer.merchantSlug !== offer.merchantId ? offer.merchantSlug : null,
+              customerType: offer.conditions.customer_type,
+              platform: offer.conditions.platform,
+              verificationEnabled: offer.verificationEnabled,
             })
           }}
           onPageChange={filters.setOffset}
@@ -218,6 +267,48 @@ export function AdminOffersPage({ search, onSearchChange }: AdminOffersPageProps
               },
             },
           )
+        }}
+      />
+
+      <FarmCheckDrawer
+        target={farmCheckTarget}
+        open={farmCheckTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            setFarmCheckTarget(null)
+            setActiveFarmCheckId(null)
+            setFarmCheckError(null)
+          }
+        }}
+        capabilities={capabilitiesQuery.data}
+        capabilitiesLoading={capabilitiesQuery.isPending}
+        capabilitiesError={capabilitiesError}
+        check={farmCheckQuery.data ?? null}
+        startPending={startFarmCheckMutation.isPending}
+        cancelPending={cancelFarmCheckMutation.isPending}
+        serverError={farmDrawerError}
+        onStart={(offerId, body) => {
+          setFarmCheckError(null)
+          startFarmCheckMutation.mutate(
+            { offerId, body },
+            {
+              onSuccess: (created) => {
+                setActiveFarmCheckId(created.id)
+                setFarmCheckError(null)
+              },
+              onError: (err) => {
+                setFarmCheckError(isAdminApiError(err) ? err.serverMessage : 'Не удалось запустить проверку на ферме')
+              },
+            },
+          )
+        }}
+        onCancel={(checkId) => {
+          setFarmCheckError(null)
+          cancelFarmCheckMutation.mutate(checkId, {
+            onError: (err) => {
+              setFarmCheckError(isAdminApiError(err) ? err.serverMessage : 'Не удалось отменить проверку')
+            },
+          })
         }}
       />
     </main>

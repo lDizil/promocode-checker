@@ -90,6 +90,17 @@
   white-space: nowrap;
 }
 
+.rowActions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-1);
+}
+
+.actionTooltip {
+  display: inline-flex;
+}
+
 .cards {
   display: grid;
   gap: var(--space-3);

@@ -1,0 +1,274 @@
+.form {
+  display: flex;
+  flex-direction: column;
+  block-size: 100%;
+  min-block-size: 0;
+}
+
+.header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-5) var(--space-5) var(--space-4);
+  border-block-end: 1px solid var(--color-border);
+}
+
+.headerTitle {
+  display: grid;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+
+.overline {
+  color: var(--color-text-muted);
+  overflow-wrap: anywhere;
+}
+
+.scrollBody {
+  display: grid;
+  gap: var(--space-5);
+  flex: 1;
+  padding: var(--space-5);
+  overflow-y: auto;
+  align-content: start;
+}
+
+.capabilityCard {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-1);
+}
+
+.capabilityRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.group {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.group legend {
+  margin-block-end: var(--space-2);
+}
+
+.fieldStack {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.chipRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.statusPanel {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-1);
+}
+
+.statusPanel[data-status='applied'] {
+  border-color: var(--color-success);
+  background: color-mix(in srgb, var(--color-success-bg) 45%, var(--color-surface-1));
+}
+
+.statusPanel[data-status='rejected'] {
+  border-color: var(--color-danger);
+  background: color-mix(in srgb, var(--color-danger-bg) 40%, var(--color-surface-1));
+}
+
+.statusHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.statusBody {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.liveHeadingRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.statusHeading {
+  margin: 0;
+  color: var(--color-text);
+}
+
+.statusText {
+  margin: 0;
+  color: var(--color-text);
+  overflow-wrap: anywhere;
+}
+
+.discountValue {
+  margin: 0;
+  color: var(--color-success);
+}
+
+.statusIcon {
+  color: var(--color-text-muted);
+  flex-shrink: 0;
+}
+
+.successIcon {
+  color: var(--color-success);
+  flex-shrink: 0;
+}
+
+.dangerIcon {
+  color: var(--color-danger);
+  flex-shrink: 0;
+}
+
+.spinner {
+  display: inline-flex;
+  color: var(--color-accent-text);
+  flex-shrink: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .spinner {
+    animation: farm-spin 1s linear infinite;
+  }
+
+  .progressBar {
+    animation: farm-indeterminate 1.4s ease-in-out infinite;
+  }
+}
+
+.progressTrack {
+  position: relative;
+  block-size: 4px;
+  overflow: hidden;
+  border-radius: var(--radius-full);
+  background: var(--color-neutral-bg);
+}
+
+.progressBar {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  inline-size: 42%;
+  border-radius: var(--radius-full);
+  background: var(--color-accent);
+}
+
+.panelActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding-block-start: var(--space-1);
+}
+
+.rawReasonBox {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-2);
+}
+
+.rawReasonLabel {
+  color: var(--color-text-muted);
+}
+
+.rawReasonText {
+  margin: 0;
+  color: var(--color-text);
+  overflow-wrap: anywhere;
+}
+
+.cacheHint {
+  margin: 0;
+  color: var(--color-text-muted);
+}
+
+.metaGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2) var(--space-3);
+  margin: 0;
+  padding-block-start: var(--space-3);
+  border-block-start: 1px solid var(--color-border);
+}
+
+.metaItem {
+  display: grid;
+  gap: 2px;
+  min-inline-size: 0;
+}
+
+.metaItem dd {
+  margin: 0;
+  color: var(--color-text);
+  overflow-wrap: anywhere;
+}
+
+.monoInline {
+  font-family: var(--font-mono);
+  color: var(--color-text-muted);
+  overflow-wrap: anywhere;
+}
+
+.mutedText {
+  margin: 0;
+  color: var(--color-text-muted);
+  overflow-wrap: anywhere;
+}
+
+.serverError {
+  margin: 0;
+  padding: var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--color-danger-bg);
+  color: var(--color-danger);
+}
+
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  padding: var(--space-4) var(--space-5);
+  border-block-start: 1px solid var(--color-border);
+  background: var(--color-bg);
+}
+
+@keyframes farm-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes farm-indeterminate {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(260%);
+  }
+}

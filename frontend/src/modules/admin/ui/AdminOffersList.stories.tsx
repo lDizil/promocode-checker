@@ -18,6 +18,7 @@ const meta = preview.meta({
     offset: 0,
     hasMore: false,
     onManualCheck: fn(),
+    onFarmCheck: fn(),
     onPageChange: fn(),
   },
 })

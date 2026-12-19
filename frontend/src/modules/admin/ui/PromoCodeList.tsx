@@ -15,6 +15,7 @@ export interface PromoCodeListProps {
   onEdit: (promo: V1PromoCode) => void
   onRequestHide: (promo: V1PromoCode) => void
   onManualCheck?: (promo: V1PromoCode) => void
+  onFarmCheck?: (promo: V1PromoCode) => void
 }
 
 const CUSTOMER_TEXT: Record<V1PromoCode['conditions']['customer_type'], string> = {
@@ -53,6 +54,7 @@ export function PromoCodeList({
   onEdit,
   onRequestHide,
   onManualCheck,
+  onFarmCheck,
 }: PromoCodeListProps) {
   const mutable = canMutateMerchant(merchant)
 
@@ -128,6 +130,11 @@ export function PromoCodeList({
 
           {mutable && (
             <div className={styles.actions}>
+              {onFarmCheck && (
+                <Button type="button" variant="secondary" size="sm" icon={icons.Zap} onClick={() => onFarmCheck(promo)}>
+                  На ферме
+                </Button>
+              )}
               {onManualCheck && (
                 <Button
                   type="button"
