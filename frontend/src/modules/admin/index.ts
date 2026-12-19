@@ -149,6 +149,7 @@ export {
   type SubmissionStatusFilterValue,
 } from './hooks/useAdminSubmissionsFilters.ts'
 export { useDebouncedValue } from './hooks/useDebouncedValue.ts'
+export { useFarmCheckDrawer } from './hooks/useFarmCheckDrawer.ts'
 export {
   ADMIN_KNOWN_CATEGORIES,
   ADMIN_MERCHANTS_PAGE_SIZE,
@@ -211,14 +212,18 @@ export {
   formatFarmInconclusiveReason,
   formatFarmRejectReason,
   formatSessionsCount,
+  getFarmCheckRefetchInterval,
   getOfferFarmCheckEligibility,
   hasFarmCheckErrors,
   isFarmCheckActive,
   isFarmCheckDecisive,
   isFarmCheckTerminal,
   matchFarmMerchantCapability,
+  offerToFarmCheckTarget,
+  promoCodeToFarmCheckTarget,
   resolveDefaultFarmCustomerType,
   resolveDefaultFarmPlatform,
+  resolveOfferMerchantSlug,
   summarizeFarmCapabilities,
   toAdminFarmCapabilityMerchant,
   toAdminFarmCheck,
@@ -231,6 +236,7 @@ export {
   type FarmCheckDraft,
   type FarmCheckEligibility,
   type FarmCheckErrors,
+  type FarmCheckPollingState,
   type MerchantFarmAvailability,
   type MerchantFarmAvailabilityKind,
 } from './model/farm-check.ts'

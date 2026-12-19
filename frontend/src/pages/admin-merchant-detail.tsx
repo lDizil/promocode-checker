@@ -24,18 +24,14 @@ import {
   formatAdminDateTime,
   getGlobalFlagOverrides,
   isAdminApiError,
-  useAdminFarmCheckQuery,
   useAdminMerchantDetail,
   useAdminMerchantsActions,
-  useAdminVerificationCapabilities,
-  useCancelAdminFarmCheck,
   useCreateOffer,
+  useFarmCheckDrawer,
   useHidePromoCode,
   useRecordManualCheck,
-  useStartAdminFarmCheck,
   useUpdateMerchant,
   useUpdatePromoCode,
-  type FarmCheckTarget,
   type ManualCheckTarget,
   type StaffMerchant,
 } from '@/modules/admin/index.ts'
@@ -48,7 +44,7 @@ export interface AdminMerchantDetailPageProps {
 
 export function AdminMerchantDetailPage({ merchantId }: AdminMerchantDetailPageProps) {
   const { merchantQuery, promoCodesQuery } = useAdminMerchantDetail(merchantId)
-  const capabilitiesQuery = useAdminVerificationCapabilities()
+  const farmCheck = useFarmCheckDrawer(merchantId)
   const { pendingVisibility, pendingVerification, toggleVisibility, toggleVerification, archiveMutation } =
     useAdminMerchantsActions()
   const updateMerchantMutation = useUpdateMerchant()
@@ -56,8 +52,6 @@ export function AdminMerchantDetailPage({ merchantId }: AdminMerchantDetailPageP
   const hidePromoMutation = useHidePromoCode(merchantId)
   const createOfferMutation = useCreateOffer()
   const manualCheckMutation = useRecordManualCheck(merchantId)
-  const startFarmCheckMutation = useStartAdminFarmCheck(merchantId)
-  const cancelFarmCheckMutation = useCancelAdminFarmCheck()
 
   const [archiveOpen, setArchiveOpen] = useState(false)
   const [archiveError, setArchiveError] = useState<string | null>(null)
@@ -70,23 +64,6 @@ export function AdminMerchantDetailPage({ merchantId }: AdminMerchantDetailPageP
   const [createOfferError, setCreateOfferError] = useState<string | null>(null)
   const [manualCheckTarget, setManualCheckTarget] = useState<ManualCheckTarget | null>(null)
   const [manualCheckError, setManualCheckError] = useState<string | null>(null)
-  const [farmCheckTarget, setFarmCheckTarget] = useState<FarmCheckTarget | null>(null)
-  const [activeFarmCheckId, setActiveFarmCheckId] = useState<string | null>(null)
-  const [farmCheckError, setFarmCheckError] = useState<string | null>(null)
-
-  const farmCheckQuery = useAdminFarmCheckQuery(activeFarmCheckId, farmCheckTarget !== null, merchantId)
-  const capabilitiesError = capabilitiesQuery.isError
-    ? isAdminApiError(capabilitiesQuery.error)
-      ? capabilitiesQuery.error.serverMessage
-      : 'Не удалось получить статус фермы'
-    : null
-  const farmDrawerError =
-    farmCheckError ??
-    (farmCheckQuery.isError
-      ? isAdminApiError(farmCheckQuery.error)
-        ? farmCheckQuery.error.serverMessage
-        : 'Не удалось обновить статус проверки'
-      : null)
 
   if (merchantQuery.isPending) {
     return (
@@ -310,19 +287,7 @@ export function AdminMerchantDetailPage({ merchantId }: AdminMerchantDetailPageP
           merchant={merchant}
           promoCodes={promoCodesQuery.data ?? []}
           loading={merchant.effectiveVisible && promoCodesQuery.isPending}
-          onFarmCheck={(promo) => {
-            setFarmCheckError(null)
-            setActiveFarmCheckId(null)
-            setFarmCheckTarget({
-              id: promo.id,
-              code: promo.code,
-              merchantName: merchant.name,
-              merchantSlug: merchant.slug,
-              customerType: promo.conditions.customer_type,
-              platform: promo.conditions.platform,
-              verificationEnabled: promo.verification_enabled && merchant.effectiveVerificationEnabled,
-            })
-          }}
+          onFarmCheck={(promo) => farmCheck.openForPromoCode(promo, merchant)}
           onManualCheck={(promo) => {
             setManualCheckError(null)
             setManualCheckTarget({
@@ -396,47 +361,7 @@ export function AdminMerchantDetailPage({ merchantId }: AdminMerchantDetailPageP
         }}
       />
 
-      <FarmCheckDrawer
-        target={farmCheckTarget}
-        open={farmCheckTarget !== null}
-        onOpenChange={(open) => {
-          if (!open) {
-            setFarmCheckTarget(null)
-            setActiveFarmCheckId(null)
-            setFarmCheckError(null)
-          }
-        }}
-        capabilities={capabilitiesQuery.data}
-        capabilitiesLoading={capabilitiesQuery.isPending}
-        capabilitiesError={capabilitiesError}
-        check={farmCheckQuery.data ?? null}
-        startPending={startFarmCheckMutation.isPending}
-        cancelPending={cancelFarmCheckMutation.isPending}
-        serverError={farmDrawerError}
-        onStart={(offerId, body) => {
-          setFarmCheckError(null)
-          startFarmCheckMutation.mutate(
-            { offerId, body },
-            {
-              onSuccess: (created) => {
-                setActiveFarmCheckId(created.id)
-                setFarmCheckError(null)
-              },
-              onError: (err) => {
-                setFarmCheckError(isAdminApiError(err) ? err.serverMessage : 'Не удалось запустить проверку на ферме')
-              },
-            },
-          )
-        }}
-        onCancel={(checkId) => {
-          setFarmCheckError(null)
-          cancelFarmCheckMutation.mutate(checkId, {
-            onError: (err) => {
-              setFarmCheckError(isAdminApiError(err) ? err.serverMessage : 'Не удалось отменить проверку')
-            },
-          })
-        }}
-      />
+      <FarmCheckDrawer {...farmCheck.drawerProps} />
 
       <PromoCodeEditDrawer
         promo={editingPromo}

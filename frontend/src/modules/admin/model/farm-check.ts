@@ -1,4 +1,4 @@
-import { minorToMajor, type V1CustomerType, type V1Platform } from '@/common/catalog-v1.ts'
+import { isV1Uuid, minorToMajor, type V1CustomerType, type V1Platform, type V1PromoCode } from '@/common/catalog-v1.ts'
 
 import type {
   AdminFarmCapabilityMerchantDto,
@@ -12,6 +12,7 @@ import type {
   FarmPlatform,
   StartAdminFarmCheckRequestDto,
 } from '../api/admin.dto.ts'
+import type { AdminMerchant, AdminOffer } from './admin.ts'
 
 export const FARM_DEFAULT_REGION = 'RU-MOW'
 export const FARM_CHECK_POLL_INTERVAL_MS = 2000
@@ -82,6 +83,24 @@ export interface FarmCheckErrors {
 export interface FarmCheckEligibility {
   allowed: boolean
   reason: string | null
+}
+
+export interface FarmCheckTarget {
+  id: string
+  code: string
+  title?: string
+  merchantId?: string
+  merchantName?: string
+  merchantSlug?: string | null
+  customerType?: V1CustomerType | null
+  platform?: V1Platform | null
+  verificationEnabled?: boolean
+}
+
+export interface FarmCheckPollingState {
+  data?: { status: FarmCheckStatus }
+  error: unknown
+  errorUpdateCount?: number
 }
 
 export type MerchantFarmAvailabilityKind =
@@ -204,6 +223,51 @@ export function isFarmCheckDecisive(status: FarmCheckStatus): boolean {
 
 export function isFarmCheckTerminal(status: FarmCheckStatus): boolean {
   return status === 'applied' || status === 'rejected' || status === 'inconclusive'
+}
+
+export function getFarmCheckRefetchInterval(state: FarmCheckPollingState): number | false {
+  if (state.error !== null && state.error !== undefined) {
+    return false
+  }
+  const status = state.data?.status
+  return status && isFarmCheckActive(status) ? FARM_CHECK_POLL_INTERVAL_MS : false
+}
+
+export function resolveOfferMerchantSlug(merchantSlug: string | null | undefined, merchantId: string): string | null {
+  const trimmed = merchantSlug?.trim() ?? ''
+  if (trimmed === '') return null
+  if (trimmed.toLowerCase() === merchantId.trim().toLowerCase() || isV1Uuid(trimmed)) {
+    return null
+  }
+  return trimmed
+}
+
+export function offerToFarmCheckTarget(offer: AdminOffer): FarmCheckTarget | null {
+  if (!getOfferFarmCheckEligibility(offer).allowed || !offer.code) return null
+  return {
+    id: offer.id,
+    code: offer.code,
+    title: offer.title,
+    merchantId: offer.merchantId,
+    merchantName: offer.merchantName,
+    merchantSlug: resolveOfferMerchantSlug(offer.merchantSlug, offer.merchantId),
+    customerType: offer.conditions.customer_type,
+    platform: offer.conditions.platform,
+    verificationEnabled: offer.verificationEnabled,
+  }
+}
+
+export function promoCodeToFarmCheckTarget(promo: V1PromoCode, merchant: AdminMerchant): FarmCheckTarget {
+  return {
+    id: promo.id,
+    code: promo.code,
+    merchantId: merchant.id,
+    merchantName: merchant.name,
+    merchantSlug: merchant.slug,
+    customerType: promo.conditions.customer_type,
+    platform: promo.conditions.platform,
+    verificationEnabled: promo.verification_enabled && merchant.effectiveVerificationEnabled,
+  }
 }
 
 export function resolveDefaultFarmPlatform(platform?: V1Platform | FarmPlatform | null): FarmPlatform {
@@ -467,11 +531,10 @@ export function summarizeFarmCapabilities(params: {
   }
 }
 
+// Personal/one-time promo codes (ADR-02) are absent from public_offers and enforced by the backend with HTTP 409.
 export function getOfferFarmCheckEligibility(offer: {
   type: AdminOfferType
   code: string | null
-  isPersonal?: boolean
-  isOneTime?: boolean
 }): FarmCheckEligibility {
   if (offer.type !== 'promo_code') {
     return {
@@ -483,12 +546,6 @@ export function getOfferFarmCheckEligibility(offer: {
     return {
       allowed: false,
       reason: 'У оффера не указан промокод для проверки',
-    }
-  }
-  if (offer.isPersonal || offer.isOneTime) {
-    return {
-      allowed: false,
-      reason: 'Персональные и одноразовые промокоды не проверяются автоматически',
     }
   }
   return { allowed: true, reason: null }

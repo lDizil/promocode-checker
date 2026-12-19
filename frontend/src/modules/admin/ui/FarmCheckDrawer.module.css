@@ -161,7 +161,7 @@
 
 .progressTrack {
   position: relative;
-  block-size: 4px;
+  block-size: var(--space-1);
   overflow: hidden;
   border-radius: var(--radius-full);
   background: var(--color-neutral-bg);
@@ -218,7 +218,7 @@
 
 .metaItem {
   display: grid;
-  gap: 2px;
+  gap: var(--space-1);
   min-inline-size: 0;
 }
 

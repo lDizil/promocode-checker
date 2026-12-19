@@ -852,6 +852,17 @@ export function adminVerificationCapabilitiesFixture(): AdminVerificationCapabil
         healthy_sessions: 2,
         online_slots: 2,
       },
+      {
+        merchant_slug: 'samokat',
+        display_name: 'Самокат',
+        platforms: ['web', 'mobile_web', 'app'],
+        customer_types: ['all', 'new', 'existing'],
+        regions: ['RU-MOW', 'RU-SPE'],
+        available: true,
+        circuit_state: 'closed',
+        healthy_sessions: 2,
+        online_slots: 2,
+      },
     ],
   }
 }
@@ -1819,6 +1830,15 @@ export const adminHandlers = [
     const merchantSlug = merchant.slug?.trim()
     if (!merchantSlug) {
       return HttpResponse.json({ error: 'merchant is not configured for farm verification' }, { status: 422 })
+    }
+
+    const capabilities = adminVerificationCapabilitiesFixture()
+    const matchedCap = capabilities.merchants.find((m) => m.merchant_slug === merchantSlug)
+    if (!capabilities.enabled) {
+      return HttpResponse.json({ error: 'checker farm is disabled' }, { status: 503 })
+    }
+    if (!matchedCap || !matchedCap.available) {
+      return HttpResponse.json({ error: 'checker farm adapter is unavailable' }, { status: 503 })
     }
 
     let body: StartAdminFarmCheckRequestDto = {}

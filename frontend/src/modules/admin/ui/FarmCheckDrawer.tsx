@@ -1,6 +1,5 @@
 import { useState, type FormEvent } from 'react'
 
-import type { V1CustomerType, V1Platform } from '@/common/catalog-v1.ts'
 import { Button, IconButton } from '@/common/ui/Button/index.ts'
 import { Checkbox } from '@/common/ui/Checkbox/index.ts'
 import { Drawer } from '@/common/ui/Drawer/index.ts'
@@ -30,19 +29,11 @@ import {
   type AdminVerificationCapabilities,
   type FarmCheckDraft,
   type FarmCheckErrors,
+  type FarmCheckTarget,
 } from '../model/farm-check.ts'
 import styles from './FarmCheckDrawer.module.css'
 
-export interface FarmCheckTarget {
-  id: string
-  code: string
-  title?: string
-  merchantName?: string
-  merchantSlug?: string | null
-  customerType?: V1CustomerType | null
-  platform?: V1Platform | null
-  verificationEnabled?: boolean
-}
+export type { FarmCheckTarget }
 
 export interface FarmCheckDrawerProps {
   target: FarmCheckTarget | null

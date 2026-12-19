@@ -1,8 +1,22 @@
-import { describe, expect, it } from 'vitest'
+import { QueryClient } from '@tanstack/react-query'
+import { describe, expect, it, vi } from 'vitest'
 
-import { adminFarmCheckDto, adminVerificationCapabilitiesDto, startAdminFarmCheckRequestDto } from '../api/admin.dto.ts'
-import { adminVerificationCapabilitiesFixture } from '../api/admin.mocks.ts'
 import {
+  AdminApiError,
+  adminFarmCheckDto,
+  adminVerificationCapabilitiesDto,
+  startAdminFarmCheckRequestDto,
+} from '../api/admin.dto.ts'
+import {
+  adminMerchantFixtures,
+  adminOfferFixtures,
+  adminPromoCodeFixtures,
+  adminVerificationCapabilitiesFixture,
+} from '../api/admin.mocks.ts'
+import { invalidateAfterFarmCheckOutcome } from '../api/admin.mutations.ts'
+import { toAdminMerchant, toAdminOffer } from './admin.ts'
+import {
+  FARM_CHECK_POLL_INTERVAL_MS,
   FARM_CHECK_STATUS_LABELS,
   FARM_DEFAULT_REGION,
   buildStartFarmCheckRequest,
@@ -13,12 +27,16 @@ import {
   formatFarmInconclusiveReason,
   formatFarmRejectReason,
   formatSessionsCount,
+  getFarmCheckRefetchInterval,
   getOfferFarmCheckEligibility,
   hasFarmCheckErrors,
   isFarmCheckActive,
   isFarmCheckDecisive,
   isFarmCheckTerminal,
   matchFarmMerchantCapability,
+  offerToFarmCheckTarget,
+  promoCodeToFarmCheckTarget,
+  resolveOfferMerchantSlug,
   summarizeFarmCapabilities,
   toAdminFarmCheck,
   toAdminVerificationCapabilities,
@@ -30,9 +48,8 @@ describe('farm-check domain helpers, strict OpenAPI DTOs & error mapping', () =>
     const rawCaps = adminVerificationCapabilitiesDto.parse(adminVerificationCapabilitiesFixture())
     const caps = toAdminVerificationCapabilities(rawCaps)
     expect(caps.enabled).toBe(true)
-    expect(caps.merchants).toHaveLength(2)
-    expect(caps.merchants[0]?.merchantSlug).toBe('yandex-lavka')
-    expect(caps.merchants[1]?.merchantSlug).toBe('kuper')
+    expect(caps.merchants).toHaveLength(3)
+    expect(caps.merchants.map((m) => m.merchantSlug)).toEqual(['yandex-lavka', 'kuper', 'samokat'])
 
     expect(() =>
       adminVerificationCapabilitiesDto.parse({
@@ -136,7 +153,7 @@ describe('farm-check domain helpers, strict OpenAPI DTOs & error mapping', () =>
         merchantName: '  яндекс   лавка ',
       })?.merchantSlug,
     ).toBe('yandex-lavka')
-    expect(matchFarmMerchantCapability(caps, { merchantSlug: 'unknown', merchantName: 'Самокат' })).toBeNull()
+    expect(matchFarmMerchantCapability(caps, { merchantSlug: 'unknown', merchantName: 'Wildberries' })).toBeNull()
   })
 
   it('describes merchant availability and global farm capabilities summary across states', () => {
@@ -180,7 +197,7 @@ describe('farm-check domain helpers, strict OpenAPI DTOs & error mapping', () =>
 
     const summaryOnline = summarizeFarmCapabilities({ capabilities: caps })
     expect(summaryOnline.tone).toBe('success')
-    expect(summaryOnline.badgeLabel).toBe('Ферма: онлайн (Яндекс Лавка, Купер)')
+    expect(summaryOnline.badgeLabel).toBe('Ферма: онлайн (Яндекс Лавка, Купер, Самокат)')
 
     const summaryDisabled = summarizeFarmCapabilities({ capabilities: { enabled: false, merchants: [] } })
     expect(summaryDisabled.tone).toBe('neutral')
@@ -218,8 +235,115 @@ describe('farm-check domain helpers, strict OpenAPI DTOs & error mapping', () =>
     expect(getOfferFarmCheckEligibility({ type: 'promo_code', code: 'LAVKA300' }).allowed).toBe(true)
     expect(getOfferFarmCheckEligibility({ type: 'free_credit', code: null }).allowed).toBe(false)
     expect(getOfferFarmCheckEligibility({ type: 'promo_code', code: '   ' }).allowed).toBe(false)
-    expect(getOfferFarmCheckEligibility({ type: 'promo_code', code: 'MYCODE', isPersonal: true }).allowed).toBe(false)
-    expect(getOfferFarmCheckEligibility({ type: 'promo_code', code: 'ONCE1', isOneTime: true }).allowed).toBe(false)
+  })
+
+  it('stops polling immediately when query state carries a fatal HTTP error even if previous status was queued', () => {
+    expect(getFarmCheckRefetchInterval({ data: { status: 'queued' }, error: null })).toBe(FARM_CHECK_POLL_INTERVAL_MS)
+    expect(getFarmCheckRefetchInterval({ data: { status: 'running' }, error: null })).toBe(FARM_CHECK_POLL_INTERVAL_MS)
+    expect(getFarmCheckRefetchInterval({ data: { status: 'applied' }, error: null })).toBe(false)
+    expect(getFarmCheckRefetchInterval({ data: { status: 'rejected' }, error: null })).toBe(false)
+    expect(getFarmCheckRefetchInterval({ data: { status: 'inconclusive' }, error: null })).toBe(false)
+
+    const forbidden = new AdminApiError(403, 'forbidden', '/api/v1/admin/checks/id')
+    const notFound = new AdminApiError(404, 'not found', '/api/v1/admin/checks/id')
+    expect(getFarmCheckRefetchInterval({ data: { status: 'queued' }, error: forbidden, errorUpdateCount: 1 })).toBe(
+      false,
+    )
+    expect(getFarmCheckRefetchInterval({ data: { status: 'running' }, error: notFound, errorUpdateCount: 1 })).toBe(
+      false,
+    )
+  })
+
+  it('normalizes UUID merchantSlug values to null and builds farm check targets with merchantId', () => {
+    const merchantId = '11111111-1111-4111-8111-111111111101'
+    expect(resolveOfferMerchantSlug(merchantId, merchantId)).toBeNull()
+    expect(resolveOfferMerchantSlug(merchantId.toUpperCase(), merchantId)).toBeNull()
+    expect(resolveOfferMerchantSlug('22222222-2222-4222-8222-222222222299', merchantId)).toBeNull()
+    expect(resolveOfferMerchantSlug('   ', merchantId)).toBeNull()
+    expect(resolveOfferMerchantSlug(null, merchantId)).toBeNull()
+    expect(resolveOfferMerchantSlug(' yandex-lavka ', merchantId)).toBe('yandex-lavka')
+
+    const offers = adminOfferFixtures().map(toAdminOffer)
+    const samokatOffer = offers.find((o) => o.code === 'SAMOKAT300')!
+    const offerTarget = offerToFarmCheckTarget(samokatOffer)
+    expect(offerTarget).toMatchObject({
+      id: samokatOffer.id,
+      code: 'SAMOKAT300',
+      merchantId: samokatOffer.merchantId,
+      merchantName: 'Самокат',
+      merchantSlug: null,
+      verificationEnabled: true,
+    })
+
+    const freeOffer = offers.find((o) => o.type === 'free_credit')!
+    expect(offerToFarmCheckTarget(freeOffer)).toBeNull()
+
+    const samokatMerchant = toAdminMerchant(adminMerchantFixtures()[0]!)
+    const samokatPromo = adminPromoCodeFixtures()[0]!
+    expect(promoCodeToFarmCheckTarget(samokatPromo, samokatMerchant)).toMatchObject({
+      id: samokatPromo.id,
+      code: 'SAMOKAT300',
+      merchantId: samokatMerchant.id,
+      merchantSlug: 'samokat',
+      verificationEnabled: true,
+    })
+  })
+
+  it('keeps MSW mock capabilities consistent with seeded mock merchants and offers', () => {
+    const caps = toAdminVerificationCapabilities(adminVerificationCapabilitiesFixture())
+    const merchants = adminMerchantFixtures().map(toAdminMerchant)
+    const offers = adminOfferFixtures().map(toAdminOffer)
+
+    const samokatMerchant = merchants.find((m) => m.slug === 'samokat')!
+    const samokatOffer = offers.find((o) => o.code === 'SAMOKAT300')!
+    const wildberriesOffer = offers.find((o) => o.code === 'WB10')!
+
+    const merchantAvail = describeMerchantFarmAvailability({
+      capabilities: caps,
+      merchantSlug: samokatMerchant.slug,
+      merchantName: samokatMerchant.name,
+    })
+    expect(merchantAvail.kind).toBe('available')
+    expect(merchantAvail.capability?.merchantSlug).toBe('samokat')
+
+    const offerAvail = describeMerchantFarmAvailability({
+      capabilities: caps,
+      merchantSlug: resolveOfferMerchantSlug(samokatOffer.merchantSlug, samokatOffer.merchantId),
+      merchantName: samokatOffer.merchantName,
+    })
+    expect(offerAvail.kind).toBe('available')
+    expect(offerAvail.capability?.merchantSlug).toBe('samokat')
+
+    const wbAvail = describeMerchantFarmAvailability({
+      capabilities: caps,
+      merchantSlug: resolveOfferMerchantSlug(wildberriesOffer.merchantSlug, wildberriesOffer.merchantId),
+      merchantName: wildberriesOffer.merchantName,
+    })
+    expect(wbAvail.kind).toBe('no_adapter')
+  })
+
+  it('deduplicates decisive farm-check cache invalidations by checkId and includes merchant detail key', () => {
+    const queryClient = new QueryClient()
+    const spy = vi.spyOn(queryClient, 'invalidateQueries')
+
+    const first = invalidateAfterFarmCheckOutcome(
+      queryClient,
+      '44444444-4444-4444-8444-444444444901',
+      '11111111-1111-4111-8111-111111111101',
+    )
+    const second = invalidateAfterFarmCheckOutcome(
+      queryClient,
+      '44444444-4444-4444-8444-444444444901',
+      '11111111-1111-4111-8111-111111111101',
+    )
+
+    expect(first).toBe(true)
+    expect(second).toBe(false)
+    const invalidatedKeys = spy.mock.calls.map(([arg]) => arg?.queryKey)
+    expect(invalidatedKeys).toContainEqual(['admin', 'merchant', '11111111-1111-4111-8111-111111111101'])
+    expect(invalidatedKeys).toContainEqual(['admin', 'offers'])
+    expect(invalidatedKeys).toContainEqual(['admin', 'merchant-promocodes'])
+    expect(spy).toHaveBeenCalledTimes(6)
   })
 
   it('maps HTTP 400/404/409/422/503 backend errors to clear Russian messages', () => {

@@ -1,11 +1,11 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useRef } from 'react'
+import { useEffect } from 'react'
 
 import { isAdminApiError, type AdminSession } from '../api/admin.dto.ts'
 import { invalidateAfterFarmCheckOutcome } from '../api/admin.mutations.ts'
 import { adminQueries } from '../api/admin.queries.ts'
 import type { AdminMerchantFilter, AdminOfferFilter, AdminSubmissionFilter } from '../model/admin.ts'
-import { FARM_CHECK_POLL_INTERVAL_MS, isFarmCheckActive, isFarmCheckDecisive } from '../model/farm-check.ts'
+import { getFarmCheckRefetchInterval, isFarmCheckDecisive } from '../model/farm-check.ts'
 
 export function useAdminSession() {
   return useQuery(adminQueries.session())
@@ -17,6 +17,7 @@ function useHandleUnauthorizedQueryError(error: unknown) {
     if (isAdminApiError(error) && error.status === 401) {
       const next: AdminSession = { authenticated: false, reason: 'expired' }
       queryClient.setQueryData(adminQueries.session().queryKey, () => next)
+      queryClient.removeQueries({ queryKey: adminQueries.farmCheckRoot() })
     }
   }, [error, queryClient])
 }
@@ -64,15 +65,11 @@ export function useAdminVerificationCapabilities() {
 
 export function useAdminFarmCheckQuery(checkId: string | null, enabled = true, merchantId?: string) {
   const queryClient = useQueryClient()
-  const lastInvalidatedCheckIdRef = useRef<string | null>(null)
 
   const query = useQuery({
     ...adminQueries.farmCheck(checkId ?? ''),
     enabled: Boolean(checkId) && enabled,
-    refetchInterval: (currentQuery) => {
-      const status = currentQuery.state.data?.status
-      return status && isFarmCheckActive(status) ? FARM_CHECK_POLL_INTERVAL_MS : false
-    },
+    refetchInterval: (currentQuery) => getFarmCheckRefetchInterval(currentQuery.state),
     refetchIntervalInBackground: false,
   })
 
@@ -81,9 +78,7 @@ export function useAdminFarmCheckQuery(checkId: string | null, enabled = true, m
   useEffect(() => {
     const data = query.data
     if (!data || !isFarmCheckDecisive(data.status)) return
-    if (lastInvalidatedCheckIdRef.current === data.id) return
-    lastInvalidatedCheckIdRef.current = data.id
-    invalidateAfterFarmCheckOutcome(queryClient, merchantId)
+    invalidateAfterFarmCheckOutcome(queryClient, data.id, merchantId)
   }, [merchantId, query.data, queryClient])
 
   return query

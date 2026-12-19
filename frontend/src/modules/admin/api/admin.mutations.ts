@@ -63,6 +63,7 @@ function handleAdminMutationError(
       void queryClient.invalidateQueries({ queryKey: adminQueries.submissionsRoot() })
       void queryClient.invalidateQueries({ queryKey: adminQueries.offersRoot() })
       void queryClient.invalidateQueries({ queryKey: adminQueries.verificationCapabilitiesRoot() })
+      queryClient.removeQueries({ queryKey: adminQueries.farmCheckRoot() })
       toast.error('Сессия истекла — войдите снова')
       return
     }
@@ -398,7 +399,23 @@ export function useRecordManualCheck(merchantId?: string) {
   })
 }
 
-export function invalidateAfterFarmCheckOutcome(queryClient: QueryClient, merchantId?: string): void {
+const invalidatedFarmChecks = new WeakMap<QueryClient, Set<string>>()
+
+export function invalidateAfterFarmCheckOutcome(
+  queryClient: QueryClient,
+  checkId: string,
+  merchantId?: string,
+): boolean {
+  let seen = invalidatedFarmChecks.get(queryClient)
+  if (!seen) {
+    seen = new Set<string>()
+    invalidatedFarmChecks.set(queryClient, seen)
+  }
+  if (seen.has(checkId)) {
+    return false
+  }
+  seen.add(checkId)
+
   void queryClient.invalidateQueries({ queryKey: adminQueries.offersRoot() })
   void queryClient.invalidateQueries({ queryKey: adminQueries.merchantPromoCodesRoot() })
   if (merchantId) {
@@ -406,17 +423,20 @@ export function invalidateAfterFarmCheckOutcome(queryClient: QueryClient, mercha
   }
   void queryClient.invalidateQueries({ queryKey: adminQueries.merchantsRoot() })
   invalidatePublicCatalog(queryClient)
+  return true
 }
 
-export function useStartAdminFarmCheck(merchantId?: string) {
+export function useStartAdminFarmCheck(defaultMerchantId?: string) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: ({ offerId, body }: { offerId: string; body: StartAdminFarmCheckRequestDto }) =>
+    mutationFn: ({ offerId, body }: { offerId: string; body: StartAdminFarmCheckRequestDto; merchantId?: string }) =>
       startAdminFarmCheck(offerId, body),
-    onSuccess: (result) => {
-      queryClient.setQueryData<AdminFarmCheckDto>(adminQueries.farmCheck(result.id).queryKey, result)
+    onSuccess: async (result, variables) => {
+      const checkQueryKey = adminQueries.farmCheck(result.id).queryKey
+      await queryClient.cancelQueries({ queryKey: checkQueryKey })
+      queryClient.setQueryData<AdminFarmCheckDto>(checkQueryKey, result)
       if (isFarmCheckDecisive(result.status)) {
-        invalidateAfterFarmCheckOutcome(queryClient, merchantId)
+        invalidateAfterFarmCheckOutcome(queryClient, result.id, variables.merchantId ?? defaultMerchantId)
       }
     },
     onError: (error) => {
@@ -434,8 +454,13 @@ export function useCancelAdminFarmCheck() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (checkId: string) => cancelAdminFarmCheck(checkId),
-    onSuccess: (result) => {
-      queryClient.setQueryData<AdminFarmCheckDto>(adminQueries.farmCheck(result.id).queryKey, result)
+    onMutate: async (checkId) => {
+      await queryClient.cancelQueries({ queryKey: adminQueries.farmCheck(checkId).queryKey })
+    },
+    onSuccess: async (result) => {
+      const checkQueryKey = adminQueries.farmCheck(result.id).queryKey
+      await queryClient.cancelQueries({ queryKey: checkQueryKey })
+      queryClient.setQueryData<AdminFarmCheckDto>(checkQueryKey, result)
       toast.info('Проверка на ферме отменена')
     },
     onError: (error) => {

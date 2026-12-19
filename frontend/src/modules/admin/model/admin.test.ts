@@ -189,6 +189,6 @@ describe('admin model, RBAC & OpenAPI DTO mappers', () => {
 
     const capabilities = adminVerificationCapabilitiesDto.parse(adminVerificationCapabilitiesFixture())
     expect(capabilities.enabled).toBe(true)
-    expect(capabilities.merchants.map((m) => m.merchant_slug)).toEqual(['yandex-lavka', 'kuper'])
+    expect(capabilities.merchants.map((m) => m.merchant_slug)).toEqual(['yandex-lavka', 'kuper', 'samokat'])
   })
 })
