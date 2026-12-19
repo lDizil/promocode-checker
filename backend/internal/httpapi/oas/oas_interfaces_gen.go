@@ -5,6 +5,10 @@ type ArchiveAdminMerchantRes interface {
 	archiveAdminMerchantRes()
 }
 
+type CancelAdminCheckRes interface {
+	cancelAdminCheckRes()
+}
+
 type CheckOfferDuplicateRes interface {
 	checkOfferDuplicateRes()
 }
@@ -25,12 +29,20 @@ type EnsureGuestSessionRes interface {
 	ensureGuestSessionRes()
 }
 
+type GetAdminCheckRes interface {
+	getAdminCheckRes()
+}
+
 type GetAdminMerchantRes interface {
 	getAdminMerchantRes()
 }
 
 type GetAdminSubmissionRes interface {
 	getAdminSubmissionRes()
+}
+
+type GetAdminVerificationCapabilitiesRes interface {
+	getAdminVerificationCapabilitiesRes()
 }
 
 type GetMerchantRes interface {
@@ -103,6 +115,10 @@ type SetAdminMerchantVerificationRes interface {
 
 type SetAdminMerchantVisibilityRes interface {
 	setAdminMerchantVisibilityRes()
+}
+
+type StartAdminOfferFarmCheckRes interface {
+	startAdminOfferFarmCheckRes()
 }
 
 type SubmitOfferFeedbackRes interface {

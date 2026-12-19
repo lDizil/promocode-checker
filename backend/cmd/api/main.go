@@ -20,10 +20,12 @@ import (
 	"github.com/lDizil/promocode-checker/backend/internal/catalog"
 	"github.com/lDizil/promocode-checker/backend/internal/config"
 	"github.com/lDizil/promocode-checker/backend/internal/database"
+	"github.com/lDizil/promocode-checker/backend/internal/farmclient"
 	"github.com/lDizil/promocode-checker/backend/internal/guest"
 	"github.com/lDizil/promocode-checker/backend/internal/httpapi"
 	"github.com/lDizil/promocode-checker/backend/internal/ratelimit"
 	"github.com/lDizil/promocode-checker/backend/internal/storage/postgres"
+	"github.com/lDizil/promocode-checker/backend/internal/verification"
 )
 
 const (
@@ -31,6 +33,8 @@ const (
 	guestGCRetention       = 30 * 24 * time.Hour
 	guestGCBatchSize       = int32(1000)
 	rateLimitCleanInterval = 2 * time.Minute
+	verificationPollLimit  = 25
+	verificationPollBudget = 20 * time.Second
 )
 
 func main() {
@@ -130,6 +134,12 @@ func buildAPIHandler(ctx context.Context, pool *pgxpool.Pool, cfg config.CoreSer
 		}
 	}
 
+	farmClient, orchestrator, err := buildVerificationOrchestrator(store, cfg.Farm, logger)
+	if err != nil {
+		limiter.Close()
+		return nil, nil, err
+	}
+
 	maxAge := min(int64(cfg.Guest.SessionTTL/time.Second), int64(math.MaxInt32))
 	handler, err := httpapi.New(httpapi.Dependencies{
 		Catalog:        catalog.New(store),
@@ -138,6 +148,7 @@ func buildAPIHandler(ctx context.Context, pool *pgxpool.Pool, cfg config.CoreSer
 		AdminCatalog:   catalog.NewAdminCatalogService(store),
 		Writer:         catalog.NewEditor(store),
 		AdminMerchants: catalog.NewAdminService(store),
+		Verification:   orchestrator,
 		Feedback:       catalog.NewFeedbackService(store),
 		Auth:           authenticator,
 		Guest:          guestService,
@@ -162,6 +173,11 @@ func buildAPIHandler(ctx context.Context, pool *pgxpool.Pool, cfg config.CoreSer
 	gcWG.Go(func() {
 		runGuestSessionGC(gcCtx, guestService, logger)
 	})
+	if farmClient.Enabled() {
+		gcWG.Go(func() {
+			runVerificationPoller(gcCtx, orchestrator, cfg.Farm.PollInterval, logger)
+		})
+	}
 
 	cleanup := func() {
 		gcCancel()
@@ -169,6 +185,61 @@ func buildAPIHandler(ctx context.Context, pool *pgxpool.Pool, cfg config.CoreSer
 		limiter.Close()
 	}
 	return handler, cleanup, nil
+}
+
+func buildVerificationOrchestrator(
+	store verification.Repository,
+	cfg config.FarmConfig,
+	logger *slog.Logger,
+) (farmclient.Client, *verification.Orchestrator, error) {
+	var farmClient farmclient.Client = farmclient.NewDisabledClient()
+	if cfg.BaseURL != "" {
+		httpClient, err := farmclient.NewHTTPClient(farmclient.Config{
+			BaseURL:      cfg.BaseURL,
+			ServiceToken: cfg.ServiceToken,
+			Timeout:      cfg.RequestTimeout,
+		})
+		if err != nil {
+			return nil, nil, fmt.Errorf("create farm client: %w", err)
+		}
+		farmClient = httpClient
+	}
+	orchestrator := verification.NewOrchestrator(store, farmClient, verification.Config{
+		CheckTimeout: cfg.CheckTimeout,
+		CacheTTL:     cfg.CacheTTL,
+		Logger:       logger,
+	})
+	return farmClient, orchestrator, nil
+}
+
+func runVerificationPoller(ctx context.Context, orchestrator *verification.Orchestrator, interval time.Duration, logger *slog.Logger) {
+	if interval <= 0 {
+		interval = 5 * time.Second
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			runVerificationPollTick(ctx, orchestrator, logger)
+		}
+	}
+}
+
+func runVerificationPollTick(ctx context.Context, orchestrator *verification.Orchestrator, logger *slog.Logger) {
+	pollCtx, cancel := context.WithTimeout(ctx, verificationPollBudget)
+	defer cancel()
+
+	if _, err := orchestrator.SyncActiveChecks(pollCtx, verificationPollLimit); err != nil && !errors.Is(err, context.Canceled) {
+		cause := err
+		for wrapped := errors.Unwrap(cause); wrapped != nil; wrapped = errors.Unwrap(cause) {
+			cause = wrapped
+		}
+		logger.ErrorContext(pollCtx, "verification poll cycle failed", "error_type", fmt.Sprintf("%T", cause))
+	}
 }
 
 func runGuestSessionGC(ctx context.Context, svc *guest.Service, logger *slog.Logger) {

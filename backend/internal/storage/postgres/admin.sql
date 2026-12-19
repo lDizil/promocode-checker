@@ -10,7 +10,7 @@ WHERE id = sqlc.arg(id)
 FOR UPDATE;
 
 -- name: GetAdminMerchant :one
-SELECT m.id, m.name, m.site_url, m.description, m.archived_at,
+SELECT m.id, m.slug, m.name, m.site_url, m.description, m.archived_at,
        (CASE
            WHEN m.archived_at IS NOT NULL THEN 'archived'
            WHEN NOT COALESCE(fv.enabled, true) THEN 'hidden'
@@ -41,7 +41,7 @@ LEFT JOIN feature_flags AS fac
 WHERE m.id = sqlc.arg(id);
 
 -- name: ListAdminMerchants :many
-SELECT m.id, m.name, m.site_url, m.description, m.archived_at,
+SELECT m.id, m.slug, m.name, m.site_url, m.description, m.archived_at,
        (CASE
            WHEN m.archived_at IS NOT NULL THEN 'archived'
            WHEN NOT COALESCE(fv.enabled, true) THEN 'hidden'

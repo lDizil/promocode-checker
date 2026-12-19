@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -711,6 +712,104 @@ func TestAdminCreateMerchantOfferAndManualCheckPostgres(t *testing.T) {
 		PublicationStatus: catalog.PublicationStatusPublished,
 	})
 	require.ErrorIs(t, err, catalog.ErrMerchantArchived)
+}
+
+func TestCreateAdminMerchantAutoLinksPendingSubmissionsAndGeneratesSlugPostgres(t *testing.T) {
+	db := openCatalogTest(t)
+	otherMerchant := db.merchant(t, "Другой Магазин")
+	existingPromo := db.promo(t, otherMerchant, "DIXYPUB", "food", "published")
+
+	// Seed pre-existing submissions for "Дикси" across statuses and casing/whitespace/ё variants.
+	var subPendingExact, subPendingCase, subPublished, subRejected, subAlreadyLinked, subOtherName, subYoPending uuid.UUID
+	require.NoError(t, db.tx.QueryRow(db.ctx, `
+		INSERT INTO promo_submissions (submitted_merchant_name, code, benefit_note, source_kind, self_checked, not_personal, status)
+		VALUES ('Дикси', 'DIXY100', '100 ₽', 'telegram', false, true, 'pending') RETURNING id
+	`).Scan(&subPendingExact))
+	require.NoError(t, db.tx.QueryRow(db.ctx, `
+		INSERT INTO promo_submissions (submitted_merchant_name, code, benefit_note, source_kind, self_checked, not_personal, status)
+		VALUES ('  дикси  ', 'DIXY200', '200 ₽', 'site', false, true, 'pending') RETURNING id
+	`).Scan(&subPendingCase))
+	require.NoError(t, db.tx.QueryRow(db.ctx, `
+		INSERT INTO promo_submissions (merchant_id, submitted_merchant_name, code, benefit_note, source_kind, self_checked, not_personal, status, promo_code_id, moderated_at)
+		VALUES ($1, 'Дикси', 'DIXYPUB', '10%', 'site', false, true, 'published', $2, clock_timestamp()) RETURNING id
+	`, otherMerchant, existingPromo).Scan(&subPublished))
+	require.NoError(t, db.tx.QueryRow(db.ctx, `
+		INSERT INTO promo_submissions (submitted_merchant_name, code, benefit_note, source_kind, self_checked, not_personal, status, rejection_reason, moderated_at)
+		VALUES ('Дикси', 'DIXYREJ', '10%', 'site', false, true, 'rejected', 'duplicate', clock_timestamp()) RETURNING id
+	`).Scan(&subRejected))
+	require.NoError(t, db.tx.QueryRow(db.ctx, `
+		INSERT INTO promo_submissions (merchant_id, submitted_merchant_name, code, benefit_note, source_kind, self_checked, not_personal, status)
+		VALUES ($1, 'Дикси', 'DIXYLINKED', '15%', 'site', false, true, 'pending') RETURNING id
+	`, otherMerchant).Scan(&subAlreadyLinked))
+	require.NoError(t, db.tx.QueryRow(db.ctx, `
+		INSERT INTO promo_submissions (submitted_merchant_name, code, benefit_note, source_kind, self_checked, not_personal, status)
+		VALUES ('Лента', 'LENTA10', '10%', 'site', false, true, 'pending') RETURNING id
+	`).Scan(&subOtherName))
+	require.NoError(t, db.tx.QueryRow(db.ctx, `
+		INSERT INTO promo_submissions (submitted_merchant_name, code, benefit_note, source_kind, self_checked, not_personal, status)
+		VALUES ('Пятерочка', 'FIVE10', '10%', 'telegram', false, true, 'pending') RETURNING id
+	`).Scan(&subYoPending))
+
+	// Create merchant "Дикси" -> auto-generates slug and links only unlinked pending matching submissions.
+	dixy, err := db.store.CreateAdminMerchant(db.ctx, catalog.CreateMerchantInput{
+		Name:                "Дикси",
+		SiteURL:             "https://dixy.ru",
+		Visible:             true,
+		VerificationEnabled: true,
+	})
+	require.NoError(t, err)
+	require.NotNil(t, dixy.Slug)
+	assert.Equal(t, "dixi", *dixy.Slug)
+
+	loadSubMerchantID := func(subID uuid.UUID) *uuid.UUID {
+		t.Helper()
+		var mID *uuid.UUID
+		require.NoError(t, db.tx.QueryRow(db.ctx, `SELECT merchant_id FROM promo_submissions WHERE id = $1`, subID).Scan(&mID))
+		return mID
+	}
+
+	require.Equal(t, &dixy.ID, loadSubMerchantID(subPendingExact))
+	require.Equal(t, &dixy.ID, loadSubMerchantID(subPendingCase))
+	require.Equal(t, &otherMerchant, loadSubMerchantID(subPublished), "published submission must not be modified")
+	assert.Nil(t, loadSubMerchantID(subRejected), "rejected submission must not be modified")
+	require.Equal(t, &otherMerchant, loadSubMerchantID(subAlreadyLinked), "already linked submission must keep existing merchant_id")
+	assert.Nil(t, loadSubMerchantID(subOtherName), "unrelated merchant submission must remain unlinked")
+
+	// ё/е normalization works when creating "Пятёрочка".
+	pyat, err := db.store.CreateAdminMerchant(db.ctx, catalog.CreateMerchantInput{
+		Name:                "Пятёрочка",
+		SiteURL:             "https://5ka.ru",
+		Visible:             true,
+		VerificationEnabled: true,
+	})
+	require.NoError(t, err)
+	require.NotNil(t, pyat.Slug)
+	assert.Equal(t, "pyaterochka", *pyat.Slug)
+	require.Equal(t, &pyat.ID, loadSubMerchantID(subYoPending))
+
+	// Creating another merchant with the same name auto-suffixes slug cleanly instead of failing.
+	dixy2, err := db.store.CreateAdminMerchant(db.ctx, catalog.CreateMerchantInput{
+		Name:                "Дикси",
+		SiteURL:             "https://dixy.ru/express",
+		Visible:             true,
+		VerificationEnabled: true,
+	})
+	require.NoError(t, err)
+	require.NotNil(t, dixy2.Slug)
+	assert.NotEqual(t, *dixy.Slug, *dixy2.Slug)
+	assert.Contains(t, *dixy2.Slug, "dixi-")
+
+	// Explicit duplicate slug fails with ErrMerchantSlugTaken.
+	withSavepoint(t, db, func(tx pgx.Tx) {
+		_, dupErr := NewCatalog(tx).CreateAdminMerchant(db.ctx, catalog.CreateMerchantInput{
+			Name:                "Дикси Экспресс",
+			SiteURL:             "https://dixy.example",
+			Slug:                new("dixi"),
+			Visible:             true,
+			VerificationEnabled: true,
+		})
+		require.ErrorIs(t, dupErr, catalog.ErrMerchantSlugTaken)
+	})
 }
 
 func assertSubmissionCounts(t *testing.T, db catalogTestDB, wantGuests, wantSubmissions int) {

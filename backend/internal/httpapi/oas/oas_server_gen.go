@@ -15,6 +15,13 @@ type Handler interface {
 	//
 	// POST /api/v1/admin/merchants/{id}/archive
 	ArchiveAdminMerchant(ctx context.Context, params ArchiveAdminMerchantParams) (ArchiveAdminMerchantRes, error)
+	// CancelAdminCheck implements cancelAdminCheck operation.
+	//
+	// Отменить ожидающую в очереди (queued) проверку на Checker Farm
+	// (editor/admin).
+	//
+	// POST /api/v1/admin/checks/{id}/cancel
+	CancelAdminCheck(ctx context.Context, params CancelAdminCheckParams) (CancelAdminCheckRes, error)
 	// CheckOfferDuplicate implements checkOfferDuplicate operation.
 	//
 	// Проверка наличия активного опубликованного дубля
@@ -52,6 +59,12 @@ type Handler interface {
 	//
 	// POST /api/v1/guest/session
 	EnsureGuestSession(ctx context.Context) (EnsureGuestSessionRes, error)
+	// GetAdminCheck implements getAdminCheck operation.
+	//
+	// Получить статус и результат проверки по UUID (editor/admin).
+	//
+	// GET /api/v1/admin/checks/{id}
+	GetAdminCheck(ctx context.Context, params GetAdminCheckParams) (GetAdminCheckRes, error)
 	// GetAdminMerchant implements getAdminMerchant operation.
 	//
 	// GET /api/v1/admin/merchants/{id}
@@ -62,6 +75,13 @@ type Handler interface {
 	//
 	// GET /api/v1/admin/submissions/{id}
 	GetAdminSubmission(ctx context.Context, params GetAdminSubmissionParams) (GetAdminSubmissionRes, error)
+	// GetAdminVerificationCapabilities implements getAdminVerificationCapabilities operation.
+	//
+	// Текущие возможности Checker Farm (доступные магазины,
+	// платформы, типы клиентов, слоты).
+	//
+	// GET /api/v1/admin/verification/capabilities
+	GetAdminVerificationCapabilities(ctx context.Context) (GetAdminVerificationCapabilitiesRes, error)
 	// GetMerchant implements getMerchant operation.
 	//
 	// GET /api/v1/merchants/{id}
@@ -151,6 +171,13 @@ type Handler interface {
 	//
 	// PUT /api/v1/admin/merchants/{id}/visibility
 	SetAdminMerchantVisibility(ctx context.Context, req *MerchantVisibilityUpdate, params SetAdminMerchantVisibilityParams) (SetAdminMerchantVisibilityRes, error)
+	// StartAdminOfferFarmCheck implements startAdminOfferFarmCheck operation.
+	//
+	// Запустить проверку промокода на Checker Farm или вернуть
+	// свежий/активный результат (editor/admin).
+	//
+	// POST /api/v1/admin/offers/{id}/checks/farm
+	StartAdminOfferFarmCheck(ctx context.Context, req OptStartAdminFarmCheckRequest, params StartAdminOfferFarmCheckParams) (StartAdminOfferFarmCheckRes, error)
 	// SubmitOfferFeedback implements submitOfferFeedback operation.
 	//
 	// Отправка или обновление отзыва о срабатывании оффера

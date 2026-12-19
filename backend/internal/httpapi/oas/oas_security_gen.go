@@ -74,15 +74,19 @@ func GetRolesForAdminBearer(operation string) []string {
 
 // operationRolesStaffBearer is a private map storing roles per operation.
 var operationRolesStaffBearer = map[string][]string{
-	CreateAdminMerchantOperation:    []string{},
-	CreateAdminOfferOperation:       []string{},
-	GetAdminSubmissionOperation:     []string{},
-	ListAdminSubmissionsOperation:   []string{},
-	PublishAdminSubmissionOperation: []string{},
-	RecordManualOfferCheckOperation: []string{},
-	RejectAdminSubmissionOperation:  []string{},
-	UpdateMerchantOperation:         []string{},
-	UpdatePromoCodeOperation:        []string{},
+	CancelAdminCheckOperation:                 []string{},
+	CreateAdminMerchantOperation:              []string{},
+	CreateAdminOfferOperation:                 []string{},
+	GetAdminCheckOperation:                    []string{},
+	GetAdminSubmissionOperation:               []string{},
+	GetAdminVerificationCapabilitiesOperation: []string{},
+	ListAdminSubmissionsOperation:             []string{},
+	PublishAdminSubmissionOperation:           []string{},
+	RecordManualOfferCheckOperation:           []string{},
+	RejectAdminSubmissionOperation:            []string{},
+	StartAdminOfferFarmCheckOperation:         []string{},
+	UpdateMerchantOperation:                   []string{},
+	UpdatePromoCodeOperation:                  []string{},
 }
 
 // GetRolesForStaffBearer returns the required roles for the given operation.

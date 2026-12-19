@@ -22,6 +22,27 @@ type OfferHistory struct {
 	ChangeHash  *string
 }
 
+type PromoCheck struct {
+	ID                    uuid.UUID
+	PromoCodeID           uuid.UUID
+	Method                string
+	Status                string
+	Result                []byte
+	CreatedAt             time.Time
+	StartedAt             *time.Time
+	FinishedAt            *time.Time
+	GuestSessionID        *uuid.UUID
+	FarmJobID             *string
+	IdempotencyKey        *string
+	MerchantSlug          *string
+	RequestedPlatform     *string
+	RequestedCustomerType *string
+	Region                *string
+	Priority              string
+	ExpiresAt             *time.Time
+	UpdatedAt             time.Time
+}
+
 type PublicMerchant struct {
 	ID                  uuid.UUID
 	Name                string

@@ -517,6 +517,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
         '413':
           $ref: '#/components/responses/PayloadTooLarge'
         '415':
@@ -996,6 +998,150 @@ paths:
           $ref: '#/components/responses/Error'
         default:
           $ref: '#/components/responses/DefaultError'
+  /api/v1/admin/verification/capabilities:
+    get:
+      operationId: getAdminVerificationCapabilities
+      security:
+        - StaffBearer: []
+      description: Текущие возможности Checker Farm (доступные магазины, платформы, типы клиентов, слоты).
+      responses:
+        '200':
+          description: Состояние фермы и список доступных адаптеров.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminVerificationCapabilitiesResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        default:
+          $ref: '#/components/responses/DefaultError'
+  /api/v1/admin/offers/{id}/checks/farm:
+    post:
+      operationId: startAdminOfferFarmCheck
+      security:
+        - StaffBearer: []
+      parameters:
+        - $ref: '#/components/parameters/ID'
+      description: Запустить проверку промокода на Checker Farm или вернуть свежий/активный результат (editor/admin).
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StartAdminFarmCheckRequest'
+      responses:
+        '200':
+          description: Возвращён свежий кешированный или уже активный (coalesced) результат проверки.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminFarmCheckResponse'
+        '202':
+          description: Проверка поставлена в очередь Checker Farm.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminFarmCheckResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        default:
+          $ref: '#/components/responses/DefaultError'
+  /api/v1/admin/checks/{id}:
+    get:
+      operationId: getAdminCheck
+      security:
+        - StaffBearer: []
+      parameters:
+        - $ref: '#/components/parameters/ID'
+        - name: refresh
+          in: query
+          description: Если true и проверка активна, синхронизировать статус с Checker Farm перед ответом.
+          schema:
+            type: boolean
+            default: false
+      description: Получить статус и результат проверки по UUID (editor/admin).
+      responses:
+        '200':
+          description: Состояние проверки.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminFarmCheckResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        default:
+          $ref: '#/components/responses/DefaultError'
+  /api/v1/admin/checks/{id}/cancel:
+    post:
+      operationId: cancelAdminCheck
+      security:
+        - StaffBearer: []
+      parameters:
+        - $ref: '#/components/parameters/ID'
+      description: Отменить ожидающую в очереди (queued) проверку на Checker Farm (editor/admin).
+      responses:
+        '200':
+          description: Проверка отменена и переведена в inconclusive (cancelled).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminFarmCheckResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        default:
+          $ref: '#/components/responses/DefaultError'
 components:
   securitySchemes:
     AdminBearer:
@@ -1389,6 +1535,9 @@ components:
         id:
           type: string
           format: uuid
+        slug:
+          type: string
+          description: Канонический идентификатор магазина для Checker Farm (латиница в нижнем регистре и дефисы).
         name: { type: string }
         site_url:
           type: string
@@ -2683,6 +2832,11 @@ components:
       properties:
         name: { type: string }
         site_url: { type: string }
+        slug:
+          type: string
+          nullable: true
+          maxLength: 100
+          description: Необязательный slug магазина для Checker Farm (если не указан, вычисляется детерминированно).
         description:
           type: string
           nullable: true
@@ -2939,3 +3093,157 @@ components:
           type: integer
           minimum: 0
           maximum: 100
+    FarmPlatform:
+      type: string
+      enum: [web, mobile_web, app]
+    FarmCustomerType:
+      type: string
+      enum: [all, new, existing]
+    FarmCheckMethod:
+      type: string
+      enum: [manual, api, cart_test]
+    FarmCheckStatus:
+      type: string
+      enum: [queued, running, applied, rejected, inconclusive]
+    FarmMerchantCapability:
+      type: object
+      additionalProperties: false
+      required:
+        - merchant_slug
+        - display_name
+        - platforms
+        - customer_types
+        - regions
+        - available
+        - circuit_state
+        - healthy_sessions
+        - online_slots
+      properties:
+        merchant_slug: { type: string }
+        display_name: { type: string }
+        platforms:
+          type: array
+          items:
+            $ref: '#/components/schemas/FarmPlatform'
+        customer_types:
+          type: array
+          items:
+            $ref: '#/components/schemas/FarmCustomerType'
+        regions:
+          type: array
+          items: { type: string }
+        available: { type: boolean }
+        circuit_state: { type: string }
+        healthy_sessions:
+          type: integer
+          minimum: 0
+        online_slots:
+          type: integer
+          minimum: 0
+    AdminVerificationCapabilitiesResponse:
+      type: object
+      additionalProperties: false
+      required: [enabled, merchants]
+      properties:
+        enabled: { type: boolean }
+        merchants:
+          type: array
+          items:
+            $ref: '#/components/schemas/FarmMerchantCapability'
+    StartAdminFarmCheckRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        platform:
+          $ref: '#/components/schemas/FarmPlatform'
+        customer_type:
+          $ref: '#/components/schemas/FarmCustomerType'
+        region:
+          type: string
+          maxLength: 32
+        force_refresh:
+          type: boolean
+          default: false
+    AdminFarmCheckDiscount:
+      type: object
+      additionalProperties: false
+      properties:
+        minor:
+          type: integer
+          format: int64
+          nullable: true
+        currency:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/Currency'
+        percent:
+          type: number
+          format: double
+          nullable: true
+    AdminFarmCheckResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - offer_id
+        - merchant_slug
+        - method
+        - status
+        - cached
+        - coalesced
+        - platform
+        - customer_type
+        - region
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        offer_id:
+          type: string
+          format: uuid
+        merchant_slug: { type: string }
+        farm_job_id:
+          type: string
+          nullable: true
+        method:
+          $ref: '#/components/schemas/FarmCheckMethod'
+        status:
+          $ref: '#/components/schemas/FarmCheckStatus'
+        cached: { type: boolean }
+        coalesced: { type: boolean }
+        platform:
+          $ref: '#/components/schemas/FarmPlatform'
+        customer_type:
+          $ref: '#/components/schemas/FarmCustomerType'
+        region: { type: string }
+        discount:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/AdminFarmCheckDiscount'
+        reject_reason:
+          type: string
+          nullable: true
+        raw_reason:
+          type: string
+          nullable: true
+        inconclusive_reason:
+          type: string
+          nullable: true
+        conditions_note:
+          type: string
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+          x-ogen-time-format: '2006-01-02T15:04:05.999999999Z07:00'
+        started_at:
+          type: string
+          format: date-time
+          nullable: true
+          x-ogen-time-format: '2006-01-02T15:04:05.999999999Z07:00'
+        finished_at:
+          type: string
+          format: date-time
+          nullable: true
+          x-ogen-time-format: '2006-01-02T15:04:05.999999999Z07:00'

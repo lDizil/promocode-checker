@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	neturl "net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -22,9 +23,19 @@ type CoreService struct {
 	Database          Database
 	Guest             GuestConfig
 	RateLimit         RateLimitConfig
+	Farm              FarmConfig
 	TrustedProxies    []netip.Prefix
 	CatalogWriteToken string
 	AuthTokenSecret   string
+}
+
+type FarmConfig struct {
+	BaseURL        string
+	ServiceToken   string
+	RequestTimeout time.Duration
+	CheckTimeout   time.Duration
+	CacheTTL       time.Duration
+	PollInterval   time.Duration
 }
 
 type HTTP struct {
@@ -80,6 +91,10 @@ func LoadCoreService() (CoreService, error) {
 	if err != nil {
 		return CoreService{}, err
 	}
+	farmCfg, err := loadFarmConfig(env)
+	if err != nil {
+		return CoreService{}, err
+	}
 	trustedProxies, err := loadTrustedProxies(env)
 	if err != nil {
 		return CoreService{}, err
@@ -98,6 +113,7 @@ func LoadCoreService() (CoreService, error) {
 		Database:          dbCfg,
 		Guest:             guestCfg,
 		RateLimit:         rateLimitCfg,
+		Farm:              farmCfg,
 		TrustedProxies:    trustedProxies,
 		CatalogWriteToken: writeToken,
 		AuthTokenSecret:   authSecret,
@@ -242,7 +258,14 @@ func strictBool(env *viper.Viper, key, name string) (bool, error) {
 var bearerTokenPattern = regexp.MustCompile(`^[A-Za-z0-9._~+/-]+=*$`)
 
 func catalogWriteToken() (string, error) {
-	const name = "PROMOCODE_CATALOG_WRITE_TOKEN"
+	return bearerEnvToken("PROMOCODE_CATALOG_WRITE_TOKEN")
+}
+
+func farmServiceToken() (string, error) {
+	return bearerEnvToken("PROMOCODE_FARM_SERVICE_TOKEN")
+}
+
+func bearerEnvToken(name string) (string, error) {
 	value := os.Getenv(name)
 	if value == "" {
 		return "", nil
@@ -254,6 +277,63 @@ func catalogWriteToken() (string, error) {
 		return "", errors.New(name + " must use the Bearer token alphabet without whitespace")
 	}
 	return value, nil
+}
+
+func loadFarmConfig(env *viper.Viper) (FarmConfig, error) {
+	baseURL, err := parseFarmBaseURL(env)
+	if err != nil {
+		return FarmConfig{}, err
+	}
+	serviceToken, err := farmServiceToken()
+	if err != nil {
+		return FarmConfig{}, err
+	}
+	if baseURL != "" && serviceToken == "" {
+		return FarmConfig{}, errors.New("PROMOCODE_FARM_SERVICE_TOKEN is required when PROMOCODE_FARM_BASE_URL is set")
+	}
+
+	reqTimeout, err := duration(env, "farm_request_timeout", "PROMOCODE_FARM_REQUEST_TIMEOUT")
+	if err != nil {
+		return FarmConfig{}, err
+	}
+	checkTimeout, err := duration(env, "farm_check_timeout", "PROMOCODE_FARM_CHECK_TIMEOUT")
+	if err != nil {
+		return FarmConfig{}, err
+	}
+	cacheTTL, err := duration(env, "verification_cache_ttl", "PROMOCODE_VERIFICATION_CACHE_TTL")
+	if err != nil {
+		return FarmConfig{}, err
+	}
+	pollInterval, err := duration(env, "verification_poll_interval", "PROMOCODE_VERIFICATION_POLL_INTERVAL")
+	if err != nil {
+		return FarmConfig{}, err
+	}
+
+	return FarmConfig{
+		BaseURL:        baseURL,
+		ServiceToken:   serviceToken,
+		RequestTimeout: reqTimeout,
+		CheckTimeout:   checkTimeout,
+		CacheTTL:       cacheTTL,
+		PollInterval:   pollInterval,
+	}, nil
+}
+
+func parseFarmBaseURL(env *viper.Viper) (string, error) {
+	rawBaseURL, hasEnv := os.LookupEnv("PROMOCODE_FARM_BASE_URL")
+	if !hasEnv {
+		rawBaseURL = env.GetString("farm_base_url")
+	}
+	baseURL := strings.TrimSpace(rawBaseURL)
+	if baseURL == "" {
+		return "", nil
+	}
+	parsed, err := neturl.Parse(baseURL)
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") ||
+		parsed.Hostname() == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
+		return "", errors.New("PROMOCODE_FARM_BASE_URL must be a valid HTTP(S) URL without credentials, query, or fragment")
+	}
+	return strings.TrimRight(baseURL, "/"), nil
 }
 
 func authTokenSecret() (string, error) {
@@ -350,6 +430,11 @@ func read() (*viper.Viper, error) {
 	env.SetDefault("trusted_proxies", "127.0.0.1/32,::1/128")
 	env.SetDefault("ratelimit_enabled", "true")
 	env.SetDefault("ratelimit_max_keys", "100000")
+	env.SetDefault("farm_base_url", "")
+	env.SetDefault("farm_request_timeout", "10s")
+	env.SetDefault("farm_check_timeout", "90s")
+	env.SetDefault("verification_cache_ttl", "6h")
+	env.SetDefault("verification_poll_interval", "5s")
 	env.SetConfigFile(path)
 	env.SetConfigType("yaml")
 	env.SetEnvPrefix("PROMOCODE")

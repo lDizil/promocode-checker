@@ -103,6 +103,7 @@ type Dependencies struct {
 	AdminCatalog   AdminCatalog
 	Writer         catalog.WriteRepository
 	AdminMerchants AdminMerchants
+	Verification   Verification
 	Feedback       Feedback
 	Auth           *auth.Authenticator
 	Guest          GuestSessions
@@ -120,6 +121,7 @@ type handler struct {
 	adminCatalog   AdminCatalog
 	writer         catalog.WriteRepository
 	adminMerchants AdminMerchants
+	verification   Verification
 	feedback       Feedback
 	guest          GuestSessions
 	rateLimiter    ratelimit.Limiter
@@ -170,6 +172,7 @@ func New(deps Dependencies) (http.Handler, error) {
 		adminCatalog:   deps.AdminCatalog,
 		writer:         deps.Writer,
 		adminMerchants: deps.AdminMerchants,
+		verification:   deps.Verification,
 		feedback:       deps.Feedback,
 		guest:          deps.Guest,
 		rateLimiter:    rateLimiter,
@@ -292,7 +295,8 @@ func isBodyLimitOperation(method, routeName string) bool {
 		oas.RejectAdminSubmissionOperation,
 		oas.CreateAdminMerchantOperation,
 		oas.CreateAdminOfferOperation,
-		oas.RecordManualOfferCheckOperation:
+		oas.RecordManualOfferCheckOperation,
+		oas.StartAdminOfferFarmCheckOperation:
 		return true
 	default:
 		return false
@@ -309,7 +313,7 @@ func prepareCatalogRequest(w http.ResponseWriter, r *http.Request, routeName str
 		}
 	}
 	if isBodyLimitOperation(r.Method, routeName) && r.Body != nil && r.Body != http.NoBody {
-		if r.Header.Get("Content-Type") == "" {
+		if r.Header.Get("Content-Type") == "" && (routeName != oas.StartAdminOfferFarmCheckOperation || r.ContentLength != 0) {
 			// Give a body without a media type the default octet-stream type so ogen returns 415.
 			r.Header = r.Header.Clone()
 			r.Header.Set("Content-Type", "application/octet-stream")

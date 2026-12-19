@@ -18,6 +18,7 @@ export const adminMerchantVisibilityDto = z.enum(['visible', 'hidden', 'archived
 export const adminMerchantDto = z
   .object({
     id: v1UuidSchema,
+    slug: z.string().optional(),
     name: z.string(),
     site_url: v1SafeUrlSchema,
     description: z.string().optional(),
@@ -61,6 +62,7 @@ export const createMerchantRequestDto = z
   .object({
     name: z.string().min(1).max(200),
     site_url: z.string().min(1).max(2048),
+    slug: z.string().max(100).nullable().optional(),
     description: z.string().max(4000).nullable().optional(),
     category: z.string().max(64).nullable().optional(),
     logo_url: z.string().max(2048).nullable().optional(),

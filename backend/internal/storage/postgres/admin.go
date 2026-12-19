@@ -159,6 +159,7 @@ func lockActiveMerchant(ctx context.Context, q *catalogsql.Queries, id uuid.UUID
 func mapAdminMerchant(row catalogsql.GetAdminMerchantRow) catalog.AdminMerchant {
 	return catalog.AdminMerchant{
 		ID:                           row.ID,
+		Slug:                         row.Slug,
 		Name:                         row.Name,
 		SiteURL:                      safeHTTPURL(row.SiteURL),
 		Description:                  row.Description,

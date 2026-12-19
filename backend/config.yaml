@@ -13,6 +13,11 @@ guest_rotate_grace: 60s
 trusted_proxies: "127.0.0.1/32,::1/128"
 ratelimit_enabled: true
 ratelimit_max_keys: 100000
+farm_base_url: ""
+farm_request_timeout: 10s
+farm_check_timeout: 90s
+verification_cache_ttl: 6h
+verification_poll_interval: 5s
 
 ingest:
   interval: "0s"

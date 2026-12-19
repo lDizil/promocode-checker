@@ -20,29 +20,76 @@ func (q *Queries) AcquireBaseMerchantsSeedLock(ctx context.Context) error {
 	return err
 }
 
+const backfillBaseMerchantSlugIfMissing = `-- name: BackfillBaseMerchantSlugIfMissing :execrows
+UPDATE merchants AS m
+SET slug = $1::text
+WHERE m.id = (
+    SELECT candidate.id
+    FROM merchants AS candidate
+    WHERE candidate.slug IS NULL
+      AND (
+          candidate.id = $2::uuid
+          OR normalize_search_text(candidate.name) = normalize_search_text($3::text)
+          OR lower(regexp_replace(candidate.site_url, '^https?://(?:www\.)?([^/?#:]+).*$', '\1', 'i'))
+             = lower(regexp_replace($4::text, '^https?://(?:www\.)?([^/?#:]+).*$', '\1', 'i'))
+      )
+    ORDER BY (candidate.id = $2::uuid) DESC, (candidate.archived_at IS NULL) DESC, candidate.id ASC
+    LIMIT 1
+)
+  AND NOT EXISTS (
+      SELECT 1 FROM merchants AS existing WHERE existing.slug = $1::text
+  )
+`
+
+type BackfillBaseMerchantSlugIfMissingParams struct {
+	Slug    string
+	ID      uuid.UUID
+	Name    string
+	SiteURL string
+}
+
+func (q *Queries) BackfillBaseMerchantSlugIfMissing(ctx context.Context, arg BackfillBaseMerchantSlugIfMissingParams) (int64, error) {
+	result, err := q.db.Exec(ctx, backfillBaseMerchantSlugIfMissing,
+		arg.Slug,
+		arg.ID,
+		arg.Name,
+		arg.SiteURL,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const seedBaseMerchantIfMissing = `-- name: SeedBaseMerchantIfMissing :execrows
-INSERT INTO merchants (id, name, site_url, description, category, featured, how_to_apply)
+INSERT INTO merchants (id, slug, name, site_url, description, category, featured, how_to_apply)
 SELECT
     $1::uuid,
-    $2::text,
+    CASE
+        WHEN NOT EXISTS (SELECT 1 FROM merchants AS existing WHERE existing.slug = $2::text)
+            THEN $2::text
+    END,
     $3::text,
     $4::text,
     $5::text,
-    $6::boolean,
-    $7::text[]
+    $6::text,
+    $7::boolean,
+    $8::text[]
 WHERE NOT EXISTS (
     SELECT 1
     FROM merchants AS m
     WHERE m.id = $1::uuid
-       OR normalize_search_text(m.name) = normalize_search_text($2::text)
+       OR m.slug = $2::text
+       OR normalize_search_text(m.name) = normalize_search_text($3::text)
        OR lower(regexp_replace(m.site_url, '^https?://(?:www\.)?([^/?#:]+).*$', '\1', 'i'))
-          = lower(regexp_replace($3::text, '^https?://(?:www\.)?([^/?#:]+).*$', '\1', 'i'))
+          = lower(regexp_replace($4::text, '^https?://(?:www\.)?([^/?#:]+).*$', '\1', 'i'))
 )
 ON CONFLICT (id) DO NOTHING
 `
 
 type SeedBaseMerchantIfMissingParams struct {
 	ID          uuid.UUID
+	Slug        string
 	Name        string
 	SiteURL     string
 	Description *string
@@ -54,6 +101,7 @@ type SeedBaseMerchantIfMissingParams struct {
 func (q *Queries) SeedBaseMerchantIfMissing(ctx context.Context, arg SeedBaseMerchantIfMissingParams) (int64, error) {
 	result, err := q.db.Exec(ctx, seedBaseMerchantIfMissing,
 		arg.ID,
+		arg.Slug,
 		arg.Name,
 		arg.SiteURL,
 		arg.Description,

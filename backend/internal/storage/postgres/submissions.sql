@@ -171,8 +171,23 @@ SET status = 'rejected',
 WHERE id = sqlc.arg(id)
   AND status = 'pending';
 
+-- name: MerchantSlugExists :one
+SELECT EXISTS (
+    SELECT 1
+    FROM merchants
+    WHERE slug = sqlc.arg(slug)::text
+)::boolean AS exists;
+
+-- name: LinkPendingSubmissionsToMerchant :execrows
+UPDATE promo_submissions
+SET merchant_id = sqlc.arg(merchant_id)::uuid
+WHERE merchant_id IS NULL
+  AND status = 'pending'
+  AND normalize_search_text(submitted_merchant_name) = normalize_search_text(sqlc.arg(merchant_name)::text);
+
 -- name: InsertMerchant :one
 INSERT INTO merchants (
+    slug,
     name,
     site_url,
     description,
@@ -183,6 +198,7 @@ INSERT INTO merchants (
     faq
 )
 VALUES (
+    sqlc.narg(slug),
     sqlc.arg(name),
     sqlc.arg(site_url),
     sqlc.narg(description),

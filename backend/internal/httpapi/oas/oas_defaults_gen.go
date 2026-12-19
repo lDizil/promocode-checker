@@ -59,6 +59,14 @@ func (s *PublishSubmissionRequest) setDefaults() {
 }
 
 // setDefaults set default value of fields.
+func (s *StartAdminFarmCheckRequest) setDefaults() {
+	{
+		val := bool(false)
+		s.ForceRefresh.SetTo(val)
+	}
+}
+
+// setDefaults set default value of fields.
 func (s *SubmissionCreateRequest) setDefaults() {
 	{
 		val := bool(false)

@@ -30,6 +30,7 @@ func (h *handler) CreateAdminMerchant(ctx context.Context, request *oas.CreateMe
 	merchant, err := adminCatalog.CreateAdminMerchant(ctx, catalog.CreateMerchantInput{
 		Name:                request.Name,
 		SiteURL:             request.SiteURL,
+		Slug:                optionalValue(request.Slug.Get()),
 		Description:         optionalValue(request.Description.Get()),
 		Category:            optionalValue(request.Category.Get()),
 		LogoURL:             optionalValue(request.LogoURL.Get()),

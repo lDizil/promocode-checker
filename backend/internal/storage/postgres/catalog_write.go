@@ -205,6 +205,10 @@ func mapPostgresError(err error) error {
 		return nil
 	}
 	switch pgErr.Code {
+	case "23505":
+		if pgErr.ConstraintName == "merchants_slug_uidx" {
+			return catalog.ErrMerchantSlugTaken
+		}
 	case "23514":
 		switch pgErr.ConstraintName {
 		case "promo_codes_valid_period":

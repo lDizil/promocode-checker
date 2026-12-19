@@ -152,6 +152,31 @@ func TestPromoCheckMerchantStateTriggers(t *testing.T) {
 		}
 	})
 
+	t.Run("reject cart_test insert for every auto_check verification-disabling scope", func(t *testing.T) {
+		for _, tc := range []struct {
+			name    string
+			scope   string
+			scopeID *uuid.UUID
+		}{
+			{name: "merchant auto_check", scope: "merchant", scopeID: &merchant},
+			{name: "global auto_check", scope: "global", scopeID: nil},
+			{name: "promo_code auto_check", scope: "promo_code", scopeID: &promo},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				withSavepoint(t, db, func(tx pgx.Tx) {
+					_, err := tx.Exec(db.ctx, `
+						INSERT INTO feature_flags (scope, scope_id, flag, enabled)
+						VALUES ($1, $2, 'auto_check', false)
+					`, tc.scope, tc.scopeID)
+					require.NoError(t, err)
+
+					_, err = tx.Exec(db.ctx, `INSERT INTO promo_checks (promo_code_id, method) VALUES ($1, 'cart_test')`, promo)
+					assertPgConstraint(t, err, "23514", "promo_checks_verification_disabled")
+				})
+			})
+		}
+	})
+
 	t.Run("allow api insert and queued start when only check_button is disabled", func(t *testing.T) {
 		for _, tc := range []struct {
 			name    string

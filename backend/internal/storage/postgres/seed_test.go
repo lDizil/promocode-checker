@@ -19,7 +19,7 @@ import (
 func TestSeedBaseMerchantsIdempotentAndPreservesAdminEditsPostgres(t *testing.T) {
 	db := openCatalogTest(t)
 
-	// 1. Fresh DB inserts all 8 priority BR-811 merchants.
+	// 1. Fresh DB inserts all 8 priority BR-811 merchants with canonical slugs.
 	first, err := db.store.SeedBaseMerchants(db.ctx)
 	require.NoError(t, err)
 	assert.Equal(t, 8, first.Total)
@@ -29,6 +29,17 @@ func TestSeedBaseMerchantsIdempotentAndPreservesAdminEditsPostgres(t *testing.T)
 	var totalMerchants int
 	require.NoError(t, db.tx.QueryRow(db.ctx, `SELECT count(*) FROM merchants`).Scan(&totalMerchants))
 	assert.Equal(t, 8, totalMerchants)
+
+	for _, bm := range BaseMerchants() {
+		var gotSlug *string
+		require.NoError(t, db.tx.QueryRow(db.ctx, `SELECT slug FROM merchants WHERE id = $1`, bm.ID).Scan(&gotSlug))
+		require.NotNil(t, gotSlug, "seeded merchant %q must have slug", bm.Name)
+		assert.Equal(t, bm.Slug, *gotSlug)
+	}
+
+	// Manually edited slug must NOT be overwritten on subsequent seed runs.
+	customSlugID := BaseMerchants()[2].ID
+	db.exec(t, `UPDATE merchants SET slug = 'custom-vkusvill' WHERE id = $1`, customSlugID)
 
 	// 2. Second run is strictly a no-op.
 	second, err := db.store.SeedBaseMerchants(db.ctx)
@@ -76,6 +87,11 @@ func TestSeedBaseMerchantsIdempotentAndPreservesAdminEditsPostgres(t *testing.T)
 	assert.NotNil(t, kuperAdmin.ArchivedAt)
 	assert.False(t, kuperAdmin.Visible)
 	assert.False(t, kuperAdmin.VerificationEnabled)
+
+	var preservedSlug *string
+	require.NoError(t, db.tx.QueryRow(db.ctx, `SELECT slug FROM merchants WHERE id = $1`, customSlugID).Scan(&preservedSlug))
+	require.NotNil(t, preservedSlug)
+	assert.Equal(t, "custom-vkusvill", *preservedSlug)
 }
 
 func TestSeedBaseMerchantsDeduplicatesExistingManualAndDemoCatalogPostgres(t *testing.T) {
@@ -96,6 +112,15 @@ func TestSeedBaseMerchantsDeduplicatesExistingManualAndDemoCatalogPostgres(t *te
 	var totalMerchants int
 	require.NoError(t, db.tx.QueryRow(db.ctx, `SELECT count(*) FROM merchants`).Scan(&totalMerchants))
 	assert.Equal(t, 8, totalMerchants)
+
+	// Pre-existing merchants without slug receive canonical slugs via backfill without duplicating rows.
+	var pyatSlug, ozonSlug *string
+	require.NoError(t, db.tx.QueryRow(db.ctx, `SELECT slug FROM merchants WHERE id = $1`, manualPyatID).Scan(&pyatSlug))
+	require.NoError(t, db.tx.QueryRow(db.ctx, `SELECT slug FROM merchants WHERE id = $1`, manualOzonID).Scan(&ozonSlug))
+	require.NotNil(t, pyatSlug)
+	assert.Equal(t, "pyaterochka", *pyatSlug)
+	require.NotNil(t, ozonSlug)
+	assert.Equal(t, "ozon", *ozonSlug)
 
 	// Applying demo_catalog.sql alongside base merchants has zero conflicts in either order.
 	demoSQL, err := os.ReadFile(filepath.Join("..", "..", "..", "testdata", "demo_catalog.sql"))

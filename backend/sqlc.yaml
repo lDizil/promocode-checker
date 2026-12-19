@@ -11,6 +11,7 @@ sql:
       - internal/storage/postgres/submissions.sql
       - internal/storage/postgres/feedback.sql
       - internal/storage/postgres/seed.sql
+      - internal/storage/postgres/verification.sql
     gen:
       go:
         package: catalogsql

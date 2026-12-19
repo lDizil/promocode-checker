@@ -15,6 +15,7 @@ import (
 	"github.com/lDizil/promocode-checker/backend/internal/auth"
 	"github.com/lDizil/promocode-checker/backend/internal/catalog"
 	"github.com/lDizil/promocode-checker/backend/internal/httpapi/oas"
+	"github.com/lDizil/promocode-checker/backend/internal/verification"
 )
 
 var _ oas.Handler = (*handler)(nil)
@@ -155,14 +156,20 @@ func invalidBodyMessage(err error) string {
 		return message
 	}
 
+	var opName string
+	if operation, ok := errors.AsType[ogenerrors.Error](err); ok {
+		opName = operation.OperationName()
+	}
+
 	var fields []string
 	for _, field := range invalid.Fields {
 		switch field.Name {
-		case "name", "site_url", "description", "valid_from", "valid_until", "target_url", "visible", "enabled",
+		case "name", "site_url", "slug", "description", "valid_from", "valid_until", "target_url", "visible", "enabled",
 			"merchant_name", "merchant_slug", "code", "value", "source_kind", "self_checked", "not_personal",
 			"min_order", "expires_at", "source_url", "merchant_id", "offer_type", "category", "reason",
 			"status", "checked_at", "min_order_minor", "min_order_currency", "publication_status",
-			"available_in_rf", "clock_start", "logo_url", "reason_code", "verdict", "comment":
+			"available_in_rf", "clock_start", "logo_url", "reason_code", "verdict", "comment",
+			"region", "force_refresh":
 			fields = append(fields, field.Name)
 		case "benefit", "discount":
 			fields = appendInvalidFields(fields, field, "kind", "value", "currency")
@@ -174,7 +181,11 @@ func invalidBodyMessage(err error) string {
 		case "kind":
 			fields = append(fields, "benefit.kind")
 		case "customer_type", "platform":
-			fields = append(fields, "conditions."+field.Name)
+			if opName == oas.StartAdminOfferFarmCheckOperation || opName == oas.RecordManualOfferCheckOperation {
+				fields = append(fields, field.Name)
+			} else {
+				fields = append(fields, "conditions."+field.Name)
+			}
 		}
 	}
 	if len(fields) == 0 {
@@ -225,7 +236,7 @@ func invalidParamMessage(decode *ogenerrors.DecodeParamsError) string {
 		return msg
 	}
 	switch param.Name {
-	case "available_in_rf", "no_card", "no_foreign_card", "no_kyc", "no_phone", "forever", "reliable_only", "include_ended", "featured", "personal_suspected":
+	case "available_in_rf", "no_card", "no_foreign_card", "no_kyc", "no_phone", "forever", "reliable_only", "include_ended", "featured", "personal_suspected", "refresh":
 		return param.Name + " must be a single boolean"
 	case "id":
 		return invalidIDParamMessage(decode.OperationName())
@@ -246,8 +257,13 @@ func invalidIDParamMessage(op string) string {
 		return "merchant ID must be a UUID"
 	case oas.GetPromoCodeOperation, oas.UpdatePromoCodeOperation, oas.HidePromoCodeOperation:
 		return "promo code ID must be a UUID"
-	case oas.GetOfferOperation, oas.RecordManualOfferCheckOperation, oas.SubmitOfferFeedbackOperation:
+	case oas.GetOfferOperation,
+		oas.RecordManualOfferCheckOperation,
+		oas.StartAdminOfferFarmCheckOperation,
+		oas.SubmitOfferFeedbackOperation:
 		return "offer ID must be a UUID"
+	case oas.GetAdminCheckOperation, oas.CancelAdminCheckOperation:
+		return "check ID must be a UUID"
 	case oas.GetAdminSubmissionOperation,
 		oas.PublishAdminSubmissionOperation,
 		oas.RejectAdminSubmissionOperation:
@@ -262,7 +278,7 @@ func (h *handler) handleTransportError(ctx context.Context, w http.ResponseWrite
 }
 
 func (h *handler) catalogOperationErrors(req middleware.Request, next middleware.Next) (middleware.Response, error) {
-	if (req.OperationName == oas.ListAdminMerchantsOperation || req.OperationName == oas.ListAdminSubmissionsOperation) && req.Raw.URL.RawQuery != "" {
+	if isProtectedQueryOperation(req.OperationName) && req.Raw.URL.RawQuery != "" {
 		if _, err := url.ParseQuery(req.Raw.URL.RawQuery); err != nil {
 			return middleware.Response{}, errorDTO(http.StatusBadRequest, "invalid query string")
 		}
@@ -273,28 +289,82 @@ func (h *handler) catalogOperationErrors(req middleware.Request, next middleware
 		return response, nil
 	}
 
+	if dto, ok := mapCatalogOrVerificationError(err); ok {
+		return response, dto
+	}
+	h.logFailure(req.Context, req.Raw.Method+" "+req.Raw.Pattern, "catalog request failed", err)
+	return response, errorDTO(http.StatusInternalServerError, "internal server error")
+}
+
+func isProtectedQueryOperation(name string) bool {
+	switch name {
+	case oas.ListAdminMerchantsOperation,
+		oas.ListAdminSubmissionsOperation,
+		oas.GetAdminCheckOperation:
+		return true
+	default:
+		return false
+	}
+}
+
+func mapCatalogOrVerificationError(err error) (*oas.DefaultErrorStatusCodeWithHeaders, bool) {
+	if dto, ok := mapCatalogDomainError(err); ok {
+		return dto, true
+	}
+	return mapVerificationDomainError(err)
+}
+
+func mapCatalogDomainError(err error) (*oas.DefaultErrorStatusCodeWithHeaders, bool) {
 	switch {
 	case errors.Is(err, catalog.ErrInvalidInput):
 		message := catalog.ValidationMessage(err)
 		if message == "" {
 			message = "invalid input"
 		}
-		return response, errorDTO(http.StatusBadRequest, message)
+		return errorDTO(http.StatusBadRequest, message), true
 	case errors.Is(err, catalog.ErrNotFound):
-		return response, errorDTO(http.StatusNotFound, "not found")
+		return errorDTO(http.StatusNotFound, "not found"), true
 	case errors.Is(err, catalog.ErrMerchantArchived):
-		return response, errorDTO(http.StatusConflict, "merchant is archived")
+		return errorDTO(http.StatusConflict, "merchant is archived"), true
+	case errors.Is(err, catalog.ErrMerchantSlugTaken):
+		return errorDTO(http.StatusConflict, "merchant slug is already in use"), true
 	case errors.Is(err, catalog.ErrSubmissionAlreadyModerated):
-		return response, errorDTO(http.StatusConflict, "submission has already been moderated")
+		return errorDTO(http.StatusConflict, "submission has already been moderated"), true
 	case errors.Is(err, catalog.ErrSubmissionQueueFull):
-		return response, errorDTO(http.StatusServiceUnavailable, "submission queue is full")
+		return errorDTO(http.StatusServiceUnavailable, "submission queue is full"), true
 	case errors.Is(err, catalog.ErrOfferEnded):
-		return response, errorDTO(http.StatusConflict, "feedback is not accepted for ended or expired offers")
+		return errorDTO(http.StatusConflict, "feedback is not accepted for ended or expired offers"), true
 	case errors.Is(err, catalog.ErrVerificationDisabled):
-		return response, errorDTO(http.StatusServiceUnavailable, catalog.VerificationUnavailableMessage)
+		return errorDTO(http.StatusServiceUnavailable, catalog.VerificationUnavailableMessage), true
 	default:
-		h.logFailure(req.Context, req.Raw.Method+" "+req.Raw.Pattern, "catalog request failed", err)
-		return response, errorDTO(http.StatusInternalServerError, "internal server error")
+		return nil, false
+	}
+}
+
+func mapVerificationDomainError(err error) (*oas.DefaultErrorStatusCodeWithHeaders, bool) {
+	switch {
+	case errors.Is(err, verification.ErrInvalidInput):
+		message := verification.ValidationMessage(err)
+		if message == "" {
+			message = "invalid input"
+		}
+		return errorDTO(http.StatusBadRequest, message), true
+	case errors.Is(err, verification.ErrNotFound):
+		return errorDTO(http.StatusNotFound, "not found"), true
+	case errors.Is(err, verification.ErrMerchantArchived):
+		return errorDTO(http.StatusConflict, "merchant is archived"), true
+	case errors.Is(err, verification.ErrVerificationDisabled):
+		return errorDTO(http.StatusConflict, catalog.VerificationUnavailableMessage), true
+	case errors.Is(err, verification.ErrPersonalCodeForbidden):
+		return errorDTO(http.StatusConflict, "personal or one-time promo codes cannot be verified automatically"), true
+	case errors.Is(err, verification.ErrCheckNotCancellable):
+		return errorDTO(http.StatusConflict, "check cannot be cancelled in its current state"), true
+	case errors.Is(err, verification.ErrFarmDisabled):
+		return errorDTO(http.StatusServiceUnavailable, "checker farm is disabled"), true
+	case errors.Is(err, verification.ErrAdapterUnavailable):
+		return errorDTO(http.StatusServiceUnavailable, "checker farm adapter is unavailable"), true
+	default:
+		return nil, false
 	}
 }
 

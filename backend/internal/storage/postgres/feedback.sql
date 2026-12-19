@@ -19,7 +19,7 @@ FOR UPDATE;
 SELECT method, status, finished_at
 FROM promo_checks
 WHERE promo_code_id = sqlc.arg(promo_code_id)
-  AND method = 'manual'
+  AND method IN ('manual', 'api', 'cart_test')
   AND started_at >= sqlc.arg(terms_updated_at)::timestamptz
   AND finished_at <= sqlc.arg(as_of)::timestamptz
   AND status IN ('applied', 'rejected')

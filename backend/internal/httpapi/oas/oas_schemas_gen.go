@@ -77,9 +77,265 @@ func (s *AdminBearer) SetRoles(val []string) {
 	s.Roles = val
 }
 
+// Ref: #/components/schemas/AdminFarmCheckDiscount
+type AdminFarmCheckDiscount struct {
+	Minor    OptNilInt64    `json:"minor"`
+	Currency OptNilCurrency `json:"currency"`
+	Percent  OptNilFloat64  `json:"percent"`
+}
+
+// GetMinor returns the value of Minor.
+func (s *AdminFarmCheckDiscount) GetMinor() OptNilInt64 {
+	return s.Minor
+}
+
+// GetCurrency returns the value of Currency.
+func (s *AdminFarmCheckDiscount) GetCurrency() OptNilCurrency {
+	return s.Currency
+}
+
+// GetPercent returns the value of Percent.
+func (s *AdminFarmCheckDiscount) GetPercent() OptNilFloat64 {
+	return s.Percent
+}
+
+// SetMinor sets the value of Minor.
+func (s *AdminFarmCheckDiscount) SetMinor(val OptNilInt64) {
+	s.Minor = val
+}
+
+// SetCurrency sets the value of Currency.
+func (s *AdminFarmCheckDiscount) SetCurrency(val OptNilCurrency) {
+	s.Currency = val
+}
+
+// SetPercent sets the value of Percent.
+func (s *AdminFarmCheckDiscount) SetPercent(val OptNilFloat64) {
+	s.Percent = val
+}
+
+// Ref: #/components/schemas/AdminFarmCheckResponse
+type AdminFarmCheckResponse struct {
+	ID                 uuid.UUID                    `json:"id"`
+	OfferID            uuid.UUID                    `json:"offer_id"`
+	MerchantSlug       string                       `json:"merchant_slug"`
+	FarmJobID          OptNilString                 `json:"farm_job_id"`
+	Method             FarmCheckMethod              `json:"method"`
+	Status             FarmCheckStatus              `json:"status"`
+	Cached             bool                         `json:"cached"`
+	Coalesced          bool                         `json:"coalesced"`
+	Platform           FarmPlatform                 `json:"platform"`
+	CustomerType       FarmCustomerType             `json:"customer_type"`
+	Region             string                       `json:"region"`
+	Discount           OptNilAdminFarmCheckDiscount `json:"discount"`
+	RejectReason       OptNilString                 `json:"reject_reason"`
+	RawReason          OptNilString                 `json:"raw_reason"`
+	InconclusiveReason OptNilString                 `json:"inconclusive_reason"`
+	ConditionsNote     OptNilString                 `json:"conditions_note"`
+	CreatedAt          time.Time                    `json:"created_at"`
+	StartedAt          OptNilDateTime               `json:"started_at"`
+	FinishedAt         OptNilDateTime               `json:"finished_at"`
+}
+
+// GetID returns the value of ID.
+func (s *AdminFarmCheckResponse) GetID() uuid.UUID {
+	return s.ID
+}
+
+// GetOfferID returns the value of OfferID.
+func (s *AdminFarmCheckResponse) GetOfferID() uuid.UUID {
+	return s.OfferID
+}
+
+// GetMerchantSlug returns the value of MerchantSlug.
+func (s *AdminFarmCheckResponse) GetMerchantSlug() string {
+	return s.MerchantSlug
+}
+
+// GetFarmJobID returns the value of FarmJobID.
+func (s *AdminFarmCheckResponse) GetFarmJobID() OptNilString {
+	return s.FarmJobID
+}
+
+// GetMethod returns the value of Method.
+func (s *AdminFarmCheckResponse) GetMethod() FarmCheckMethod {
+	return s.Method
+}
+
+// GetStatus returns the value of Status.
+func (s *AdminFarmCheckResponse) GetStatus() FarmCheckStatus {
+	return s.Status
+}
+
+// GetCached returns the value of Cached.
+func (s *AdminFarmCheckResponse) GetCached() bool {
+	return s.Cached
+}
+
+// GetCoalesced returns the value of Coalesced.
+func (s *AdminFarmCheckResponse) GetCoalesced() bool {
+	return s.Coalesced
+}
+
+// GetPlatform returns the value of Platform.
+func (s *AdminFarmCheckResponse) GetPlatform() FarmPlatform {
+	return s.Platform
+}
+
+// GetCustomerType returns the value of CustomerType.
+func (s *AdminFarmCheckResponse) GetCustomerType() FarmCustomerType {
+	return s.CustomerType
+}
+
+// GetRegion returns the value of Region.
+func (s *AdminFarmCheckResponse) GetRegion() string {
+	return s.Region
+}
+
+// GetDiscount returns the value of Discount.
+func (s *AdminFarmCheckResponse) GetDiscount() OptNilAdminFarmCheckDiscount {
+	return s.Discount
+}
+
+// GetRejectReason returns the value of RejectReason.
+func (s *AdminFarmCheckResponse) GetRejectReason() OptNilString {
+	return s.RejectReason
+}
+
+// GetRawReason returns the value of RawReason.
+func (s *AdminFarmCheckResponse) GetRawReason() OptNilString {
+	return s.RawReason
+}
+
+// GetInconclusiveReason returns the value of InconclusiveReason.
+func (s *AdminFarmCheckResponse) GetInconclusiveReason() OptNilString {
+	return s.InconclusiveReason
+}
+
+// GetConditionsNote returns the value of ConditionsNote.
+func (s *AdminFarmCheckResponse) GetConditionsNote() OptNilString {
+	return s.ConditionsNote
+}
+
+// GetCreatedAt returns the value of CreatedAt.
+func (s *AdminFarmCheckResponse) GetCreatedAt() time.Time {
+	return s.CreatedAt
+}
+
+// GetStartedAt returns the value of StartedAt.
+func (s *AdminFarmCheckResponse) GetStartedAt() OptNilDateTime {
+	return s.StartedAt
+}
+
+// GetFinishedAt returns the value of FinishedAt.
+func (s *AdminFarmCheckResponse) GetFinishedAt() OptNilDateTime {
+	return s.FinishedAt
+}
+
+// SetID sets the value of ID.
+func (s *AdminFarmCheckResponse) SetID(val uuid.UUID) {
+	s.ID = val
+}
+
+// SetOfferID sets the value of OfferID.
+func (s *AdminFarmCheckResponse) SetOfferID(val uuid.UUID) {
+	s.OfferID = val
+}
+
+// SetMerchantSlug sets the value of MerchantSlug.
+func (s *AdminFarmCheckResponse) SetMerchantSlug(val string) {
+	s.MerchantSlug = val
+}
+
+// SetFarmJobID sets the value of FarmJobID.
+func (s *AdminFarmCheckResponse) SetFarmJobID(val OptNilString) {
+	s.FarmJobID = val
+}
+
+// SetMethod sets the value of Method.
+func (s *AdminFarmCheckResponse) SetMethod(val FarmCheckMethod) {
+	s.Method = val
+}
+
+// SetStatus sets the value of Status.
+func (s *AdminFarmCheckResponse) SetStatus(val FarmCheckStatus) {
+	s.Status = val
+}
+
+// SetCached sets the value of Cached.
+func (s *AdminFarmCheckResponse) SetCached(val bool) {
+	s.Cached = val
+}
+
+// SetCoalesced sets the value of Coalesced.
+func (s *AdminFarmCheckResponse) SetCoalesced(val bool) {
+	s.Coalesced = val
+}
+
+// SetPlatform sets the value of Platform.
+func (s *AdminFarmCheckResponse) SetPlatform(val FarmPlatform) {
+	s.Platform = val
+}
+
+// SetCustomerType sets the value of CustomerType.
+func (s *AdminFarmCheckResponse) SetCustomerType(val FarmCustomerType) {
+	s.CustomerType = val
+}
+
+// SetRegion sets the value of Region.
+func (s *AdminFarmCheckResponse) SetRegion(val string) {
+	s.Region = val
+}
+
+// SetDiscount sets the value of Discount.
+func (s *AdminFarmCheckResponse) SetDiscount(val OptNilAdminFarmCheckDiscount) {
+	s.Discount = val
+}
+
+// SetRejectReason sets the value of RejectReason.
+func (s *AdminFarmCheckResponse) SetRejectReason(val OptNilString) {
+	s.RejectReason = val
+}
+
+// SetRawReason sets the value of RawReason.
+func (s *AdminFarmCheckResponse) SetRawReason(val OptNilString) {
+	s.RawReason = val
+}
+
+// SetInconclusiveReason sets the value of InconclusiveReason.
+func (s *AdminFarmCheckResponse) SetInconclusiveReason(val OptNilString) {
+	s.InconclusiveReason = val
+}
+
+// SetConditionsNote sets the value of ConditionsNote.
+func (s *AdminFarmCheckResponse) SetConditionsNote(val OptNilString) {
+	s.ConditionsNote = val
+}
+
+// SetCreatedAt sets the value of CreatedAt.
+func (s *AdminFarmCheckResponse) SetCreatedAt(val time.Time) {
+	s.CreatedAt = val
+}
+
+// SetStartedAt sets the value of StartedAt.
+func (s *AdminFarmCheckResponse) SetStartedAt(val OptNilDateTime) {
+	s.StartedAt = val
+}
+
+// SetFinishedAt sets the value of FinishedAt.
+func (s *AdminFarmCheckResponse) SetFinishedAt(val OptNilDateTime) {
+	s.FinishedAt = val
+}
+
+func (*AdminFarmCheckResponse) cancelAdminCheckRes() {}
+func (*AdminFarmCheckResponse) getAdminCheckRes()    {}
+
 // Ref: #/components/schemas/AdminMerchant
 type AdminMerchant struct {
-	ID   uuid.UUID `json:"id"`
+	ID uuid.UUID `json:"id"`
+	// Канонический идентификатор магазина для Checker Farm
+	// (латиница в нижнем регистре и дефисы).
+	Slug OptString `json:"slug"`
 	Name string    `json:"name"`
 	// Пустая строка, если у магазина нет безопасного
 	// HTTP(S)-адреса.
@@ -113,6 +369,11 @@ type AdminMerchant struct {
 // GetID returns the value of ID.
 func (s *AdminMerchant) GetID() uuid.UUID {
 	return s.ID
+}
+
+// GetSlug returns the value of Slug.
+func (s *AdminMerchant) GetSlug() OptString {
+	return s.Slug
 }
 
 // GetName returns the value of Name.
@@ -178,6 +439,11 @@ func (s *AdminMerchant) GetPromoCheckCount() int64 {
 // SetID sets the value of ID.
 func (s *AdminMerchant) SetID(val uuid.UUID) {
 	s.ID = val
+}
+
+// SetSlug sets the value of Slug.
+func (s *AdminMerchant) SetSlug(val OptString) {
+	s.Slug = val
 }
 
 // SetName sets the value of Name.
@@ -726,6 +992,34 @@ func (s *AdminSubmissionPage) SetHasMore(val bool) {
 
 func (*AdminSubmissionPage) listAdminSubmissionsRes() {}
 
+// Ref: #/components/schemas/AdminVerificationCapabilitiesResponse
+type AdminVerificationCapabilitiesResponse struct {
+	Enabled   bool                     `json:"enabled"`
+	Merchants []FarmMerchantCapability `json:"merchants"`
+}
+
+// GetEnabled returns the value of Enabled.
+func (s *AdminVerificationCapabilitiesResponse) GetEnabled() bool {
+	return s.Enabled
+}
+
+// GetMerchants returns the value of Merchants.
+func (s *AdminVerificationCapabilitiesResponse) GetMerchants() []FarmMerchantCapability {
+	return s.Merchants
+}
+
+// SetEnabled sets the value of Enabled.
+func (s *AdminVerificationCapabilitiesResponse) SetEnabled(val bool) {
+	s.Enabled = val
+}
+
+// SetMerchants sets the value of Merchants.
+func (s *AdminVerificationCapabilitiesResponse) SetMerchants(val []FarmMerchantCapability) {
+	s.Merchants = val
+}
+
+func (*AdminVerificationCapabilitiesResponse) getAdminVerificationCapabilitiesRes() {}
+
 type ArchiveAdminMerchantBadRequest Error
 
 func (*ArchiveAdminMerchantBadRequest) archiveAdminMerchantRes() {}
@@ -869,6 +1163,30 @@ func (s *BenefitPatch) SetValue(val OptString) {
 func (s *BenefitPatch) SetCurrency(val OptCurrency) {
 	s.Currency = val
 }
+
+type CancelAdminCheckBadRequest Error
+
+func (*CancelAdminCheckBadRequest) cancelAdminCheckRes() {}
+
+type CancelAdminCheckConflict Error
+
+func (*CancelAdminCheckConflict) cancelAdminCheckRes() {}
+
+type CancelAdminCheckForbidden Error
+
+func (*CancelAdminCheckForbidden) cancelAdminCheckRes() {}
+
+type CancelAdminCheckInternalServerError Error
+
+func (*CancelAdminCheckInternalServerError) cancelAdminCheckRes() {}
+
+type CancelAdminCheckNotFound Error
+
+func (*CancelAdminCheckNotFound) cancelAdminCheckRes() {}
+
+type CancelAdminCheckServiceUnavailable Error
+
+func (*CancelAdminCheckServiceUnavailable) cancelAdminCheckRes() {}
 
 // Ref: #/components/schemas/CheckContext
 type CheckContext struct {
@@ -1141,6 +1459,10 @@ type CreateAdminMerchantBadRequest Error
 
 func (*CreateAdminMerchantBadRequest) createAdminMerchantRes() {}
 
+type CreateAdminMerchantConflict Error
+
+func (*CreateAdminMerchantConflict) createAdminMerchantRes() {}
+
 type CreateAdminMerchantForbidden Error
 
 func (*CreateAdminMerchantForbidden) createAdminMerchantRes() {}
@@ -1187,8 +1509,11 @@ func (*CreateAdminOfferUnsupportedMediaType) createAdminOfferRes() {}
 
 // Ref: #/components/schemas/CreateMerchantRequest
 type CreateMerchantRequest struct {
-	Name                string            `json:"name"`
-	SiteURL             string            `json:"site_url"`
+	Name    string `json:"name"`
+	SiteURL string `json:"site_url"`
+	// Необязательный slug магазина для Checker Farm (если не указан,
+	// вычисляется детерминированно).
+	Slug                OptNilString      `json:"slug"`
 	Description         OptNilString      `json:"description"`
 	Category            OptNilString      `json:"category"`
 	LogoURL             OptNilString      `json:"logo_url"`
@@ -1207,6 +1532,11 @@ func (s *CreateMerchantRequest) GetName() string {
 // GetSiteURL returns the value of SiteURL.
 func (s *CreateMerchantRequest) GetSiteURL() string {
 	return s.SiteURL
+}
+
+// GetSlug returns the value of Slug.
+func (s *CreateMerchantRequest) GetSlug() OptNilString {
+	return s.Slug
 }
 
 // GetDescription returns the value of Description.
@@ -1257,6 +1587,11 @@ func (s *CreateMerchantRequest) SetName(val string) {
 // SetSiteURL sets the value of SiteURL.
 func (s *CreateMerchantRequest) SetSiteURL(val string) {
 	s.SiteURL = val
+}
+
+// SetSlug sets the value of Slug.
+func (s *CreateMerchantRequest) SetSlug(val OptNilString) {
+	s.Slug = val
 }
 
 // SetDescription sets the value of Description.
@@ -1993,6 +2328,319 @@ func (s *FailReasonStat) SetCount(val int) {
 	s.Count = val
 }
 
+// Ref: #/components/schemas/FarmCheckMethod
+type FarmCheckMethod string
+
+const (
+	FarmCheckMethodManual   FarmCheckMethod = "manual"
+	FarmCheckMethodAPI      FarmCheckMethod = "api"
+	FarmCheckMethodCartTest FarmCheckMethod = "cart_test"
+)
+
+// AllValues returns all FarmCheckMethod values.
+func (FarmCheckMethod) AllValues() []FarmCheckMethod {
+	return []FarmCheckMethod{
+		FarmCheckMethodManual,
+		FarmCheckMethodAPI,
+		FarmCheckMethodCartTest,
+	}
+}
+
+// MarshalText implements encoding.TextMarshaler.
+func (s FarmCheckMethod) MarshalText() ([]byte, error) {
+	switch s {
+	case FarmCheckMethodManual:
+		return []byte(s), nil
+	case FarmCheckMethodAPI:
+		return []byte(s), nil
+	case FarmCheckMethodCartTest:
+		return []byte(s), nil
+	default:
+		return nil, errors.Errorf("invalid value: %q", s)
+	}
+}
+
+// UnmarshalText implements encoding.TextUnmarshaler.
+func (s *FarmCheckMethod) UnmarshalText(data []byte) error {
+	switch FarmCheckMethod(data) {
+	case FarmCheckMethodManual:
+		*s = FarmCheckMethodManual
+		return nil
+	case FarmCheckMethodAPI:
+		*s = FarmCheckMethodAPI
+		return nil
+	case FarmCheckMethodCartTest:
+		*s = FarmCheckMethodCartTest
+		return nil
+	default:
+		return errors.Errorf("invalid value: %q", data)
+	}
+}
+
+// Ref: #/components/schemas/FarmCheckStatus
+type FarmCheckStatus string
+
+const (
+	FarmCheckStatusQueued       FarmCheckStatus = "queued"
+	FarmCheckStatusRunning      FarmCheckStatus = "running"
+	FarmCheckStatusApplied      FarmCheckStatus = "applied"
+	FarmCheckStatusRejected     FarmCheckStatus = "rejected"
+	FarmCheckStatusInconclusive FarmCheckStatus = "inconclusive"
+)
+
+// AllValues returns all FarmCheckStatus values.
+func (FarmCheckStatus) AllValues() []FarmCheckStatus {
+	return []FarmCheckStatus{
+		FarmCheckStatusQueued,
+		FarmCheckStatusRunning,
+		FarmCheckStatusApplied,
+		FarmCheckStatusRejected,
+		FarmCheckStatusInconclusive,
+	}
+}
+
+// MarshalText implements encoding.TextMarshaler.
+func (s FarmCheckStatus) MarshalText() ([]byte, error) {
+	switch s {
+	case FarmCheckStatusQueued:
+		return []byte(s), nil
+	case FarmCheckStatusRunning:
+		return []byte(s), nil
+	case FarmCheckStatusApplied:
+		return []byte(s), nil
+	case FarmCheckStatusRejected:
+		return []byte(s), nil
+	case FarmCheckStatusInconclusive:
+		return []byte(s), nil
+	default:
+		return nil, errors.Errorf("invalid value: %q", s)
+	}
+}
+
+// UnmarshalText implements encoding.TextUnmarshaler.
+func (s *FarmCheckStatus) UnmarshalText(data []byte) error {
+	switch FarmCheckStatus(data) {
+	case FarmCheckStatusQueued:
+		*s = FarmCheckStatusQueued
+		return nil
+	case FarmCheckStatusRunning:
+		*s = FarmCheckStatusRunning
+		return nil
+	case FarmCheckStatusApplied:
+		*s = FarmCheckStatusApplied
+		return nil
+	case FarmCheckStatusRejected:
+		*s = FarmCheckStatusRejected
+		return nil
+	case FarmCheckStatusInconclusive:
+		*s = FarmCheckStatusInconclusive
+		return nil
+	default:
+		return errors.Errorf("invalid value: %q", data)
+	}
+}
+
+// Ref: #/components/schemas/FarmCustomerType
+type FarmCustomerType string
+
+const (
+	FarmCustomerTypeAll      FarmCustomerType = "all"
+	FarmCustomerTypeNew      FarmCustomerType = "new"
+	FarmCustomerTypeExisting FarmCustomerType = "existing"
+)
+
+// AllValues returns all FarmCustomerType values.
+func (FarmCustomerType) AllValues() []FarmCustomerType {
+	return []FarmCustomerType{
+		FarmCustomerTypeAll,
+		FarmCustomerTypeNew,
+		FarmCustomerTypeExisting,
+	}
+}
+
+// MarshalText implements encoding.TextMarshaler.
+func (s FarmCustomerType) MarshalText() ([]byte, error) {
+	switch s {
+	case FarmCustomerTypeAll:
+		return []byte(s), nil
+	case FarmCustomerTypeNew:
+		return []byte(s), nil
+	case FarmCustomerTypeExisting:
+		return []byte(s), nil
+	default:
+		return nil, errors.Errorf("invalid value: %q", s)
+	}
+}
+
+// UnmarshalText implements encoding.TextUnmarshaler.
+func (s *FarmCustomerType) UnmarshalText(data []byte) error {
+	switch FarmCustomerType(data) {
+	case FarmCustomerTypeAll:
+		*s = FarmCustomerTypeAll
+		return nil
+	case FarmCustomerTypeNew:
+		*s = FarmCustomerTypeNew
+		return nil
+	case FarmCustomerTypeExisting:
+		*s = FarmCustomerTypeExisting
+		return nil
+	default:
+		return errors.Errorf("invalid value: %q", data)
+	}
+}
+
+// Ref: #/components/schemas/FarmMerchantCapability
+type FarmMerchantCapability struct {
+	MerchantSlug    string             `json:"merchant_slug"`
+	DisplayName     string             `json:"display_name"`
+	Platforms       []FarmPlatform     `json:"platforms"`
+	CustomerTypes   []FarmCustomerType `json:"customer_types"`
+	Regions         []string           `json:"regions"`
+	Available       bool               `json:"available"`
+	CircuitState    string             `json:"circuit_state"`
+	HealthySessions int                `json:"healthy_sessions"`
+	OnlineSlots     int                `json:"online_slots"`
+}
+
+// GetMerchantSlug returns the value of MerchantSlug.
+func (s *FarmMerchantCapability) GetMerchantSlug() string {
+	return s.MerchantSlug
+}
+
+// GetDisplayName returns the value of DisplayName.
+func (s *FarmMerchantCapability) GetDisplayName() string {
+	return s.DisplayName
+}
+
+// GetPlatforms returns the value of Platforms.
+func (s *FarmMerchantCapability) GetPlatforms() []FarmPlatform {
+	return s.Platforms
+}
+
+// GetCustomerTypes returns the value of CustomerTypes.
+func (s *FarmMerchantCapability) GetCustomerTypes() []FarmCustomerType {
+	return s.CustomerTypes
+}
+
+// GetRegions returns the value of Regions.
+func (s *FarmMerchantCapability) GetRegions() []string {
+	return s.Regions
+}
+
+// GetAvailable returns the value of Available.
+func (s *FarmMerchantCapability) GetAvailable() bool {
+	return s.Available
+}
+
+// GetCircuitState returns the value of CircuitState.
+func (s *FarmMerchantCapability) GetCircuitState() string {
+	return s.CircuitState
+}
+
+// GetHealthySessions returns the value of HealthySessions.
+func (s *FarmMerchantCapability) GetHealthySessions() int {
+	return s.HealthySessions
+}
+
+// GetOnlineSlots returns the value of OnlineSlots.
+func (s *FarmMerchantCapability) GetOnlineSlots() int {
+	return s.OnlineSlots
+}
+
+// SetMerchantSlug sets the value of MerchantSlug.
+func (s *FarmMerchantCapability) SetMerchantSlug(val string) {
+	s.MerchantSlug = val
+}
+
+// SetDisplayName sets the value of DisplayName.
+func (s *FarmMerchantCapability) SetDisplayName(val string) {
+	s.DisplayName = val
+}
+
+// SetPlatforms sets the value of Platforms.
+func (s *FarmMerchantCapability) SetPlatforms(val []FarmPlatform) {
+	s.Platforms = val
+}
+
+// SetCustomerTypes sets the value of CustomerTypes.
+func (s *FarmMerchantCapability) SetCustomerTypes(val []FarmCustomerType) {
+	s.CustomerTypes = val
+}
+
+// SetRegions sets the value of Regions.
+func (s *FarmMerchantCapability) SetRegions(val []string) {
+	s.Regions = val
+}
+
+// SetAvailable sets the value of Available.
+func (s *FarmMerchantCapability) SetAvailable(val bool) {
+	s.Available = val
+}
+
+// SetCircuitState sets the value of CircuitState.
+func (s *FarmMerchantCapability) SetCircuitState(val string) {
+	s.CircuitState = val
+}
+
+// SetHealthySessions sets the value of HealthySessions.
+func (s *FarmMerchantCapability) SetHealthySessions(val int) {
+	s.HealthySessions = val
+}
+
+// SetOnlineSlots sets the value of OnlineSlots.
+func (s *FarmMerchantCapability) SetOnlineSlots(val int) {
+	s.OnlineSlots = val
+}
+
+// Ref: #/components/schemas/FarmPlatform
+type FarmPlatform string
+
+const (
+	FarmPlatformWeb       FarmPlatform = "web"
+	FarmPlatformMobileWeb FarmPlatform = "mobile_web"
+	FarmPlatformApp       FarmPlatform = "app"
+)
+
+// AllValues returns all FarmPlatform values.
+func (FarmPlatform) AllValues() []FarmPlatform {
+	return []FarmPlatform{
+		FarmPlatformWeb,
+		FarmPlatformMobileWeb,
+		FarmPlatformApp,
+	}
+}
+
+// MarshalText implements encoding.TextMarshaler.
+func (s FarmPlatform) MarshalText() ([]byte, error) {
+	switch s {
+	case FarmPlatformWeb:
+		return []byte(s), nil
+	case FarmPlatformMobileWeb:
+		return []byte(s), nil
+	case FarmPlatformApp:
+		return []byte(s), nil
+	default:
+		return nil, errors.Errorf("invalid value: %q", s)
+	}
+}
+
+// UnmarshalText implements encoding.TextUnmarshaler.
+func (s *FarmPlatform) UnmarshalText(data []byte) error {
+	switch FarmPlatform(data) {
+	case FarmPlatformWeb:
+		*s = FarmPlatformWeb
+		return nil
+	case FarmPlatformMobileWeb:
+		*s = FarmPlatformMobileWeb
+		return nil
+	case FarmPlatformApp:
+		*s = FarmPlatformApp
+		return nil
+	default:
+		return errors.Errorf("invalid value: %q", data)
+	}
+}
+
 // Ref: #/components/schemas/FeedbackRequest
 type FeedbackRequest struct {
 	Verdict FeedbackVerdict `json:"verdict"`
@@ -2122,6 +2770,26 @@ func (s *FeedbackVerdict) UnmarshalText(data []byte) error {
 	}
 }
 
+type GetAdminCheckBadRequest Error
+
+func (*GetAdminCheckBadRequest) getAdminCheckRes() {}
+
+type GetAdminCheckForbidden Error
+
+func (*GetAdminCheckForbidden) getAdminCheckRes() {}
+
+type GetAdminCheckInternalServerError Error
+
+func (*GetAdminCheckInternalServerError) getAdminCheckRes() {}
+
+type GetAdminCheckNotFound Error
+
+func (*GetAdminCheckNotFound) getAdminCheckRes() {}
+
+type GetAdminCheckServiceUnavailable Error
+
+func (*GetAdminCheckServiceUnavailable) getAdminCheckRes() {}
+
 type GetAdminMerchantBadRequest Error
 
 func (*GetAdminMerchantBadRequest) getAdminMerchantRes() {}
@@ -2153,6 +2821,18 @@ func (*GetAdminSubmissionInternalServerError) getAdminSubmissionRes() {}
 type GetAdminSubmissionNotFound Error
 
 func (*GetAdminSubmissionNotFound) getAdminSubmissionRes() {}
+
+type GetAdminVerificationCapabilitiesForbidden Error
+
+func (*GetAdminVerificationCapabilitiesForbidden) getAdminVerificationCapabilitiesRes() {}
+
+type GetAdminVerificationCapabilitiesInternalServerError Error
+
+func (*GetAdminVerificationCapabilitiesInternalServerError) getAdminVerificationCapabilitiesRes() {}
+
+type GetAdminVerificationCapabilitiesServiceUnavailable Error
+
+func (*GetAdminVerificationCapabilitiesServiceUnavailable) getAdminVerificationCapabilitiesRes() {}
 
 type GetMerchantBadRequest Error
 
@@ -6866,6 +7546,98 @@ func (o OptFailReason) Or(d FailReason) FailReason {
 	return d
 }
 
+// NewOptFarmCustomerType returns new OptFarmCustomerType with value set to v.
+func NewOptFarmCustomerType(v FarmCustomerType) OptFarmCustomerType {
+	return OptFarmCustomerType{
+		Value: v,
+		Set:   true,
+	}
+}
+
+// OptFarmCustomerType is optional FarmCustomerType.
+type OptFarmCustomerType struct {
+	Value FarmCustomerType
+	Set   bool
+}
+
+// IsSet returns true if OptFarmCustomerType was set.
+func (o OptFarmCustomerType) IsSet() bool { return o.Set }
+
+// Reset unsets value.
+func (o *OptFarmCustomerType) Reset() {
+	var v FarmCustomerType
+	o.Value = v
+	o.Set = false
+}
+
+// SetTo sets value to v.
+func (o *OptFarmCustomerType) SetTo(v FarmCustomerType) {
+	o.Set = true
+	o.Value = v
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o OptFarmCustomerType) Get() (v FarmCustomerType, ok bool) {
+	if !o.Set {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o OptFarmCustomerType) Or(d FarmCustomerType) FarmCustomerType {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
+
+// NewOptFarmPlatform returns new OptFarmPlatform with value set to v.
+func NewOptFarmPlatform(v FarmPlatform) OptFarmPlatform {
+	return OptFarmPlatform{
+		Value: v,
+		Set:   true,
+	}
+}
+
+// OptFarmPlatform is optional FarmPlatform.
+type OptFarmPlatform struct {
+	Value FarmPlatform
+	Set   bool
+}
+
+// IsSet returns true if OptFarmPlatform was set.
+func (o OptFarmPlatform) IsSet() bool { return o.Set }
+
+// Reset unsets value.
+func (o *OptFarmPlatform) Reset() {
+	var v FarmPlatform
+	o.Value = v
+	o.Set = false
+}
+
+// SetTo sets value to v.
+func (o *OptFarmPlatform) SetTo(v FarmPlatform) {
+	o.Set = true
+	o.Value = v
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o OptFarmPlatform) Get() (v FarmPlatform, ok bool) {
+	if !o.Set {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o OptFarmPlatform) Or(d FarmPlatform) FarmPlatform {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
+
 // NewOptInt returns new OptInt with value set to v.
 func NewOptInt(v int) OptInt {
 	return OptInt{
@@ -7066,6 +7838,74 @@ func (o OptNilAdMarking) Get() (v AdMarking, ok bool) {
 
 // Or returns value if set, or given parameter if does not.
 func (o OptNilAdMarking) Or(d AdMarking) AdMarking {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
+
+// NewOptNilAdminFarmCheckDiscount returns new OptNilAdminFarmCheckDiscount with value set to v.
+func NewOptNilAdminFarmCheckDiscount(v AdminFarmCheckDiscount) OptNilAdminFarmCheckDiscount {
+	return OptNilAdminFarmCheckDiscount{
+		Value: v,
+		Set:   true,
+	}
+}
+
+// OptNilAdminFarmCheckDiscount is optional nullable AdminFarmCheckDiscount.
+type OptNilAdminFarmCheckDiscount struct {
+	Value AdminFarmCheckDiscount
+	Set   bool
+	Null  bool
+}
+
+// IsSet returns true if OptNilAdminFarmCheckDiscount was set.
+func (o OptNilAdminFarmCheckDiscount) IsSet() bool { return o.Set }
+
+// Reset unsets value.
+func (o *OptNilAdminFarmCheckDiscount) Reset() {
+	var v AdminFarmCheckDiscount
+	o.Value = v
+	o.Set = false
+	o.Null = false
+}
+
+// SetTo sets value to v.
+func (o *OptNilAdminFarmCheckDiscount) SetTo(v AdminFarmCheckDiscount) {
+	o.Set = true
+	o.Null = false
+	o.Value = v
+}
+
+// IsNull returns true if value is Null.
+func (o OptNilAdminFarmCheckDiscount) IsNull() bool { return o.Null }
+
+// SetToNull sets value to null.
+func (o *OptNilAdminFarmCheckDiscount) SetToNull() {
+	o.Set = true
+	o.Null = true
+	var v AdminFarmCheckDiscount
+	o.Value = v
+}
+
+// IsEmpty returns true if the field was omitted from the payload (not Set and not Null).
+func (o OptNilAdminFarmCheckDiscount) IsEmpty() bool {
+	return !o.Set && !o.Null
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o OptNilAdminFarmCheckDiscount) Get() (v AdminFarmCheckDiscount, ok bool) {
+	if o.Null {
+		return v, false
+	}
+	if !o.Set {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o OptNilAdminFarmCheckDiscount) Or(d AdminFarmCheckDiscount) AdminFarmCheckDiscount {
 	if v, ok := o.Get(); ok {
 		return v
 	}
@@ -8294,6 +9134,52 @@ func (o OptPlatform) Get() (v Platform, ok bool) {
 
 // Or returns value if set, or given parameter if does not.
 func (o OptPlatform) Or(d Platform) Platform {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
+
+// NewOptStartAdminFarmCheckRequest returns new OptStartAdminFarmCheckRequest with value set to v.
+func NewOptStartAdminFarmCheckRequest(v StartAdminFarmCheckRequest) OptStartAdminFarmCheckRequest {
+	return OptStartAdminFarmCheckRequest{
+		Value: v,
+		Set:   true,
+	}
+}
+
+// OptStartAdminFarmCheckRequest is optional StartAdminFarmCheckRequest.
+type OptStartAdminFarmCheckRequest struct {
+	Value StartAdminFarmCheckRequest
+	Set   bool
+}
+
+// IsSet returns true if OptStartAdminFarmCheckRequest was set.
+func (o OptStartAdminFarmCheckRequest) IsSet() bool { return o.Set }
+
+// Reset unsets value.
+func (o *OptStartAdminFarmCheckRequest) Reset() {
+	var v StartAdminFarmCheckRequest
+	o.Value = v
+	o.Set = false
+}
+
+// SetTo sets value to v.
+func (o *OptStartAdminFarmCheckRequest) SetTo(v StartAdminFarmCheckRequest) {
+	o.Set = true
+	o.Value = v
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o OptStartAdminFarmCheckRequest) Get() (v StartAdminFarmCheckRequest, ok bool) {
+	if !o.Set {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o OptStartAdminFarmCheckRequest) Or(d StartAdminFarmCheckRequest) StartAdminFarmCheckRequest {
 	if v, ok := o.Get(); ok {
 		return v
 	}
@@ -9666,6 +10552,94 @@ func (s *StaffBearer) SetRoles(val []string) {
 	s.Roles = val
 }
 
+// Ref: #/components/schemas/StartAdminFarmCheckRequest
+type StartAdminFarmCheckRequest struct {
+	Platform     OptFarmPlatform     `json:"platform"`
+	CustomerType OptFarmCustomerType `json:"customer_type"`
+	Region       OptString           `json:"region"`
+	ForceRefresh OptBool             `json:"force_refresh"`
+}
+
+// GetPlatform returns the value of Platform.
+func (s *StartAdminFarmCheckRequest) GetPlatform() OptFarmPlatform {
+	return s.Platform
+}
+
+// GetCustomerType returns the value of CustomerType.
+func (s *StartAdminFarmCheckRequest) GetCustomerType() OptFarmCustomerType {
+	return s.CustomerType
+}
+
+// GetRegion returns the value of Region.
+func (s *StartAdminFarmCheckRequest) GetRegion() OptString {
+	return s.Region
+}
+
+// GetForceRefresh returns the value of ForceRefresh.
+func (s *StartAdminFarmCheckRequest) GetForceRefresh() OptBool {
+	return s.ForceRefresh
+}
+
+// SetPlatform sets the value of Platform.
+func (s *StartAdminFarmCheckRequest) SetPlatform(val OptFarmPlatform) {
+	s.Platform = val
+}
+
+// SetCustomerType sets the value of CustomerType.
+func (s *StartAdminFarmCheckRequest) SetCustomerType(val OptFarmCustomerType) {
+	s.CustomerType = val
+}
+
+// SetRegion sets the value of Region.
+func (s *StartAdminFarmCheckRequest) SetRegion(val OptString) {
+	s.Region = val
+}
+
+// SetForceRefresh sets the value of ForceRefresh.
+func (s *StartAdminFarmCheckRequest) SetForceRefresh(val OptBool) {
+	s.ForceRefresh = val
+}
+
+type StartAdminOfferFarmCheckAccepted AdminFarmCheckResponse
+
+func (*StartAdminOfferFarmCheckAccepted) startAdminOfferFarmCheckRes() {}
+
+type StartAdminOfferFarmCheckBadRequest Error
+
+func (*StartAdminOfferFarmCheckBadRequest) startAdminOfferFarmCheckRes() {}
+
+type StartAdminOfferFarmCheckConflict Error
+
+func (*StartAdminOfferFarmCheckConflict) startAdminOfferFarmCheckRes() {}
+
+type StartAdminOfferFarmCheckForbidden Error
+
+func (*StartAdminOfferFarmCheckForbidden) startAdminOfferFarmCheckRes() {}
+
+type StartAdminOfferFarmCheckInternalServerError Error
+
+func (*StartAdminOfferFarmCheckInternalServerError) startAdminOfferFarmCheckRes() {}
+
+type StartAdminOfferFarmCheckNotFound Error
+
+func (*StartAdminOfferFarmCheckNotFound) startAdminOfferFarmCheckRes() {}
+
+type StartAdminOfferFarmCheckOK AdminFarmCheckResponse
+
+func (*StartAdminOfferFarmCheckOK) startAdminOfferFarmCheckRes() {}
+
+type StartAdminOfferFarmCheckRequestEntityTooLarge Error
+
+func (*StartAdminOfferFarmCheckRequestEntityTooLarge) startAdminOfferFarmCheckRes() {}
+
+type StartAdminOfferFarmCheckServiceUnavailable Error
+
+func (*StartAdminOfferFarmCheckServiceUnavailable) startAdminOfferFarmCheckRes() {}
+
+type StartAdminOfferFarmCheckUnsupportedMediaType Error
+
+func (*StartAdminOfferFarmCheckUnsupportedMediaType) startAdminOfferFarmCheckRes() {}
+
 // Ref: #/components/schemas/SubmissionCreateRequest
 type SubmissionCreateRequest struct {
 	MerchantName   string                   `json:"merchant_name"`
@@ -10157,36 +11131,40 @@ func (s *TooManyRequestsHeaders) SetResponse(val RateLimitError) {
 	s.Response = val
 }
 
-func (*TooManyRequestsHeaders) archiveAdminMerchantRes()         {}
-func (*TooManyRequestsHeaders) checkOfferDuplicateRes()          {}
-func (*TooManyRequestsHeaders) createAdminMerchantRes()          {}
-func (*TooManyRequestsHeaders) createAdminOfferRes()             {}
-func (*TooManyRequestsHeaders) createSubmissionRes()             {}
-func (*TooManyRequestsHeaders) ensureGuestSessionRes()           {}
-func (*TooManyRequestsHeaders) getAdminMerchantRes()             {}
-func (*TooManyRequestsHeaders) getAdminSubmissionRes()           {}
-func (*TooManyRequestsHeaders) getMerchantRes()                  {}
-func (*TooManyRequestsHeaders) getOfferRes()                     {}
-func (*TooManyRequestsHeaders) getPromoCodeRes()                 {}
-func (*TooManyRequestsHeaders) getRecentOffersRes()              {}
-func (*TooManyRequestsHeaders) hideMerchantRes()                 {}
-func (*TooManyRequestsHeaders) hidePromoCodeRes()                {}
-func (*TooManyRequestsHeaders) listAdminMerchantsRes()           {}
-func (*TooManyRequestsHeaders) listAdminSubmissionsRes()         {}
-func (*TooManyRequestsHeaders) listMerchantOffersRes()           {}
-func (*TooManyRequestsHeaders) listMerchantsRes()                {}
-func (*TooManyRequestsHeaders) listOffersRes()                   {}
-func (*TooManyRequestsHeaders) listPromoCodesRes()               {}
-func (*TooManyRequestsHeaders) publishAdminSubmissionRes()       {}
-func (*TooManyRequestsHeaders) recordManualOfferCheckRes()       {}
-func (*TooManyRequestsHeaders) rejectAdminSubmissionRes()        {}
-func (*TooManyRequestsHeaders) searchCatalogRes()                {}
-func (*TooManyRequestsHeaders) setAdminMerchantVerificationRes() {}
-func (*TooManyRequestsHeaders) setAdminMerchantVisibilityRes()   {}
-func (*TooManyRequestsHeaders) submitOfferFeedbackRes()          {}
-func (*TooManyRequestsHeaders) suggestSearchRes()                {}
-func (*TooManyRequestsHeaders) updateMerchantRes()               {}
-func (*TooManyRequestsHeaders) updatePromoCodeRes()              {}
+func (*TooManyRequestsHeaders) archiveAdminMerchantRes()             {}
+func (*TooManyRequestsHeaders) cancelAdminCheckRes()                 {}
+func (*TooManyRequestsHeaders) checkOfferDuplicateRes()              {}
+func (*TooManyRequestsHeaders) createAdminMerchantRes()              {}
+func (*TooManyRequestsHeaders) createAdminOfferRes()                 {}
+func (*TooManyRequestsHeaders) createSubmissionRes()                 {}
+func (*TooManyRequestsHeaders) ensureGuestSessionRes()               {}
+func (*TooManyRequestsHeaders) getAdminCheckRes()                    {}
+func (*TooManyRequestsHeaders) getAdminMerchantRes()                 {}
+func (*TooManyRequestsHeaders) getAdminSubmissionRes()               {}
+func (*TooManyRequestsHeaders) getAdminVerificationCapabilitiesRes() {}
+func (*TooManyRequestsHeaders) getMerchantRes()                      {}
+func (*TooManyRequestsHeaders) getOfferRes()                         {}
+func (*TooManyRequestsHeaders) getPromoCodeRes()                     {}
+func (*TooManyRequestsHeaders) getRecentOffersRes()                  {}
+func (*TooManyRequestsHeaders) hideMerchantRes()                     {}
+func (*TooManyRequestsHeaders) hidePromoCodeRes()                    {}
+func (*TooManyRequestsHeaders) listAdminMerchantsRes()               {}
+func (*TooManyRequestsHeaders) listAdminSubmissionsRes()             {}
+func (*TooManyRequestsHeaders) listMerchantOffersRes()               {}
+func (*TooManyRequestsHeaders) listMerchantsRes()                    {}
+func (*TooManyRequestsHeaders) listOffersRes()                       {}
+func (*TooManyRequestsHeaders) listPromoCodesRes()                   {}
+func (*TooManyRequestsHeaders) publishAdminSubmissionRes()           {}
+func (*TooManyRequestsHeaders) recordManualOfferCheckRes()           {}
+func (*TooManyRequestsHeaders) rejectAdminSubmissionRes()            {}
+func (*TooManyRequestsHeaders) searchCatalogRes()                    {}
+func (*TooManyRequestsHeaders) setAdminMerchantVerificationRes()     {}
+func (*TooManyRequestsHeaders) setAdminMerchantVisibilityRes()       {}
+func (*TooManyRequestsHeaders) startAdminOfferFarmCheckRes()         {}
+func (*TooManyRequestsHeaders) submitOfferFeedbackRes()              {}
+func (*TooManyRequestsHeaders) suggestSearchRes()                    {}
+func (*TooManyRequestsHeaders) updateMerchantRes()                   {}
+func (*TooManyRequestsHeaders) updatePromoCodeRes()                  {}
 
 // UnauthorizedHeaders wraps Error with response headers.
 type UnauthorizedHeaders struct {
@@ -10214,22 +11192,26 @@ func (s *UnauthorizedHeaders) SetResponse(val Error) {
 	s.Response = val
 }
 
-func (*UnauthorizedHeaders) archiveAdminMerchantRes()         {}
-func (*UnauthorizedHeaders) createAdminMerchantRes()          {}
-func (*UnauthorizedHeaders) createAdminOfferRes()             {}
-func (*UnauthorizedHeaders) getAdminMerchantRes()             {}
-func (*UnauthorizedHeaders) getAdminSubmissionRes()           {}
-func (*UnauthorizedHeaders) hideMerchantRes()                 {}
-func (*UnauthorizedHeaders) hidePromoCodeRes()                {}
-func (*UnauthorizedHeaders) listAdminMerchantsRes()           {}
-func (*UnauthorizedHeaders) listAdminSubmissionsRes()         {}
-func (*UnauthorizedHeaders) publishAdminSubmissionRes()       {}
-func (*UnauthorizedHeaders) recordManualOfferCheckRes()       {}
-func (*UnauthorizedHeaders) rejectAdminSubmissionRes()        {}
-func (*UnauthorizedHeaders) setAdminMerchantVerificationRes() {}
-func (*UnauthorizedHeaders) setAdminMerchantVisibilityRes()   {}
-func (*UnauthorizedHeaders) updateMerchantRes()               {}
-func (*UnauthorizedHeaders) updatePromoCodeRes()              {}
+func (*UnauthorizedHeaders) archiveAdminMerchantRes()             {}
+func (*UnauthorizedHeaders) cancelAdminCheckRes()                 {}
+func (*UnauthorizedHeaders) createAdminMerchantRes()              {}
+func (*UnauthorizedHeaders) createAdminOfferRes()                 {}
+func (*UnauthorizedHeaders) getAdminCheckRes()                    {}
+func (*UnauthorizedHeaders) getAdminMerchantRes()                 {}
+func (*UnauthorizedHeaders) getAdminSubmissionRes()               {}
+func (*UnauthorizedHeaders) getAdminVerificationCapabilitiesRes() {}
+func (*UnauthorizedHeaders) hideMerchantRes()                     {}
+func (*UnauthorizedHeaders) hidePromoCodeRes()                    {}
+func (*UnauthorizedHeaders) listAdminMerchantsRes()               {}
+func (*UnauthorizedHeaders) listAdminSubmissionsRes()             {}
+func (*UnauthorizedHeaders) publishAdminSubmissionRes()           {}
+func (*UnauthorizedHeaders) recordManualOfferCheckRes()           {}
+func (*UnauthorizedHeaders) rejectAdminSubmissionRes()            {}
+func (*UnauthorizedHeaders) setAdminMerchantVerificationRes()     {}
+func (*UnauthorizedHeaders) setAdminMerchantVisibilityRes()       {}
+func (*UnauthorizedHeaders) startAdminOfferFarmCheckRes()         {}
+func (*UnauthorizedHeaders) updateMerchantRes()                   {}
+func (*UnauthorizedHeaders) updatePromoCodeRes()                  {}
 
 type UpdateMerchantBadRequest Error
 

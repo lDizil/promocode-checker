@@ -49,6 +49,7 @@ type PromoCheckJob struct {
 
 type AdminMerchant struct {
 	ID                           uuid.UUID
+	Slug                         *string
 	Name                         string
 	SiteURL                      string
 	Description                  *string
