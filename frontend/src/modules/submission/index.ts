@@ -16,6 +16,7 @@ export {
   formatSubmissionError,
   INITIAL_SUBMISSION_VALUES,
   resolveMerchantPrefill,
+  resolveSubmissionPrefill,
   SELF_CHECK_OPTIONS,
   SUBMISSION_SOURCES,
   submissionFormSchema,

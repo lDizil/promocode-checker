@@ -19,6 +19,13 @@
   color: var(--color-text-muted);
 }
 
+.introActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-block-start: var(--space-2);
+}
+
 .columns {
   display: grid;
   gap: var(--space-8);
@@ -108,4 +115,8 @@
 
 .advText {
   margin-block-end: var(--space-4);
+}
+
+.inconclusiveNote {
+  margin-block-start: var(--space-4);
 }

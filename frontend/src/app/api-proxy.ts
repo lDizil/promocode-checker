@@ -12,7 +12,7 @@ const SAFE_RESPONSE_HEADERS = [
   'ratelimit-policy',
 ] as const
 const DEFAULT_API_ORIGIN = 'http://127.0.0.1:8080'
-const POST_ONLY_PATHS = new Set<string>(['/api/v1/guest/session', '/api/v1/submissions'])
+const POST_ONLY_PATHS = new Set<string>(['/api/v1/guest/session', '/api/v1/submissions', '/api/v1/checks'])
 const OFFER_FEEDBACK_PATH_RE =
   /^\/api\/v1\/offers\/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\/feedback$/
 const MAX_POST_BODY_BYTES = 64 * 1024

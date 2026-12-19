@@ -18,7 +18,7 @@ import {
   filterMerchantSuggestions,
   findMerchantSlug,
   INITIAL_SUBMISSION_VALUES,
-  resolveMerchantPrefill,
+  resolveSubmissionPrefill,
   SELF_CHECK_OPTIONS,
   SUBMISSION_SOURCES,
   submissionFormSchema,
@@ -33,6 +33,8 @@ import styles from './submit.module.css'
 
 export interface SubmitPageProps {
   prefillMerchantSlug?: string
+  prefillCode?: string
+  prefillValue?: string
 }
 
 const WHAT_HAPPENS_STEPS: StepListItem[] = [
@@ -67,7 +69,7 @@ function fieldError(errors: readonly unknown[], show: boolean): string | undefin
 }
 
 /** P-09 «Прислать код» (DESIGN_SPEC 4.9). */
-export function SubmitPage({ prefillMerchantSlug }: SubmitPageProps) {
+export function SubmitPage({ prefillMerchantSlug, prefillCode, prefillValue }: SubmitPageProps) {
   if (!apiFeatures.submissions) {
     return (
       <main className={styles.page}>
@@ -84,19 +86,23 @@ export function SubmitPage({ prefillMerchantSlug }: SubmitPageProps) {
     )
   }
 
-  return <SubmitFormPage prefillMerchantSlug={prefillMerchantSlug} />
+  return (
+    <SubmitFormPage prefillMerchantSlug={prefillMerchantSlug} prefillCode={prefillCode} prefillValue={prefillValue} />
+  )
 }
 
-function SubmitFormPage({ prefillMerchantSlug }: SubmitPageProps) {
+function SubmitFormPage({ prefillMerchantSlug, prefillCode, prefillValue }: SubmitPageProps) {
   const merchants = useMerchants()
   const submitOffer = useSubmitOffer()
 
-  const prefill = resolveMerchantPrefill(prefillMerchantSlug, merchants)
+  const prefill = resolveSubmissionPrefill(
+    { merchant: prefillMerchantSlug, code: prefillCode, value: prefillValue },
+    merchants,
+  )
 
   const initialValues: SubmissionFormValues = {
     ...INITIAL_SUBMISSION_VALUES,
-    merchantName: prefill.merchantName,
-    merchantSlug: prefill.merchantSlug,
+    ...prefill,
   }
 
   const form = useForm({
