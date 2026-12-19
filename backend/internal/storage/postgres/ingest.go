@@ -2,15 +2,17 @@ package postgres
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/lDizil/promocode-checker/backend/internal/catalog"
 	"github.com/lDizil/promocode-checker/backend/internal/ingest"
 	"github.com/lDizil/promocode-checker/backend/internal/storage/postgres/catalogsql"
 )
@@ -27,6 +29,7 @@ const (
 	histKeyValidUntil       = "valid_until"
 	lifecycleExpired        = "expired"
 	lifecycleEnded          = "ended"
+	maxSubmissionBenefitLen = 120
 )
 
 var _ ingest.Repository = (*CatalogStore)(nil)
@@ -241,13 +244,26 @@ func (s *CatalogStore) UpsertOffer(ctx context.Context, offer ingest.NormalizedO
 			SourceKey:     &norm.SourceKey,
 			ExternalID:    &norm.ExternalID,
 		})
-		if errors.Is(lockErr, pgx.ErrNoRows) {
-			return insertIngestedOffer(ctx, q, norm, adapter, sourceKind, benefitNum, seenAt, &outcome)
+		if lockErr == nil {
+			return updateIngestedOffer(ctx, q, prev, norm, benefitNum, seenAt, &outcome)
 		}
-		if lockErr != nil {
+		if !errors.Is(lockErr, pgx.ErrNoRows) {
 			return fmt.Errorf("lock ingest offer for update: %w", lockErr)
 		}
-		return updateIngestedOffer(ctx, q, prev, norm, benefitNum, seenAt, &outcome)
+
+		prevSub, subErr := q.LockIngestSubmissionForUpdate(ctx, catalogsql.LockIngestSubmissionForUpdateParams{
+			SourceAdapter: &adapter,
+			SourceKey:     &norm.SourceKey,
+			ExternalID:    &norm.ExternalID,
+		})
+		if subErr == nil {
+			return updateIngestedSubmission(ctx, q, prevSub, norm, sourceKind, seenAt, &outcome)
+		}
+		if !errors.Is(subErr, pgx.ErrNoRows) {
+			return fmt.Errorf("lock ingest submission for update: %w", subErr)
+		}
+
+		return insertIngestedSubmission(ctx, q, norm, adapter, sourceKind, seenAt, &outcome)
 	})
 	if err != nil {
 		return ingest.UpsertOutcome{}, err
@@ -255,83 +271,214 @@ func (s *CatalogStore) UpsertOffer(ctx context.Context, offer ingest.NormalizedO
 	return outcome, nil
 }
 
-func insertIngestedOffer(
+func insertIngestedSubmission(
 	ctx context.Context,
 	q *catalogsql.Queries,
 	norm ingest.NormalizedOffer,
-	adapter, sourceKind string,
-	benefitNum pgtype.Numeric,
+	adapter, ingestSourceKind string,
 	seenAt time.Time,
 	outcome *ingest.UpsertOutcome,
 ) error {
-	lifecycle := "active"
-	if norm.ValidUntil != nil && norm.ValidUntil.Before(seenAt) {
-		lifecycle = lifecycleExpired
+	subCode := strings.ToUpper(strings.TrimSpace(norm.Code))
+	if !catalog.IsValidSubmissionCode(subCode) {
+		return fmt.Errorf("%w: code %q is incompatible with moderation queue format", ingest.ErrInvalidOffer, norm.Code)
 	}
 
-	offerID, err := q.InsertIngestOffer(ctx, catalogsql.InsertIngestOfferParams{
+	merchantName, err := resolveIngestSubmissionMerchantName(ctx, q, norm)
+	if err != nil {
+		return err
+	}
+
+	if lockErr := q.AcquirePendingSubmissionLock(ctx); lockErr != nil {
+		return fmt.Errorf("acquire pending submissions lock: %w", lockErr)
+	}
+	pendingCount, err := q.CountPendingSubmissions(ctx)
+	if err != nil {
+		return fmt.Errorf("count pending submissions: %w", err)
+	}
+	if pendingCount >= catalog.MaxIngestPendingSubmissions {
+		*outcome = ingest.UpsertOutcome{Action: ingest.UpsertSkippedQueueFull}
+		return nil
+	}
+
+	benefitNote := formatIngestBenefitNote(norm)
+	isPersonalSuspected, personalFlagReason := catalog.DetectPersonalCode(subCode, benefitNote, norm.RawExcerpt)
+	subID, err := q.InsertIngestSubmission(ctx, catalogsql.InsertIngestSubmissionParams{
 		MerchantID:            norm.MerchantID,
-		SubmittedMerchantName: norm.SubmittedMerchantName,
-		OfferType:             norm.OfferType,
-		Title:                 norm.Title,
-		DescriptionShort:      norm.DescriptionShort,
-		Code:                  &norm.Code,
-		Category:              norm.Category,
-		BenefitKind:           norm.Benefit.Kind,
-		BenefitValue:          benefitNum,
-		Currency:              norm.Benefit.Currency,
-		ValidUntil:            norm.ValidUntil,
-		CustomerType:          norm.CustomerType,
-		Platform:              norm.Platform,
-		MinOrderMinor:         norm.MinOrderMinor,
-		MinOrderCurrency:      norm.MinOrderCurrency,
-		TargetURL:             norm.TargetURL,
-		SourceKind:            &sourceKind,
-		SourceName:            optionalNonEmpty(norm.SourceName),
+		SubmittedMerchantName: merchantName,
+		Code:                  subCode,
+		BenefitNote:           benefitNote,
+		FirstOrderOnly:        norm.CustomerType == "new",
+		MinOrderMinor:         submissionMinOrderMinor(norm),
+		AppOnly:               norm.Platform == "app",
+		ExpiresAt:             norm.ValidUntil,
+		SourceKind:            mapAdapterToSubmissionSourceKind(norm.SourceAdapter),
 		SourceURL:             norm.SourceURL,
-		SourceSeenAt:          &seenAt,
+		IsPersonalSuspected:   isPersonalSuspected,
+		PersonalFlagReason:    personalFlagReason,
 		SourceAdapter:         &adapter,
 		SourceKey:             &norm.SourceKey,
 		ExternalID:            &norm.ExternalID,
-		RawExcerpt:            norm.RawExcerpt,
-		PublicationStatus:     string(norm.PublicationStatus),
-		Lifecycle:             lifecycle,
+		IngestSourceKind:      &ingestSourceKind,
+		IngestSourceName:      optionalNonEmpty(norm.SourceName),
 		ChangeHash:            &norm.ChangeHash,
+		RawExcerpt:            norm.RawExcerpt,
+		SourceSeenAt:          &seenAt,
 	})
 	if err != nil {
 		if mapped := mapPostgresError(err); mapped != nil {
 			return mapped
 		}
-		return fmt.Errorf("insert ingested offer: %w", err)
-	}
-
-	createdMap := offerTermsSnapshot(
-		norm.Benefit.Kind, norm.Benefit.Value, norm.Benefit.Currency,
-		norm.CustomerType, norm.Platform, norm.MinOrderMinor, norm.MinOrderCurrency, norm.ValidUntil,
-	)
-	createdMap["code"] = norm.Code
-	newJSON, err := json.Marshal(createdMap)
-	if err != nil {
-		return fmt.Errorf("marshal ingested offer history: %w", err)
-	}
-	desc := "Оффер импортирован из открытого источника (карантин)"
-	if err := q.InsertOfferHistory(ctx, catalogsql.InsertOfferHistoryParams{
-		OfferID:     offerID,
-		EventType:   "created",
-		OccurredAt:  &seenAt,
-		Title:       "Импортирован из источника",
-		Description: &desc,
-		NewValues:   newJSON,
-		ChangeHash:  &norm.ChangeHash,
-	}); err != nil {
-		return fmt.Errorf("insert created offer history: %w", err)
+		return fmt.Errorf("insert ingested submission: %w", err)
 	}
 
 	*outcome = ingest.UpsertOutcome{
-		OfferID: offerID,
+		OfferID: subID,
 		Action:  ingest.UpsertInserted,
 	}
 	return nil
+}
+
+func updateIngestedSubmission(
+	ctx context.Context,
+	q *catalogsql.Queries,
+	prev catalogsql.LockIngestSubmissionForUpdateRow,
+	norm ingest.NormalizedOffer,
+	ingestSourceKind string,
+	seenAt time.Time,
+	outcome *ingest.UpsertOutcome,
+) error {
+	// Never resurrect already published or rejected submissions.
+	if prev.Status != catalog.SubmissionStatusPending {
+		*outcome = ingest.UpsertOutcome{
+			OfferID: prev.ID,
+			Action:  ingest.UpsertSeenUnchanged,
+		}
+		return nil
+	}
+
+	if prev.ChangeHash != nil && *prev.ChangeHash == norm.ChangeHash {
+		if err := q.TouchIngestSubmissionSeen(ctx, catalogsql.TouchIngestSubmissionSeenParams{
+			ID:               prev.ID,
+			MerchantID:       norm.MerchantID,
+			SourceURL:        norm.SourceURL,
+			IngestSourceName: optionalNonEmpty(norm.SourceName),
+			SourceSeenAt:     &seenAt,
+		}); err != nil {
+			return fmt.Errorf("touch ingested submission seen_at: %w", err)
+		}
+		*outcome = ingest.UpsertOutcome{
+			OfferID: prev.ID,
+			Action:  ingest.UpsertSeenUnchanged,
+		}
+		return nil
+	}
+
+	subCode := strings.ToUpper(strings.TrimSpace(norm.Code))
+	benefitNote := formatIngestBenefitNote(norm)
+	isPersonalSuspected, personalFlagReason := catalog.DetectPersonalCode(subCode, benefitNote, norm.RawExcerpt)
+	if err := q.UpdatePendingIngestSubmission(ctx, catalogsql.UpdatePendingIngestSubmissionParams{
+		ID:                  prev.ID,
+		MerchantID:          norm.MerchantID,
+		BenefitNote:         benefitNote,
+		FirstOrderOnly:      norm.CustomerType == "new",
+		MinOrderMinor:       submissionMinOrderMinor(norm),
+		AppOnly:             norm.Platform == "app",
+		ExpiresAt:           norm.ValidUntil,
+		SourceURL:           norm.SourceURL,
+		IsPersonalSuspected: isPersonalSuspected,
+		PersonalFlagReason:  personalFlagReason,
+		IngestSourceKind:    &ingestSourceKind,
+		IngestSourceName:    optionalNonEmpty(norm.SourceName),
+		ChangeHash:          &norm.ChangeHash,
+		RawExcerpt:          norm.RawExcerpt,
+		SourceSeenAt:        &seenAt,
+	}); err != nil {
+		if mapped := mapPostgresError(err); mapped != nil {
+			return mapped
+		}
+		return fmt.Errorf("update pending ingested submission: %w", err)
+	}
+
+	*outcome = ingest.UpsertOutcome{
+		OfferID: prev.ID,
+		Action:  ingest.UpsertTermsUpdated,
+	}
+	return nil
+}
+
+func resolveIngestSubmissionMerchantName(
+	ctx context.Context,
+	q *catalogsql.Queries,
+	norm ingest.NormalizedOffer,
+) (string, error) {
+	if norm.SubmittedMerchantName != nil {
+		if trimmed := strings.TrimSpace(*norm.SubmittedMerchantName); trimmed != "" {
+			return trimmed, nil
+		}
+	}
+	if norm.MerchantID == nil {
+		return "", fmt.Errorf("%w: merchant_id or submitted_merchant_name is required", ingest.ErrInvalidOffer)
+	}
+	name, err := q.GetMerchantNameForIngest(ctx, *norm.MerchantID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", catalog.ErrNotFound
+	}
+	if err != nil {
+		return "", fmt.Errorf("resolve merchant name for ingest submission: %w", err)
+	}
+	return name, nil
+}
+
+func mapAdapterToSubmissionSourceKind(adapter ingest.AdapterKind) string {
+	switch adapter {
+	case ingest.AdapterTelegramChannel:
+		return "telegram"
+	case ingest.AdapterOfficialPage:
+		return "site"
+	default:
+		return "other"
+	}
+}
+
+func submissionMinOrderMinor(norm ingest.NormalizedOffer) *int64 {
+	if norm.MinOrderMinor == nil {
+		return nil
+	}
+	if norm.MinOrderCurrency != nil && *norm.MinOrderCurrency != currencyRUB {
+		return nil
+	}
+	return norm.MinOrderMinor
+}
+
+func formatIngestBenefitNote(norm ingest.NormalizedOffer) string {
+	if norm.Benefit.Kind != nil {
+		switch *norm.Benefit.Kind {
+		case "percent":
+			if norm.Benefit.Value != nil && *norm.Benefit.Value != "" {
+				return fmt.Sprintf("Скидка %s%%", *norm.Benefit.Value)
+			}
+		case "fixed":
+			if norm.Benefit.Value != nil && *norm.Benefit.Value != "" {
+				cur := "₽"
+				if norm.Benefit.Currency != nil && *norm.Benefit.Currency != currencyRUB {
+					cur = *norm.Benefit.Currency
+				}
+				return fmt.Sprintf("Скидка %s %s", *norm.Benefit.Value, cur)
+			}
+		case "free_shipping":
+			return "Бесплатная доставка"
+		}
+	}
+	return truncateSubmissionNote("Условия уточнить по источнику", maxSubmissionBenefitLen)
+}
+
+func truncateSubmissionNote(raw string, maxRunes int) string {
+	trimmed := strings.TrimSpace(raw)
+	if utf8.RuneCountInString(trimmed) <= maxRunes {
+		return trimmed
+	}
+	return strings.TrimSpace(string([]rune(trimmed)[:maxRunes]))
 }
 
 func updateIngestedOffer(

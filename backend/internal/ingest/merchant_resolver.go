@@ -54,7 +54,7 @@ var knownMerchantAliases = []struct {
 	},
 	{
 		canonical: "Магнит",
-		aliases:   []string{"магнит", "магните", "магнита", "магнит экспресс", "магнит доставка", "magnit"},
+		aliases:   []string{"магнит", "магните", "магнита", "магнит экспресс", "магнит доставка", "магнит косметик", "магнит гипер", "магнит мигом", "м.косметик", "м косметик", "magnit"},
 		hosts:     []string{"magnit.ru", "dostavka.magnit.ru"},
 	},
 	{
@@ -69,7 +69,7 @@ var knownMerchantAliases = []struct {
 	},
 	{
 		canonical: "Wildberries",
-		aliases:   []string{"wildberries", "вайлдберриз", "валдберис", "вб"},
+		aliases:   []string{"wildberries", "вайлдберриз", "валдберис", "вб", "wb"},
 		hosts:     []string{"wildberries.ru"},
 	},
 	{
@@ -91,6 +91,16 @@ var knownMerchantAliases = []struct {
 		canonical: "Перекрёсток",
 		aliases:   []string{"перекресток", "перекрестке", "перекрестка", "perekrestok", "vprok"},
 		hosts:     []string{"perekrestok.ru", "vprok.ru"},
+	},
+	{
+		canonical: "Дикси",
+		aliases:   []string{"дикси", "dixy"},
+		hosts:     []string{"dixy.ru"},
+	},
+	{
+		canonical: "Ашан",
+		aliases:   []string{"ашан", "ашане", "ашана", "auchan"},
+		hosts:     []string{"auchan.ru"},
 	},
 }
 

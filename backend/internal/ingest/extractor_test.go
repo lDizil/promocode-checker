@@ -218,6 +218,190 @@ func TestExtractorExtractsConditionsAndEnforcesADR02(t *testing.T) {
 	})
 }
 
+func TestExtractorRealRussianTelegramPatterns(t *testing.T) {
+	magnitID := uuid.New()
+	ozonID := uuid.New()
+	wbID := uuid.New()
+	lentaID := uuid.New()
+	catFood := "food"
+	catMkt := "marketplaces"
+
+	resolver := NewMerchantResolver([]MerchantRef{
+		{ID: magnitID, Name: "Магнит", SiteURL: "https://magnit.ru", Category: &catFood},
+		{ID: ozonID, Name: "Ozon", SiteURL: "https://ozon.ru", Category: &catMkt},
+		{ID: wbID, Name: "Wildberries", SiteURL: "https://wildberries.ru", Category: &catMkt},
+		{ID: lentaID, Name: "Лента", SiteURL: "https://lenta.com", Category: &catFood},
+	})
+	extractor := NewExtractor(resolver)
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+
+	t.Run("multi-section post scopes customer_type per section and handles homoglyph cкидка", func(t *testing.T) {
+		post := "МАГНИТ\nНа ПОВТОРНЫЕ заказы:\n" +
+			"• 21GVPAWDQ0 — скидка 21% от 2800₽ в Гипер (макс. 2000₽).\n" +
+			"На ПЕРВЫЕ заказы:\n" +
+			"• 1AVL0R65 — cкидка 36% от 1200₽ в Экспресс (макс. 500₽)\n" +
+			"• VM511M6HLP — cкидка 35% от 1500₽ в Мигом и Косметик (макс. 550₽)"
+		res := extractor.Extract(RawItem{
+			SourceAdapter: AdapterTelegramChannel,
+			SourceKind:    SourceKindPartnerChannel,
+			SourceKey:     "promo_shopping",
+			SourceName:    "@promo_shopping",
+			ExternalID:    "msg_27605",
+			URL:           "https://t.me/promo_shopping/27605",
+			Text:          post,
+			CodeHints:     []string{"21GVPAWDQ0", "1AVL0R65", "VM511M6HLP"},
+			PublishedAt:   &now,
+			SeenAt:        now,
+		})
+		require.Len(t, res.Offers, 3)
+		require.Equal(t, "existing", res.Offers[0].CustomerType)
+		require.Equal(t, "new", res.Offers[1].CustomerType)
+		require.Equal(t, "new", res.Offers[2].CustomerType)
+		require.Equal(t, "36", *res.Offers[1].Benefit.Value)
+		require.Equal(t, int64(120000), *res.Offers[1].MinOrderMinor)
+	})
+
+	t.Run("WB alias resolves to Wildberries without leaking sibling platform", func(t *testing.T) {
+		post := "А для заказа применяйте промокоды:\n" +
+			"• WOW-TXPF — скидка 20% на сайте магазина\n" +
+			"• DECFE18C2B3D — скидка 10% на заказы продукции Geltek на WB\n" +
+			"• OZON10CODE — скидка 10% на Ozon"
+		res := extractor.Extract(RawItem{
+			SourceAdapter: AdapterTelegramChannel,
+			SourceKind:    SourceKindPartnerChannel,
+			SourceKey:     "promo_shopping",
+			SourceName:    "@promo_shopping",
+			ExternalID:    "msg_27607",
+			URL:           "https://t.me/promo_shopping/27607",
+			Text:          post,
+			CodeHints:     []string{"WOW-TXPF", "DECFE18C2B3D", "OZON10CODE"},
+			PublishedAt:   &now,
+			SeenAt:        now,
+		})
+		require.Len(t, res.Offers, 3)
+		require.Equal(t, "DECFE18C2B3D", res.Offers[1].Code)
+		require.NotNil(t, res.Offers[1].MerchantID)
+		require.Equal(t, wbID, *res.Offers[1].MerchantID)
+		require.Equal(t, "unknown", res.Offers[1].Platform)
+		require.Equal(t, ozonID, *res.Offers[2].MerchantID)
+	})
+
+	t.Run("М.Косметик resolves to Магнит and inherits header date", func(t *testing.T) {
+		post := "М.Косметик - СКИДКА 42% ДЛЯ ВСЕХ. Только 19 декабря.\n" +
+			"➧ 19DGBOT44I - скидка 42% от 2500₽ (макс. 2000₽) на один любой заказ, только 19 декабря.\n" +
+			"➧ GK4HP55G5 - скидка 51% от 1 500₽ (макс. 1500₽) на первый заказ в М.Косметик"
+		res := extractor.Extract(RawItem{
+			SourceAdapter: AdapterTelegramChannel,
+			SourceKind:    SourceKindPartnerChannel,
+			SourceKey:     "promo_shopping",
+			SourceName:    "@promo_shopping",
+			ExternalID:    "msg_27603",
+			URL:           "https://t.me/promo_shopping/27603",
+			Text:          post,
+			CodeHints:     []string{"19DGBOT44I", "GK4HP55G5"},
+			PublishedAt:   &now,
+			SeenAt:        now,
+		})
+		require.Len(t, res.Offers, 2)
+		for _, o := range res.Offers {
+			require.NotNil(t, o.MerchantID)
+			require.Equal(t, magnitID, *o.MerchantID)
+			require.NotNil(t, o.ValidUntil)
+			require.Equal(t, time.Date(2026, 12, 19, 20, 59, 59, 0, time.UTC), *o.ValidUntil)
+		}
+		require.Equal(t, "all", res.Offers[0].CustomerType)
+		require.Equal(t, "new", res.Offers[1].CustomerType)
+	})
+
+	t.Run("untagged bulleted promo lines in Russian deal post", func(t *testing.T) {
+		post := "Подарки в Ленте Онлайн!\n" +
+			"При оформлении заказа вводите промокод на скидку:\n" +
+			"VKUS1757 - 500р от 1800р на первые 3 заказа (общая экономия 1500р)\n" +
+			"LENT1753 - 400р от 2000р на любой заказ\n" +
+			"Не суммируется со скидками, макс.сумма скидки по промо - 1000р\n" +
+			"WOW1794 - 25% от 1800р на первые 2 заказа"
+		res := extractor.Extract(RawItem{
+			SourceAdapter: AdapterTelegramChannel,
+			SourceKind:    SourceKindPartnerChannel,
+			SourceKey:     "promocode_ru",
+			SourceName:    "@promocode_ru",
+			ExternalID:    "msg_913",
+			URL:           "https://t.me/promocode_ru/913",
+			Text:          post,
+			PublishedAt:   &now,
+			SeenAt:        now,
+		})
+		require.Len(t, res.Offers, 3)
+
+		require.Equal(t, "VKUS1757", res.Offers[0].Code)
+		require.Equal(t, lentaID, *res.Offers[0].MerchantID)
+		require.Equal(t, "fixed", *res.Offers[0].Benefit.Kind)
+		require.Equal(t, "500", *res.Offers[0].Benefit.Value)
+		require.Equal(t, int64(180000), *res.Offers[0].MinOrderMinor)
+		require.Equal(t, "new", res.Offers[0].CustomerType)
+
+		require.Equal(t, "LENT1753", res.Offers[1].Code)
+		require.Equal(t, "fixed", *res.Offers[1].Benefit.Kind)
+		require.Equal(t, "400", *res.Offers[1].Benefit.Value)
+		require.Equal(t, "all", res.Offers[1].CustomerType)
+
+		require.Equal(t, "WOW1794", res.Offers[2].Code)
+		require.Equal(t, "percent", *res.Offers[2].Benefit.Kind)
+		require.Equal(t, "25", *res.Offers[2].Benefit.Value)
+		require.Equal(t, "new", res.Offers[2].CustomerType)
+	})
+
+	t.Run("known unresolved retail chains Дикси and Ашан plus colloquial промик", func(t *testing.T) {
+		post := "Промокоды в Дикси на декабрь 2026\n" +
+			"Для заказа на сайте или в приложении:\n" +
+			"🔸WEBADV1145 — скидка 20% при покупке от 2000₽. До 23.12\n" +
+			"🔸WEBADV1880 — скидка 20% на первый заказ от 1500₽. До 24.12"
+		res := extractor.Extract(RawItem{
+			SourceAdapter: AdapterTelegramChannel,
+			SourceKind:    SourceKindPartnerChannel,
+			SourceKey:     "promo_shopping",
+			SourceName:    "@promo_shopping",
+			ExternalID:    "msg_27602",
+			URL:           "https://t.me/promo_shopping/27602",
+			Text:          post,
+			PublishedAt:   &now,
+			SeenAt:        now,
+		})
+		require.Len(t, res.Offers, 2)
+		require.Nil(t, res.Offers[0].MerchantID)
+		require.Equal(t, "Дикси", *res.Offers[0].SubmittedMerchantName)
+		require.Equal(t, "both", res.Offers[0].Platform)
+		require.Equal(t, "unknown", res.Offers[0].CustomerType)
+		require.Equal(t, "new", res.Offers[1].CustomerType)
+
+		promikRes := extractor.Extract(RawItem{
+			SourceAdapter: AdapterTelegramChannel,
+			SourceKind:    SourceKindPartnerChannel,
+			SourceKey:     "promo_shopping",
+			SourceName:    "@promo_shopping",
+			ExternalID:    "msg_27606",
+			Text:          "Также проверяйте промик ALL1000 в Яндекс Маркете!",
+			PublishedAt:   &now,
+			SeenAt:        now,
+		})
+		require.Len(t, promikRes.Offers, 1)
+		require.Equal(t, "ALL1000", promikRes.Offers[0].Code)
+		require.Equal(t, "Яндекс Маркет", *promikRes.Offers[0].SubmittedMerchantName)
+
+		titleCaseRes := extractor.Extract(RawItem{
+			SourceAdapter: AdapterOfficialPage,
+			SourceKind:    SourceKindOfficialPage,
+			SourceKey:     "yandex.ru/legal/promocode_eda",
+			ExternalID:    "page",
+			Text:          "Правила использования Промокодов Сервиса. Примените промокод Магазина при покупке.",
+			SeenAt:        now,
+			Defaults:      SourceDefaults{IsOfficial: true, DefaultMerchantName: "Яндекс Лавка"},
+		})
+		require.True(t, titleCaseRes.SkippedNoCode)
+		require.Empty(t, titleCaseRes.Offers)
+	})
+}
+
 func TestNormalizeAndValidateEnforcesConstraints(t *testing.T) {
 	now := time.Now().UTC()
 	mID := uuid.New()

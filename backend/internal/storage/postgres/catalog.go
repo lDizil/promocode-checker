@@ -15,7 +15,10 @@ import (
 	"github.com/lDizil/promocode-checker/backend/internal/storage/postgres/catalogsql"
 )
 
-const txRollbackTimeout = 5 * time.Second
+const (
+	txRollbackTimeout = 5 * time.Second
+	currencyRUB       = "RUB"
+)
 
 type DB interface {
 	catalogsql.DBTX

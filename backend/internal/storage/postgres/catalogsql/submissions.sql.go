@@ -552,6 +552,11 @@ INSERT INTO promo_codes (
     source_name,
     source_url,
     source_seen_at,
+    source_adapter,
+    source_key,
+    external_id,
+    raw_excerpt,
+    change_hash,
     ad_advertiser,
     ad_inn,
     ad_erid,
@@ -607,7 +612,12 @@ VALUES (
     $43,
     $44,
     $45,
-    $46
+    $46,
+    $47,
+    $48,
+    $49,
+    $50,
+    $51
 )
 RETURNING id
 `
@@ -651,6 +661,11 @@ type InsertOfferParams struct {
 	SourceName                *string
 	SourceURL                 *string
 	SourceSeenAt              *time.Time
+	SourceAdapter             *string
+	SourceKey                 *string
+	ExternalID                *string
+	RawExcerpt                *string
+	ChangeHash                *string
 	AdAdvertiser              *string
 	AdInn                     *string
 	AdErid                    *string
@@ -701,6 +716,11 @@ func (q *Queries) InsertOffer(ctx context.Context, arg InsertOfferParams) (uuid.
 		arg.SourceName,
 		arg.SourceURL,
 		arg.SourceSeenAt,
+		arg.SourceAdapter,
+		arg.SourceKey,
+		arg.ExternalID,
+		arg.RawExcerpt,
+		arg.ChangeHash,
 		arg.AdAdvertiser,
 		arg.AdInn,
 		arg.AdErid,
@@ -940,7 +960,9 @@ const lockSubmissionForUpdate = `-- name: LockSubmissionForUpdate :one
 SELECT id, guest_session_id, merchant_id, submitted_merchant_name, code,
        benefit_note, first_order_only, min_order_minor, categories_note,
        app_only, expires_at, source_kind, source_url, self_checked,
-       status, created_at
+       status, created_at,
+       source_adapter, source_key, external_id, ingest_source_kind,
+       ingest_source_name, change_hash, raw_excerpt, source_seen_at
 FROM promo_submissions
 WHERE id = $1
 FOR UPDATE
@@ -963,6 +985,14 @@ type LockSubmissionForUpdateRow struct {
 	SelfChecked           bool
 	Status                string
 	CreatedAt             time.Time
+	SourceAdapter         *string
+	SourceKey             *string
+	ExternalID            *string
+	IngestSourceKind      *string
+	IngestSourceName      *string
+	ChangeHash            *string
+	RawExcerpt            *string
+	SourceSeenAt          *time.Time
 }
 
 func (q *Queries) LockSubmissionForUpdate(ctx context.Context, id uuid.UUID) (LockSubmissionForUpdateRow, error) {
@@ -985,6 +1015,14 @@ func (q *Queries) LockSubmissionForUpdate(ctx context.Context, id uuid.UUID) (Lo
 		&i.SelfChecked,
 		&i.Status,
 		&i.CreatedAt,
+		&i.SourceAdapter,
+		&i.SourceKey,
+		&i.ExternalID,
+		&i.IngestSourceKind,
+		&i.IngestSourceName,
+		&i.ChangeHash,
+		&i.RawExcerpt,
+		&i.SourceSeenAt,
 	)
 	return i, err
 }

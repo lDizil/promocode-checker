@@ -56,6 +56,11 @@ INSERT INTO ingest_source_changes (
     sqlc.narg(previous_hash), sqlc.narg(new_hash), sqlc.narg(excerpt), sqlc.narg(details)
 );
 
+-- name: GetMerchantNameForIngest :one
+SELECT name
+FROM merchants
+WHERE id = sqlc.arg(id);
+
 -- name: LockIngestOfferForUpdate :one
 SELECT id, benefit_kind, COALESCE(benefit_value::text, '')::text AS benefit_value,
        currency, valid_until, customer_type, platform,
@@ -66,28 +71,91 @@ WHERE source_adapter = sqlc.arg(source_adapter)
   AND external_id = sqlc.arg(external_id)
 FOR UPDATE;
 
--- name: InsertIngestOffer :one
-INSERT INTO promo_codes (
-    merchant_id, submitted_merchant_name, offer_type, title, description_short,
-    code, category, benefit_kind, benefit_value, currency, valid_until,
-    customer_type, platform, min_order_minor, min_order_currency, target_url,
-    source_kind, source_name, source_url, source_seen_at,
-    source_adapter, source_key, external_id, raw_excerpt,
-    is_personal, is_one_time, publication_status, lifecycle, change_hash
+-- name: LockIngestSubmissionForUpdate :one
+SELECT id, status, change_hash, merchant_id
+FROM promo_submissions
+WHERE source_adapter = sqlc.arg(source_adapter)
+  AND source_key = sqlc.arg(source_key)
+  AND external_id = sqlc.arg(external_id)
+FOR UPDATE;
+
+-- name: InsertIngestSubmission :one
+INSERT INTO promo_submissions (
+    merchant_id,
+    submitted_merchant_name,
+    code,
+    benefit_note,
+    first_order_only,
+    min_order_minor,
+    app_only,
+    expires_at,
+    source_kind,
+    source_url,
+    self_checked,
+    not_personal,
+    is_personal_suspected,
+    personal_flag_reason,
+    source_adapter,
+    source_key,
+    external_id,
+    ingest_source_kind,
+    ingest_source_name,
+    change_hash,
+    raw_excerpt,
+    source_seen_at
 ) VALUES (
-    sqlc.narg(merchant_id), sqlc.narg(submitted_merchant_name), sqlc.arg(offer_type),
-    sqlc.narg(title), sqlc.narg(description_short),
-    sqlc.narg(code), sqlc.narg(category), sqlc.narg(benefit_kind),
-    sqlc.narg(benefit_value)::numeric, sqlc.narg(currency),
-    sqlc.narg(valid_until),
-    sqlc.arg(customer_type), sqlc.arg(platform),
-    sqlc.narg(min_order_minor), sqlc.narg(min_order_currency),
-    sqlc.narg(target_url),
-    sqlc.narg(source_kind), sqlc.narg(source_name), sqlc.narg(source_url), sqlc.arg(source_seen_at),
-    sqlc.arg(source_adapter), sqlc.arg(source_key), sqlc.arg(external_id), sqlc.narg(raw_excerpt),
-    false, false, sqlc.arg(publication_status), sqlc.arg(lifecycle), sqlc.arg(change_hash)
+    sqlc.narg(merchant_id),
+    sqlc.arg(submitted_merchant_name),
+    sqlc.arg(code),
+    sqlc.arg(benefit_note),
+    sqlc.arg(first_order_only),
+    sqlc.narg(min_order_minor),
+    sqlc.arg(app_only),
+    sqlc.narg(expires_at),
+    sqlc.arg(source_kind),
+    sqlc.narg(source_url),
+    false,
+    true,
+    sqlc.arg(is_personal_suspected),
+    sqlc.narg(personal_flag_reason),
+    sqlc.arg(source_adapter),
+    sqlc.arg(source_key),
+    sqlc.arg(external_id),
+    sqlc.arg(ingest_source_kind),
+    sqlc.narg(ingest_source_name),
+    sqlc.arg(change_hash),
+    sqlc.narg(raw_excerpt),
+    sqlc.arg(source_seen_at)
 )
 RETURNING id;
+
+-- name: TouchIngestSubmissionSeen :exec
+UPDATE promo_submissions
+SET merchant_id = COALESCE(merchant_id, sqlc.narg(merchant_id)),
+    source_url = COALESCE(sqlc.narg(source_url), source_url),
+    ingest_source_name = COALESCE(sqlc.narg(ingest_source_name), ingest_source_name),
+    source_seen_at = sqlc.arg(source_seen_at)
+WHERE id = sqlc.arg(id)
+  AND status = 'pending';
+
+-- name: UpdatePendingIngestSubmission :exec
+UPDATE promo_submissions
+SET merchant_id = COALESCE(merchant_id, sqlc.narg(merchant_id)),
+    benefit_note = sqlc.arg(benefit_note),
+    first_order_only = sqlc.arg(first_order_only),
+    min_order_minor = sqlc.narg(min_order_minor),
+    app_only = sqlc.arg(app_only),
+    expires_at = sqlc.narg(expires_at),
+    source_url = COALESCE(sqlc.narg(source_url), source_url),
+    is_personal_suspected = sqlc.arg(is_personal_suspected),
+    personal_flag_reason = sqlc.narg(personal_flag_reason),
+    ingest_source_kind = sqlc.arg(ingest_source_kind),
+    ingest_source_name = COALESCE(sqlc.narg(ingest_source_name), ingest_source_name),
+    change_hash = sqlc.arg(change_hash),
+    raw_excerpt = sqlc.narg(raw_excerpt),
+    source_seen_at = sqlc.arg(source_seen_at)
+WHERE id = sqlc.arg(id)
+  AND status = 'pending';
 
 -- name: TouchIngestOfferSeen :exec
 UPDATE promo_codes

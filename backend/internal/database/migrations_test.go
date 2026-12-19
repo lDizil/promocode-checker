@@ -34,7 +34,7 @@ func TestGooseAppliesAndRollsBackCoreSchema(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertAppliedVersions(t, got, 1, 2, 3, 4, 5, 6, 7)
+	assertAppliedVersions(t, got, 1, 2, 3, 4, 5, 6, 7, 8)
 	assertDomainRelations(t, db, 15)
 	assertCatalogForeignKeys(t, db, 9)
 	assertAdminMerchantsSchema(t, db, true)
@@ -43,6 +43,7 @@ func TestGooseAppliesAndRollsBackCoreSchema(t *testing.T) {
 	assertOpenSourcesIngestSchema(t, db, true)
 	assertSubmissionsSchema(t, db, true)
 	assertOfferFeedbackSchema(t, db, true)
+	assertIngestSubmissionsBridgeSchema(t, db, true)
 	assertReadiness(t, pool, true)
 
 	got, err = provider.Up(t.Context())
@@ -93,6 +94,14 @@ func TestGooseAppliesAndRollsBackCoreSchema(t *testing.T) {
 		{"promo_submissions", "status"},
 		{"promo_submissions", "is_personal_suspected"},
 		{"promo_submissions", "promo_code_id"},
+		{"promo_submissions", "source_adapter"},
+		{"promo_submissions", "source_key"},
+		{"promo_submissions", "external_id"},
+		{"promo_submissions", "ingest_source_kind"},
+		{"promo_submissions", "ingest_source_name"},
+		{"promo_submissions", "change_hash"},
+		{"promo_submissions", "raw_excerpt"},
+		{"promo_submissions", "source_seen_at"},
 		{"promo_feedback", "promo_code_id"},
 		{"promo_feedback", "guest_session_id"},
 		{"promo_feedback", "verdict"},
@@ -112,6 +121,20 @@ func TestGooseAppliesAndRollsBackCoreSchema(t *testing.T) {
 		})
 	}
 
+	if _, err = provider.DownTo(t.Context(), 7); err != nil {
+		t.Fatal(err)
+	}
+	assertDomainRelations(t, db, 15)
+	assertCatalogForeignKeys(t, db, 9)
+	assertAdminMerchantsSchema(t, db, true)
+	assertOffersAndSearchSchema(t, db, true)
+	assertGuestSessionsSchema(t, db, true)
+	assertOpenSourcesIngestSchema(t, db, true)
+	assertSubmissionsSchema(t, db, true)
+	assertOfferFeedbackSchema(t, db, true)
+	assertIngestSubmissionsBridgeSchema(t, db, false)
+	assertReadiness(t, pool, false)
+
 	if _, err = provider.DownTo(t.Context(), 6); err != nil {
 		t.Fatal(err)
 	}
@@ -123,6 +146,7 @@ func TestGooseAppliesAndRollsBackCoreSchema(t *testing.T) {
 	assertOpenSourcesIngestSchema(t, db, true)
 	assertSubmissionsSchema(t, db, true)
 	assertOfferFeedbackSchema(t, db, false)
+	assertIngestSubmissionsBridgeSchema(t, db, false)
 	assertReadiness(t, pool, false)
 
 	if _, err = provider.DownTo(t.Context(), 5); err != nil {
@@ -205,7 +229,7 @@ func TestGooseAppliesAndRollsBackCoreSchema(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertAppliedVersions(t, got, 1, 2, 3, 4, 5, 6, 7)
+	assertAppliedVersions(t, got, 1, 2, 3, 4, 5, 6, 7, 8)
 	assertDomainRelations(t, db, 15)
 	assertCatalogForeignKeys(t, db, 9)
 	assertAdminMerchantsSchema(t, db, true)
@@ -214,6 +238,7 @@ func TestGooseAppliesAndRollsBackCoreSchema(t *testing.T) {
 	assertOpenSourcesIngestSchema(t, db, true)
 	assertSubmissionsSchema(t, db, true)
 	assertOfferFeedbackSchema(t, db, true)
+	assertIngestSubmissionsBridgeSchema(t, db, true)
 	assertReadiness(t, pool, true)
 }
 
@@ -631,6 +656,64 @@ func assertOfferFeedbackSchema(t *testing.T, db *sql.DB, wantPresent bool) {
 		t.Fatalf(
 			"migration 000007 schema mismatch (wantPresent=%v): table=%v guest_uidx=%v recent_idx=%v",
 			wantPresent, hasTable, hasGuestUIDX, hasRecentIdx,
+		)
+	}
+}
+
+func assertIngestSubmissionsBridgeSchema(t *testing.T, db *sql.DB, wantPresent bool) {
+	t.Helper()
+
+	var (
+		colCount       int
+		hasIdentityIdx bool
+		hasSourceKeyIx bool
+		hasIdentityChk bool
+	)
+	if err := db.QueryRowContext(t.Context(), `
+		SELECT (
+			SELECT count(*)
+			FROM information_schema.columns
+			WHERE table_schema = current_schema()
+			  AND table_name = 'promo_submissions'
+			  AND column_name IN (
+				'source_adapter', 'source_key', 'external_id',
+				'ingest_source_kind', 'ingest_source_name',
+				'change_hash', 'raw_excerpt', 'source_seen_at'
+			  )
+		),
+		EXISTS (
+			SELECT 1
+			FROM pg_indexes
+			WHERE schemaname = current_schema()
+			  AND tablename = 'promo_submissions'
+			  AND indexname = 'promo_submissions_source_identity_uidx'
+		),
+		EXISTS (
+			SELECT 1
+			FROM pg_indexes
+			WHERE schemaname = current_schema()
+			  AND tablename = 'promo_submissions'
+			  AND indexname = 'promo_submissions_source_key_idx'
+		),
+		EXISTS (
+			SELECT 1
+			FROM information_schema.table_constraints
+			WHERE constraint_schema = current_schema()
+			  AND table_name = 'promo_submissions'
+			  AND constraint_name = 'promo_submissions_source_identity_complete'
+		)
+	`).Scan(&colCount, &hasIdentityIdx, &hasSourceKeyIx, &hasIdentityChk); err != nil {
+		t.Fatal(err)
+	}
+
+	wantCols := 0
+	if wantPresent {
+		wantCols = 8
+	}
+	if colCount != wantCols || hasIdentityIdx != wantPresent || hasSourceKeyIx != wantPresent || hasIdentityChk != wantPresent {
+		t.Fatalf(
+			"migration 000008 schema mismatch (wantPresent=%v): cols=%d uidx=%v key_idx=%v chk=%v",
+			wantPresent, colCount, hasIdentityIdx, hasSourceKeyIx, hasIdentityChk,
 		)
 	}
 }

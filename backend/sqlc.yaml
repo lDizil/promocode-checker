@@ -10,6 +10,7 @@ sql:
       - internal/storage/postgres/ingest.sql
       - internal/storage/postgres/submissions.sql
       - internal/storage/postgres/feedback.sql
+      - internal/storage/postgres/seed.sql
     gen:
       go:
         package: catalogsql

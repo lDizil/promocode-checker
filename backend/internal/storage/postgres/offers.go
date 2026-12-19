@@ -602,7 +602,7 @@ func mapOfferValue(row offerCoreRow) catalog.OfferValue {
 func mapOfferConditions(row offerCoreRow) catalog.OfferConditions {
 	var minOrder *float64
 	if row.MinOrderMinor != nil {
-		currency := "RUB"
+		currency := currencyRUB
 		if row.MinOrderCurrency != nil {
 			currency = *row.MinOrderCurrency
 		}

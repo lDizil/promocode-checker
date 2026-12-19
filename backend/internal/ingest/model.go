@@ -44,9 +44,10 @@ const (
 type UpsertAction string
 
 const (
-	UpsertInserted      UpsertAction = "inserted"
-	UpsertSeenUnchanged UpsertAction = "seen_unchanged"
-	UpsertTermsUpdated  UpsertAction = "terms_updated"
+	UpsertInserted         UpsertAction = "inserted"
+	UpsertSeenUnchanged    UpsertAction = "seen_unchanged"
+	UpsertTermsUpdated     UpsertAction = "terms_updated"
+	UpsertSkippedQueueFull UpsertAction = "skipped_queue_full"
 )
 
 var (
@@ -200,6 +201,7 @@ type SourceSummary struct {
 	SkippedNoCode     int
 	SkippedNoMerchant int
 	SkippedInvalid    int
+	SkippedQueueFull  int
 	PageTermsChanged  bool
 	Err               error
 }
@@ -221,6 +223,7 @@ type RunSummary struct {
 	SkippedNoCode     int
 	SkippedNoMerchant int
 	SkippedInvalid    int
+	SkippedQueueFull  int
 	PageChanges       int
 	Sources           []SourceSummary
 }
