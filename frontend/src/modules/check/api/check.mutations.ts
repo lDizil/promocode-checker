@@ -10,7 +10,8 @@ const keys = createQueryKeys('check')
 export function createPublicCheckMutationOptions() {
   return mutationOptions({
     mutationKey: keys.of('create'),
-    networkMode: 'online',
+    // Fail fast when offline instead of pausing indefinitely with isPending=true.
+    networkMode: 'always',
     mutationFn: (payload: CreatePublicCheckRequestDto): Promise<PublicCheckResponseDto> => createPublicCheck(payload),
   })
 }

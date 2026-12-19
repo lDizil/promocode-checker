@@ -16,18 +16,22 @@ import {
   PUBLIC_CHECK_POLL_INTERVAL_MS,
   buildCreatePublicCheckRequest,
   buildSubmitPrefillParams,
+  computeRemainingRetrySeconds,
   createPublicCheckDraft,
   formatPublicCheckDiscount,
   formatPublicCheckError,
   formatPublicCheckInconclusiveReason,
   formatPublicCheckRejectReason,
+  formatRateLimitMessage,
   formatRetryCountdown,
   getPublicCheckRefetchInterval,
   hasPublicCheckErrors,
   isPublicCheckActive,
   isPublicCheckTerminal,
   reconcileDraftForMerchant,
+  resolveActiveSubmitError,
   resolveCatalogOfferParams,
+  resolveEffectiveCheckDraft,
   toPublicCheck,
   toPublicCheckMerchants,
   validatePublicCheckDraft,
@@ -219,6 +223,23 @@ describe('form draft, reconciliation, validation, and request building', () => {
       customerType: 'new',
       region: 'RU-SPE',
     })
+
+    // Async load regression: initial draft mounted with empty merchants (default RU-MOW),
+    // then a merchant that only supports RU-SPE arrives asynchronously.
+    const emptyInitial = createPublicCheckDraft([])
+    expect(emptyInitial.region).toBe(PUBLIC_CHECK_DEFAULT_REGION)
+    const afterAsyncLoad = resolveEffectiveCheckDraft(emptyInitial, [SAMPLE_MERCHANTS[1]!])
+    expect(afterAsyncLoad).toEqual({
+      merchantId: KUPER_ID,
+      code: '',
+      platform: 'mobile_web',
+      customerType: 'new',
+      region: 'RU-SPE',
+    })
+
+    // Once that merchant is selected, a user-typed custom region stays preserved.
+    const customRegionDraft = { ...afterAsyncLoad, region: 'RU-KZN' }
+    expect(resolveEffectiveCheckDraft(customRegionDraft, [SAMPLE_MERCHANTS[1]!]).region).toBe('RU-KZN')
   })
 
   it('validates merchant availability, promo code format (2..64 ASCII), and region token', () => {
@@ -301,6 +322,35 @@ describe('formatting, errors, and catalog/submit links', () => {
     expect(formatPublicCheckError(new ApiError(403, '/v1/checks')).kind).toBe('forbidden')
   })
 
+  it('anchors 429 countdown to wall-clock time and clears submitError when countdown expires', () => {
+    const startMs = 1_700_000_000_000
+    const retryUntilMs = startMs + 45_000
+    const rateLimitErr = formatPublicCheckError(new ApiError(429, '/v1/checks', { retryAfterSeconds: 45 }))
+
+    expect(formatRateLimitMessage(45)).toBe('Слишком много проверок. Попробуйте через 45 сек.')
+    expect(formatRateLimitMessage(null)).toBe('Достигнут лимит проверок. Попробуйте позже')
+    expect(computeRemainingRetrySeconds(retryUntilMs, startMs + 10_000)).toBe(35)
+
+    const mid = resolveActiveSubmitError(rateLimitErr, retryUntilMs, startMs + 44_100)
+    expect(mid.remainingSeconds).toBe(1)
+    expect(mid.error?.message).toBe(formatRateLimitMessage(1))
+
+    // Once countdown hits 0, submitError clears cleanly instead of jumping back to 45 сек.
+    const expired = resolveActiveSubmitError(rateLimitErr, retryUntilMs, retryUntilMs)
+    expect(expired).toEqual({ error: null, remainingSeconds: 0 })
+
+    // Non-rate-limit errors are preserved unchanged.
+    const personalErr = formatPublicCheckError(
+      new ApiError(409, '/v1/checks', {
+        serverMessage: 'Персональные и одноразовые промокоды нельзя проверять автоматически',
+      }),
+    )
+    expect(resolveActiveSubmitError(personalErr, null, retryUntilMs)).toEqual({
+      error: personalErr,
+      remainingSeconds: 0,
+    })
+  })
+
   it('builds /submit prefill params and catalog offer links for live and mock modes', () => {
     const check = toPublicCheck(BASE_CHECK_DTO)
     expect(buildSubmitPrefillParams(check, { mockMode: false })).toEqual({
@@ -365,6 +415,7 @@ describe('public check API calls', () => {
     expect(merchantsOpts.select!(merchantsDto)).toEqual({ enabled: true, items: [] })
 
     const createOpts = createPublicCheckMutationOptions()
+    expect(createOpts.networkMode).toBe('always')
     const created = await createOpts.mutationFn!(
       {
         merchant_id: LAVKA_ID,
@@ -378,6 +429,7 @@ describe('public check API calls', () => {
     expect(created.status).toBe('queued')
 
     const statusOpts = checkQueries.status(CHECK_ID)
+    expect(statusOpts.staleTime).toBe(1_500)
     const statusDto = await queryClient.fetchQuery(statusOpts)
     expect(statusOpts.select!(statusDto).status).toBe('applied')
 

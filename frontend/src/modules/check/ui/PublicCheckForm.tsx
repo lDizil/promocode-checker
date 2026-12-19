@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router'
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 
 import { Button } from '@/common/ui/Button/index.ts'
 import { EmptyState } from '@/common/ui/EmptyState/index.ts'
@@ -23,7 +23,7 @@ import {
   hasPublicCheckErrors,
   isMerchantCheckable,
   reconcileDraftForMerchant,
-  selectDefaultMerchantId,
+  resolveEffectiveCheckDraft,
   validatePublicCheckDraft,
   type PublicCheckDraft,
   type PublicCheckErrorInfo,
@@ -41,6 +41,7 @@ export interface PublicCheckFormProps {
   initialMerchant?: string
   initialCode?: string
   pending?: boolean
+  offline?: boolean
   submitError?: PublicCheckErrorInfo | null
   retrySecondsRemaining?: number
   onSubmit: (payload: CreatePublicCheckRequestDto) => void
@@ -79,6 +80,7 @@ export function PublicCheckForm({
   initialMerchant,
   initialCode,
   pending = false,
+  offline = false,
   submitError = null,
   retrySecondsRemaining = 0,
   onSubmit,
@@ -90,6 +92,7 @@ export function PublicCheckForm({
   )
   const [errors, setErrors] = useState<PublicCheckFormErrors>({})
   const [submittedOnce, setSubmittedOnce] = useState(false)
+  const merchantButtonRefs = useRef<Map<string, HTMLButtonElement>>(new Map())
 
   if (loading) {
     return <PublicCheckFormSkeleton />
@@ -140,31 +143,15 @@ export function PublicCheckForm({
     )
   }
 
-  const resolvedMerchantId =
-    draft.merchantId && merchants.some((m) => m.id === draft.merchantId && isMerchantCheckable(m))
-      ? draft.merchantId
-      : selectDefaultMerchantId(merchants, initialMerchant)
-
-  const selectedMerchant = merchants.find((m) => m.id === resolvedMerchantId) ?? null
+  const effectiveDraft = resolveEffectiveCheckDraft(draft, merchants, initialMerchant)
+  const selectedMerchant = merchants.find((m) => m.id === effectiveDraft.merchantId) ?? null
   const availablePlatforms = getAvailablePlatforms(selectedMerchant)
   const availableCustomerTypes = getAvailableCustomerTypes(selectedMerchant)
-  const resolvedPlatform = availablePlatforms.includes(draft.platform) ? draft.platform : availablePlatforms[0]!
-  const resolvedCustomerType = availableCustomerTypes.includes(draft.customerType)
-    ? draft.customerType
-    : availableCustomerTypes.includes('all')
-      ? 'all'
-      : availableCustomerTypes[0]!
-
-  const effectiveDraft: PublicCheckDraft = {
-    ...draft,
-    merchantId: resolvedMerchantId,
-    platform: resolvedPlatform,
-    customerType: resolvedCustomerType,
-  }
 
   const allMerchantsUnavailable = checkableMerchants.length === 0
   const isRateLimitCooldown = submitError?.kind === 'rate-limit' && retrySecondsRemaining > 0
   const regionPresets = selectedMerchant?.regions ?? []
+  const tabbableMerchantId = effectiveDraft.merchantId || checkableMerchants[0]?.id || ''
 
   const updateDraft = (
     updater: (prev: PublicCheckDraft) => PublicCheckDraft,
@@ -187,9 +174,32 @@ export function PublicCheckForm({
     updateDraft((prev) => reconcileDraftForMerchant(prev, merchant), 'merchantId')
   }
 
+  const handleMerchantKeyDown = (event: KeyboardEvent<HTMLButtonElement>, merchantId: string) => {
+    if (pending || checkableMerchants.length <= 1) return
+    const currentIndex = checkableMerchants.findIndex((item) => item.id === merchantId)
+    if (currentIndex < 0) return
+
+    let nextIndex: number | null = null
+    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+      nextIndex = (currentIndex + 1) % checkableMerchants.length
+    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+      nextIndex = (currentIndex - 1 + checkableMerchants.length) % checkableMerchants.length
+    } else if (event.key === 'Home') {
+      nextIndex = 0
+    } else if (event.key === 'End') {
+      nextIndex = checkableMerchants.length - 1
+    }
+
+    if (nextIndex === null) return
+    event.preventDefault()
+    const nextMerchant = checkableMerchants[nextIndex]!
+    handleMerchantSelect(nextMerchant)
+    merchantButtonRefs.current.get(nextMerchant.id)?.focus()
+  }
+
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault()
-    if (pending || allMerchantsUnavailable || isRateLimitCooldown) return
+    if (pending || allMerchantsUnavailable || isRateLimitCooldown || offline) return
     setSubmittedOnce(true)
     const validation = validatePublicCheckDraft(effectiveDraft, merchants)
     setErrors(validation)
@@ -197,7 +207,7 @@ export function PublicCheckForm({
     onSubmit(buildCreatePublicCheckRequest(effectiveDraft))
   }
 
-  const canSubmit = !pending && !allMerchantsUnavailable && !isRateLimitCooldown
+  const canSubmit = !pending && !allMerchantsUnavailable && !isRateLimitCooldown && !offline
 
   return (
     <form className={styles.form} onSubmit={handleSubmit} noValidate>
@@ -216,8 +226,16 @@ export function PublicCheckForm({
             return (
               <button
                 key={merchant.id}
+                ref={(node) => {
+                  if (node) {
+                    merchantButtonRefs.current.set(merchant.id, node)
+                  } else {
+                    merchantButtonRefs.current.delete(merchant.id)
+                  }
+                }}
                 type="button"
                 role="radio"
+                tabIndex={checkable ? (merchant.id === tabbableMerchantId ? 0 : -1) : -1}
                 aria-checked={selected}
                 aria-labelledby={nameId}
                 aria-describedby={metaId}
@@ -226,6 +244,7 @@ export function PublicCheckForm({
                 data-unavailable={!checkable ? 'true' : undefined}
                 className={styles.merchantCard}
                 onClick={() => handleMerchantSelect(merchant)}
+                onKeyDown={(event) => handleMerchantKeyDown(event, merchant.id)}
               >
                 <MerchantAvatar name={merchant.name} logoUrl={merchant.logoUrl} size={32} />
                 <span className={styles.merchantBody}>

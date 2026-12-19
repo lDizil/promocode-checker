@@ -27,10 +27,20 @@ const meta = preview.meta({
 export const IdleReady = meta.story({
   play: async ({ canvas, userEvent }) => {
     onSubmit.mockClear()
-    await expect(canvas.getByRole('radio', { name: /Яндекс Лавка/ })).toHaveAttribute('aria-checked', 'true')
+    const lavkaRadio = canvas.getByRole('radio', { name: /Яндекс Лавка/ })
+    const kuperRadio = canvas.getByRole('radio', { name: /Купер/ })
+    await expect(lavkaRadio).toHaveAttribute('aria-checked', 'true')
+    await expect(lavkaRadio).toHaveAttribute('tabindex', '0')
+    await expect(kuperRadio).toHaveAttribute('tabindex', '-1')
     await expect(canvas.getByRole('radio', { name: /Яндекс Еда/ })).toBeDisabled()
 
-    await userEvent.click(canvas.getByRole('radio', { name: /Купер/ }))
+    lavkaRadio.focus()
+    await userEvent.keyboard('{ArrowRight}')
+    await expect(kuperRadio).toHaveAttribute('aria-checked', 'true')
+    await expect(kuperRadio).toHaveFocus()
+    await expect(kuperRadio).toHaveAttribute('tabindex', '0')
+    await expect(lavkaRadio).toHaveAttribute('tabindex', '-1')
+
     await userEvent.type(canvas.getByLabelText('Промокод'), 'kuper500')
     await userEvent.click(canvas.getByRole('button', { name: 'Мобильный сайт' }))
     await userEvent.click(canvas.getByRole('button', { name: 'Первый заказ' }))

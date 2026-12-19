@@ -122,6 +122,23 @@ export function resolveMerchantPrefill(
   return { merchantName: trimmed, merchantSlug: null }
 }
 
+export function resolveSubmissionPrefill(
+  params: {
+    merchant?: string
+    code?: string
+    value?: string
+  },
+  merchants: readonly { slug: string; name: string }[],
+): Pick<SubmissionFormValues, 'merchantName' | 'merchantSlug' | 'code' | 'value'> {
+  const merchant = resolveMerchantPrefill(params.merchant, merchants)
+  return {
+    merchantName: merchant.merchantName,
+    merchantSlug: merchant.merchantSlug,
+    code: params.code ? params.code.trim().toUpperCase().slice(0, 32) : '',
+    value: params.value ? params.value.trim().slice(0, 64) : '',
+  }
+}
+
 export function filterMerchantSuggestions<T extends { slug: string; name: string }>(
   merchants: readonly T[],
   query: string,

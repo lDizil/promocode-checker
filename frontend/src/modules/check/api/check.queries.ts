@@ -21,6 +21,8 @@ export const checkQueries = {
     queryOptions({
       queryKey: keys.of('status', checkId),
       queryFn: ({ signal }) => getPublicCheck(checkId, signal),
+      // Seeded POST 202 responses stay fresh until the 2000ms poll interval fires (no duplicate t=0 GET).
+      staleTime: 1_500,
       retry: false,
       refetchOnWindowFocus: false,
       select: toPublicCheck,

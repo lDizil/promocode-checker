@@ -1,14 +1,17 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 
+import { isConnectionOnline } from '@/modules/network/index.ts'
+
 import type { CreatePublicCheckRequestDto } from '../api/check.dto.ts'
 import { createPublicCheckMutationOptions } from '../api/check.mutations.ts'
 import { checkQueries } from '../api/check.queries.ts'
 import {
   formatPublicCheckError,
-  formatRetryCountdown,
+  formatPublicCheckOfflineError,
   getPublicCheckRefetchInterval,
   isPublicCheckTerminal,
+  resolveActiveSubmitError,
   toPublicCheck,
   type PublicCheck,
   type PublicCheckErrorInfo,
@@ -68,24 +71,31 @@ export function usePublicCheckFlow(): UsePublicCheckFlowResult {
 
   const [session, setSession] = useState<ActivePublicCheckSession | null>(null)
   const [submitError, setSubmitError] = useState<PublicCheckErrorInfo | null>(null)
-  const [retrySecondsRemaining, setRetrySecondsRemaining] = useState(0)
+  const [retryUntilMs, setRetryUntilMs] = useState<number | null>(null)
+  const [nowMs, setNowMs] = useState<number>(() => Date.now())
+  const [pendingSeq, setPendingSeq] = useState<number | null>(null)
   const submittingRef = useRef(false)
+  const requestSeqRef = useRef(0)
 
   const statusQuery = usePublicCheckStatusQuery(session?.initialCheck.id ?? null, {
     enabled: session !== null && !session.initialTerminal,
   })
 
-  const hasRetryCountdown = retrySecondsRemaining > 0
-
   useEffect(() => {
-    if (!hasRetryCountdown) return
-    const timer = window.setInterval(() => {
-      setRetrySecondsRemaining((prev) => (prev <= 1 ? 0 : prev - 1))
-    }, 1000)
+    if (retryUntilMs === null) return
+    const tick = () => {
+      const current = Date.now()
+      setNowMs(current)
+      if (current >= retryUntilMs) {
+        setRetryUntilMs(null)
+        setSubmitError((prev) => (prev?.kind === 'rate-limit' ? null : prev))
+      }
+    }
+    const timer = window.setInterval(tick, 1000)
     return () => {
       window.clearInterval(timer)
     }
-  }, [hasRetryCountdown])
+  }, [retryUntilMs])
 
   const activeCheck: PublicCheck | null = session
     ? statusQuery.data
@@ -102,14 +112,7 @@ export function usePublicCheckFlow(): UsePublicCheckFlowResult {
       ? (merchantsQuery.data.items.find((item) => item.id === activeCheck.merchantId)?.slug ?? null)
       : null
 
-  const effectiveSubmitError: PublicCheckErrorInfo | null =
-    submitError?.kind === 'rate-limit' && retrySecondsRemaining > 0
-      ? {
-          ...submitError,
-          retryAfterSeconds: retrySecondsRemaining,
-          message: `Слишком много проверок. Попробуйте через ${formatRetryCountdown(retrySecondsRemaining)}`,
-        }
-      : submitError
+  const resolvedError = resolveActiveSubmitError(submitError, retryUntilMs, nowMs)
 
   const pollError: PublicCheckErrorInfo | null =
     session && !session.initialTerminal && statusQuery.isError
@@ -117,13 +120,22 @@ export function usePublicCheckFlow(): UsePublicCheckFlowResult {
       : null
 
   const startCheck = (payload: CreatePublicCheckRequestDto) => {
-    if (submittingRef.current || createMutation.isPending) return
+    if (!isConnectionOnline()) {
+      setSubmitError(formatPublicCheckOfflineError())
+      setRetryUntilMs(null)
+      return
+    }
+    if (submittingRef.current) return
+
+    const seq = ++requestSeqRef.current
     submittingRef.current = true
+    setPendingSeq(seq)
     setSubmitError(null)
-    setRetrySecondsRemaining(0)
+    setRetryUntilMs(null)
 
     createMutation.mutate(payload, {
       onSuccess: (dto) => {
+        if (seq !== requestSeqRef.current) return
         const created = toPublicCheck(dto)
         setSession({
           initialCheck: created,
@@ -136,22 +148,33 @@ export function usePublicCheckFlow(): UsePublicCheckFlowResult {
         }
       },
       onError: (err) => {
-        const info = formatPublicCheckError(err, 'create')
+        if (seq !== requestSeqRef.current) return
+        const info = isConnectionOnline() ? formatPublicCheckError(err, 'create') : formatPublicCheckOfflineError()
         setSubmitError(info)
-        setRetrySecondsRemaining(info.kind === 'rate-limit' && info.retryAfterSeconds ? info.retryAfterSeconds : 0)
+        if (info.kind === 'rate-limit' && info.retryAfterSeconds && info.retryAfterSeconds > 0) {
+          const current = Date.now()
+          setNowMs(current)
+          setRetryUntilMs(current + info.retryAfterSeconds * 1000)
+        } else {
+          setRetryUntilMs(null)
+        }
       },
       onSettled: () => {
+        if (seq !== requestSeqRef.current) return
         submittingRef.current = false
+        setPendingSeq(null)
       },
     })
   }
 
   const resetCheck = () => {
+    requestSeqRef.current += 1
     submittingRef.current = false
+    setPendingSeq(null)
     void queryClient.cancelQueries({ queryKey: checkQueries.statusRoot() })
     setSession(null)
     setSubmitError(null)
-    setRetrySecondsRemaining(0)
+    setRetryUntilMs(null)
     createMutation.reset()
   }
 
@@ -161,16 +184,16 @@ export function usePublicCheckFlow(): UsePublicCheckFlowResult {
 
   const clearSubmitError = () => {
     setSubmitError(null)
-    setRetrySecondsRemaining(0)
+    setRetryUntilMs(null)
   }
 
   return {
     merchantsQuery,
     activeCheck,
     activeMerchantSlug,
-    submitPending: createMutation.isPending,
-    submitError: effectiveSubmitError,
-    retrySecondsRemaining,
+    submitPending: pendingSeq !== null,
+    submitError: resolvedError.error,
+    retrySecondsRemaining: resolvedError.remainingSeconds,
     pollError,
     startCheck,
     resetCheck,

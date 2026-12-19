@@ -11,6 +11,7 @@ import {
   formatSubmissionError,
   INITIAL_SUBMISSION_VALUES,
   resolveMerchantPrefill,
+  resolveSubmissionPrefill,
   submissionFormSchema,
   toSubmissionRequest,
   type SubmissionFormValues,
@@ -181,6 +182,31 @@ describe('merchant suggestion helpers', () => {
     expect(resolveMerchantPrefill('00000000-0000-4000-8000-000000000000', liveMerchants)).toEqual({
       merchantName: '',
       merchantSlug: null,
+    })
+  })
+
+  it('normalizes merchant, code, and value query prefill params in resolveSubmissionPrefill', () => {
+    expect(
+      resolveSubmissionPrefill(
+        {
+          merchant: 'samokat',
+          code: '  lavka-300_long_code_12345678901234567890  ',
+          value: `  −300 ₽ ${'x'.repeat(80)}  `,
+        },
+        merchants,
+      ),
+    ).toEqual({
+      merchantName: 'Самокат',
+      merchantSlug: 'samokat',
+      code: 'LAVKA-300_LONG_CODE_123456789012',
+      value: `−300 ₽ ${'x'.repeat(57)}`,
+    })
+
+    expect(resolveSubmissionPrefill({}, merchants)).toEqual({
+      merchantName: '',
+      merchantSlug: null,
+      code: '',
+      value: '',
     })
   })
 })

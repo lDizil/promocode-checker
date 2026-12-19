@@ -18,7 +18,7 @@ import {
   filterMerchantSuggestions,
   findMerchantSlug,
   INITIAL_SUBMISSION_VALUES,
-  resolveMerchantPrefill,
+  resolveSubmissionPrefill,
   SELF_CHECK_OPTIONS,
   SUBMISSION_SOURCES,
   submissionFormSchema,
@@ -95,14 +95,14 @@ function SubmitFormPage({ prefillMerchantSlug, prefillCode, prefillValue }: Subm
   const merchants = useMerchants()
   const submitOffer = useSubmitOffer()
 
-  const prefill = resolveMerchantPrefill(prefillMerchantSlug, merchants)
+  const prefill = resolveSubmissionPrefill(
+    { merchant: prefillMerchantSlug, code: prefillCode, value: prefillValue },
+    merchants,
+  )
 
   const initialValues: SubmissionFormValues = {
     ...INITIAL_SUBMISSION_VALUES,
-    merchantName: prefill.merchantName,
-    merchantSlug: prefill.merchantSlug,
-    code: prefillCode ? prefillCode.trim().toUpperCase().slice(0, 32) : '',
-    value: prefillValue ? prefillValue.trim().slice(0, 64) : '',
+    ...prefill,
   }
 
   const form = useForm({

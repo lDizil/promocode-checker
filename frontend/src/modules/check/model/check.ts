@@ -313,6 +313,44 @@ export function reconcileDraftForMerchant(
   }
 }
 
+export function resolveEffectiveCheckDraft(
+  draft: PublicCheckDraft,
+  merchants: readonly PublicCheckMerchant[],
+  initialMerchant?: string,
+): PublicCheckDraft {
+  const resolvedMerchantId =
+    draft.merchantId && merchants.some((m) => m.id === draft.merchantId && isMerchantCheckable(m))
+      ? draft.merchantId
+      : selectDefaultMerchantId(merchants, initialMerchant)
+
+  const selectedMerchant = merchants.find((m) => m.id === resolvedMerchantId) ?? null
+  if (!selectedMerchant) {
+    return { ...draft, merchantId: '' }
+  }
+
+  // When merchants finish loading asynchronously or the previously selected merchant disappears,
+  // reconcile platform, customerType, AND region to the resolved merchant's capabilities.
+  if (draft.merchantId !== resolvedMerchantId) {
+    return reconcileDraftForMerchant(draft, selectedMerchant)
+  }
+
+  const platforms = getAvailablePlatforms(selectedMerchant)
+  const customerTypes = getAvailableCustomerTypes(selectedMerchant)
+  const platform = platforms.includes(draft.platform) ? draft.platform : platforms[0]!
+  const customerType = customerTypes.includes(draft.customerType)
+    ? draft.customerType
+    : customerTypes.includes('all')
+      ? 'all'
+      : customerTypes[0]!
+
+  return {
+    ...draft,
+    merchantId: resolvedMerchantId,
+    platform,
+    customerType,
+  }
+}
+
 export function validatePublicCheckDraft(
   draft: PublicCheckDraft,
   merchants: readonly PublicCheckMerchant[],
@@ -404,6 +442,52 @@ export function formatRetryCountdown(seconds: number): string {
   return `${Math.ceil(safe / 3600)} ч.`
 }
 
+export function formatRateLimitMessage(retryAfterSeconds: number | null): string {
+  return retryAfterSeconds !== null && retryAfterSeconds > 0
+    ? `Слишком много проверок. Попробуйте через ${formatRetryCountdown(retryAfterSeconds)}`
+    : 'Достигнут лимит проверок. Попробуйте позже'
+}
+
+export function computeRemainingRetrySeconds(retryUntilMs: number | null, nowMs: number = Date.now()): number {
+  if (retryUntilMs === null) return 0
+  const diffMs = retryUntilMs - nowMs
+  if (diffMs <= 0) return 0
+  return Math.ceil(diffMs / 1000)
+}
+
+export function resolveActiveSubmitError(
+  submitError: PublicCheckErrorInfo | null,
+  retryUntilMs: number | null,
+  nowMs: number = Date.now(),
+): { error: PublicCheckErrorInfo | null; remainingSeconds: number } {
+  if (!submitError) {
+    return { error: null, remainingSeconds: 0 }
+  }
+  if (submitError.kind === 'rate-limit' && retryUntilMs !== null) {
+    const remainingSeconds = computeRemainingRetrySeconds(retryUntilMs, nowMs)
+    if (remainingSeconds <= 0) {
+      return { error: null, remainingSeconds: 0 }
+    }
+    return {
+      error: {
+        ...submitError,
+        retryAfterSeconds: remainingSeconds,
+        message: formatRateLimitMessage(remainingSeconds),
+      },
+      remainingSeconds,
+    }
+  }
+  return { error: submitError, remainingSeconds: 0 }
+}
+
+export function formatPublicCheckOfflineError(): PublicCheckErrorInfo {
+  return {
+    kind: 'unavailable',
+    message: 'Нет соединения с интернетом. Проверьте сеть и попробуйте ещё раз',
+    retryAfterSeconds: null,
+  }
+}
+
 export function formatPublicCheckError(error: unknown, context: 'create' | 'poll' = 'create'): PublicCheckErrorInfo {
   if (error instanceof ApiError) {
     const raw = error.serverMessage?.trim() ?? ''
@@ -411,11 +495,7 @@ export function formatPublicCheckError(error: unknown, context: 'create' | 'poll
 
     if (error.status === 429) {
       const retry = error.retryAfterSeconds ?? null
-      const message =
-        retry !== null
-          ? `Слишком много проверок. Попробуйте через ${formatRetryCountdown(retry)}`
-          : 'Достигнут лимит проверок. Попробуйте позже'
-      return { kind: 'rate-limit', message, retryAfterSeconds: retry }
+      return { kind: 'rate-limit', message: formatRateLimitMessage(retry), retryAfterSeconds: retry }
     }
 
     if (error.status === 409) {

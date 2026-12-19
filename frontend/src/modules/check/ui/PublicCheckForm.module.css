@@ -66,7 +66,7 @@
   }
 
   &:focus-visible {
-    outline: var(--focus-width) solid var(--color-accent);
+    outline: var(--focus-width) solid var(--color-border-strong);
     outline-offset: var(--focus-offset);
   }
 
@@ -112,7 +112,7 @@
   font-weight: 600;
   text-decoration: underline;
   text-decoration-thickness: 1px;
-  text-underline-offset: 2px;
+  text-underline-offset: 3px;
 }
 
 .selectedMark {
@@ -165,7 +165,6 @@
 
 .alertIcon {
   flex: none;
-  margin-block-start: 2px;
 }
 
 .alertBody {
