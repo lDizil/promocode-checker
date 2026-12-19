@@ -354,10 +354,7 @@ stop_farm_container() {
   if [[ -z "${fallback_image}" ]]; then
     fallback_image="placeholder-farm"
   fi
-  (
-    export FARM_IMAGE="${fallback_image}"
-    compose_cmd --profile farm rm -sf farm-control-plane
-  ) >/dev/null 2>&1 || true
+  FARM_IMAGE="${fallback_image}" compose_cmd --profile farm rm -sf farm-control-plane >/dev/null 2>&1 || true
 }
 
 dump_diagnostics() {
