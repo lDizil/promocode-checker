@@ -7,12 +7,15 @@ on:
       - 'backend/.dockerignore'
       - 'frontend/Dockerfile'
       - 'frontend/.dockerignore'
+      - 'farm/Dockerfile'
+      - 'farm/.dockerignore'
       - '.github/workflows/images.yml'
   push:
     branches: [main]
     paths:
       - 'backend/**'
       - 'frontend/**'
+      - 'farm/**'
       - '.github/workflows/images.yml'
   workflow_dispatch:
 
@@ -40,6 +43,9 @@ jobs:
           - component: frontend
             context: ./frontend
             file: ./frontend/Dockerfile
+          - component: farm
+            context: ./farm
+            file: ./farm/Dockerfile
     steps:
       - uses: actions/checkout@v5
       - name: Set up QEMU

@@ -4,12 +4,14 @@ on:
   pull_request:
     paths:
       - 'deploy/**'
+      - 'farm/runners/web/scripts/**'
       - '.github/workflows/deploy-test.yml'
       - '.github/workflows/deploy-check.yml'
   push:
     branches: [main]
     paths:
       - 'deploy/**'
+      - 'farm/runners/web/scripts/**'
       - '.github/workflows/deploy-test.yml'
       - '.github/workflows/deploy-check.yml'
   workflow_dispatch:
@@ -31,19 +33,24 @@ jobs:
         env:
           BACKEND_IMAGE: ghcr.io/ldizil/promocode-checker/backend:main
           FRONTEND_IMAGE: ghcr.io/ldizil/promocode-checker/frontend:main
+          FARM_IMAGE: ghcr.io/ldizil/promocode-checker/farm:main
         run: |
+          env -u FARM_IMAGE docker compose --env-file deploy/.env.test.example -f deploy/compose.yaml config --quiet
           docker compose --env-file deploy/.env.test.example -f deploy/compose.yaml config --quiet
           docker compose --env-file deploy/.env.test.example -f deploy/compose.yaml --profile migrate config --quiet
           docker compose --env-file deploy/.env.test.example -f deploy/compose.yaml --profile seed config --quiet
+          docker compose --env-file deploy/.env.test.example -f deploy/compose.yaml --profile farm config --quiet
+          docker compose --env-file deploy/.env.test.example -f deploy/compose.yaml --profile farm-migrate config --quiet
       - name: Syntax check shell scripts
         run: |
           bash -n deploy/deploy.sh
           bash -n deploy/ssh-gate.sh
           bash -n deploy/tests/deploy_test.sh
           bash -n deploy/tests/ssh_gate_test.sh
+          bash -n farm/runners/web/scripts/tunnel.sh
       - name: Lint shell scripts with shellcheck
-        run: shellcheck deploy/deploy.sh deploy/ssh-gate.sh deploy/tests/deploy_test.sh deploy/tests/ssh_gate_test.sh
-      - name: Run deploy.sh unit tests (deploy, migrate/seed fail, ingest, auto-rollback, manual rollback)
+        run: shellcheck deploy/deploy.sh deploy/ssh-gate.sh deploy/tests/deploy_test.sh deploy/tests/ssh_gate_test.sh farm/runners/web/scripts/tunnel.sh
+      - name: Run deploy.sh unit tests (deploy, migrate/farm-migrate/seed fail, ingest, farm, auto-rollback, manual rollback)
         run: bash deploy/tests/deploy_test.sh
       - name: Run ssh-gate.sh security allowlist tests
         run: bash deploy/tests/ssh_gate_test.sh

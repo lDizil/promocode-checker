@@ -190,15 +190,62 @@ jobs:
             echo "tag_ref=ghcr.io/${REPO_LOWER}/frontend:${IMAGE_TAG}"
           } >> "$GITHUB_OUTPUT"
 
+  build-farm:
+    name: Build & push farm image
+    needs: resolve
+    if: needs.resolve.outputs.action == 'deploy'
+    runs-on: ubuntu-latest
+    outputs:
+      image: ${{ steps.result.outputs.image }}
+      tag_ref: ${{ steps.result.outputs.tag_ref }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.resolve.outputs.resolved_sha }}
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push farm image
+        id: build
+        uses: docker/build-push-action@v7
+        with:
+          context: ./farm
+          file: ./farm/Dockerfile
+          platforms: ${{ vars.VPS_PLATFORM || 'linux/amd64' }}
+          push: true
+          tags: ghcr.io/${{ needs.resolve.outputs.repo_lower }}/farm:${{ needs.resolve.outputs.image_tag }}
+          build-args: |
+            VERSION=${{ needs.resolve.outputs.image_tag }}
+            COMMIT=${{ needs.resolve.outputs.resolved_sha }}
+            BUILD_DATE=${{ needs.resolve.outputs.build_date }}
+          cache-from: type=gha,scope=farm
+          cache-to: type=gha,mode=max,scope=farm
+      - name: Record immutable image digest
+        id: result
+        env:
+          REPO_LOWER: ${{ needs.resolve.outputs.repo_lower }}
+          IMAGE_TAG: ${{ needs.resolve.outputs.image_tag }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          {
+            echo "image=ghcr.io/${REPO_LOWER}/farm@${DIGEST}"
+            echo "tag_ref=ghcr.io/${REPO_LOWER}/farm:${IMAGE_TAG}"
+          } >> "$GITHUB_OUTPUT"
+
   deploy:
     name: Deploy to test VPS
-    needs: [resolve, build-backend, build-frontend]
+    needs: [resolve, build-backend, build-frontend, build-farm]
     if: >-
       always() &&
       needs.resolve.result == 'success' &&
       (
         needs.resolve.outputs.action == 'rollback' ||
-        (needs.build-backend.result == 'success' && needs.build-frontend.result == 'success')
+        (needs.build-backend.result == 'success' && needs.build-frontend.result == 'success' && needs.build-farm.result == 'success')
       )
     runs-on: ubuntu-latest
     environment:
@@ -240,6 +287,7 @@ jobs:
           REPO_LOWER: ${{ needs.resolve.outputs.repo_lower }}
           BACKEND_IMAGE: ${{ needs.build-backend.outputs.image }}
           FRONTEND_IMAGE: ${{ needs.build-frontend.outputs.image }}
+          FARM_IMAGE: ${{ needs.build-farm.outputs.image }}
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_PORT: ${{ secrets.VPS_PORT || '22' }}
           VPS_USER: ${{ secrets.VPS_USER }}
@@ -258,7 +306,7 @@ jobs:
           )
 
           if [ "${ACTION}" = "deploy" ]; then
-            REMOTE_CMD="deploy --ghcr-token-stdin --ghcr-user ${GHCR_USER} --backend-image ${BACKEND_IMAGE} --frontend-image ${FRONTEND_IMAGE} --ref ${TARGET_REF} --sha ${RESOLVED_SHA}"
+            REMOTE_CMD="deploy --ghcr-token-stdin --ghcr-user ${GHCR_USER} --backend-image ${BACKEND_IMAGE} --frontend-image ${FRONTEND_IMAGE} --farm-image ${FARM_IMAGE} --ref ${TARGET_REF} --sha ${RESOLVED_SHA}"
           else
             if [ -n "${ROLLBACK_TAG}" ]; then
               RB_BACKEND="ghcr.io/${REPO_LOWER}/backend:${ROLLBACK_TAG}"
@@ -282,6 +330,7 @@ jobs:
           ROLLBACK_TAG: ${{ needs.resolve.outputs.rollback_tag }}
           BACKEND_TAG: ${{ needs.build-backend.outputs.tag_ref }}
           FRONTEND_TAG: ${{ needs.build-frontend.outputs.tag_ref }}
+          FARM_TAG: ${{ needs.build-farm.outputs.tag_ref }}
           PUBLIC_URL: ${{ vars.PUBLIC_URL }}
           OUTCOME: ${{ steps.release.outcome }}
         run: |
@@ -296,6 +345,7 @@ jobs:
               echo "- **Source ref:** \`${TARGET_REF}\` (\`${RESOLVED_SHA}\`)"
               echo "- **Backend image:** \`${BACKEND_TAG}\`"
               echo "- **Frontend image:** \`${FRONTEND_TAG}\`"
+              echo "- **Farm image:** \`${FARM_TAG}\`"
             else
               if [ -n "${ROLLBACK_TAG}" ]; then
                 echo "- **Rollback target tag:** \`${ROLLBACK_TAG}\`"

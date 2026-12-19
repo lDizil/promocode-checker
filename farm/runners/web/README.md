@@ -64,23 +64,71 @@ FARM_NODE_NAME="web-runner-local" \
 npm run dev
 ```
 
-### Подключение удалённого Mac-раннера к Control Plane на VPS
+### Подключение удалённого Mac-раннера к Control Plane на VPS (3 шага)
 
-Если Control Plane работает на VPS (`exit-1`), пробросьте gRPC-порт через SSH-туннель (или подключитесь напрямую по mTLS):
+Если Control Plane развёрнут на VPS (`deploy/compose.yaml`, профиль `farm`), его порты `18090` (HTTP Admin/Health) и `19090` (gRPC) привязаны строго к `127.0.0.1` на сервере. Запуск Web Runner Node на Mac (с домашнего / residential IP) позволяет обходить datacenter-блокировки и проходить пилотную проверку в 3 шага.
+
+> **Важно:** используйте операторскую SSH-учётку с разрешённым `AllowTcpForwarding` (у CI-пользователя `promocode-deploy` форвардинг отключён по принципу наименьших привилегий).
+
+#### Шаг 1. Открыть SSH-туннель
+
+В отдельном терминале запустите [`scripts/tunnel.sh`](scripts/tunnel.sh) — он пробросит локальные `127.0.0.1:19090` (gRPC) и `127.0.0.1:18090` (HTTP Admin API) с `ExitOnForwardFailure=yes` и `ServerAliveInterval=30`:
 
 ```bash
-# В одном терминале — SSH-туннель к локальному gRPC-порту Control Plane на VPS
-ssh -N -L 19090:127.0.0.1:9090 deploy@<vps-host>
+cd farm/runners/web
+VPS_HOST="<vps-host>" \
+VPS_USER="<ssh-user>" \
+SSH_KEY="$HOME/.ssh/id_ed25519" \
+./scripts/tunnel.sh
+```
 
-# Во втором терминале — запуск Web Runner Node на Mac
+При необходимости порты переопределяются через `VPS_PORT`, `LOCAL_GRPC_PORT`/`REMOTE_GRPC_PORT` и `LOCAL_HTTP_PORT`/`REMOTE_HTTP_PORT` (см. `./scripts/tunnel.sh --help`). Проверить туннель можно командой `curl -fsS http://127.0.0.1:18090/ready`.
+
+#### Шаг 2. Захватить и загрузить реальные тестовые сессии (`capture-session --upload`)
+
+Во втором терминале войдите в выделенный тестовый аккаунт (**без привязанных банковских карт и СБП!**) и загрузите зашифрованную сессию прямо в `Farm Control Plane` через проброшенный `http://127.0.0.1:18090`:
+
+```bash
+cd farm/runners/web
+
+# Яндекс Лавка (Desktop Web)
+FARM_ADMIN_TOKEN="<farm-admin-token>" \
+npm run capture-session -- \
+  --merchant=yandex-lavka \
+  --label=lavka-main \
+  --platform=web \
+  --customer-type=existing \
+  --region=RU-MOW \
+  --upload \
+  --admin-url=http://127.0.0.1:18090
+
+# Купер (Mobile Web)
+FARM_ADMIN_TOKEN="<farm-admin-token>" \
+npm run capture-session -- \
+  --merchant=kuper \
+  --label=kuper-mobile-1 \
+  --platform=mobile_web \
+  --customer-type=existing \
+  --region=RU-MOW \
+  --upload \
+  --admin-url=http://127.0.0.1:18090
+```
+
+#### Шаг 3. Запустить локальный Web Runner на Mac (residential IP)
+
+В том же (или третьем) терминале подключите раннер к проброшенному gRPC Control Plane:
+
+```bash
 cd farm/runners/web
 FARM_GRPC_ADDR="127.0.0.1:19090" \
-FARM_NODE_TOKEN="<node-token>" \
+FARM_NODE_TOKEN="<farm-node-token>" \
 FARM_NODE_NAME="mac-web-runner-1" \
 FARM_WEB_SLOTS=1 \
 FARM_MAX_CONCURRENT_BROWSERS=1 \
 npm run dev
 ```
+
+После регистрации ноды (`RegisterNode` + `Heartbeat`) админка `/admin/offers` и публичная страница `/check` сразу увидят доступные магазины и начнут выполнять живые проверки через ваш локальный браузер.
 
 ## Захват реальной тестовой сессии (`capture-session`)
 
