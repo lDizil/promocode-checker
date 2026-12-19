@@ -1,0 +1,121 @@
+syntax = "proto3";
+
+package farm.v1;
+
+option go_package = "github.com/lDizil/promocode-checker/farm/gen/farm/v1;farmv1";
+
+service FarmRunnerService {
+  rpc RegisterNode(RegisterNodeRequest) returns (RegisterNodeResponse);
+  rpc Heartbeat(stream HeartbeatRequest) returns (stream HeartbeatResponse);
+  rpc LeaseJob(LeaseJobRequest) returns (LeaseJobResponse);
+  rpc ReportResult(ReportResultRequest) returns (ReportResultResponse);
+}
+
+message NodeInfo {
+  string name = 1;
+  string node_type = 2; // "web" | "android"
+  string version = 3;
+  map<string, string> metadata = 4;
+}
+
+message DeviceDescriptor {
+  string external_id = 1;
+  string platform = 2; // "web" | "mobile_web" | "app"
+  bool is_physical = 3;
+  string os_version = 4;
+  repeated string installed_apps = 5;
+}
+
+message RegisterNodeRequest {
+  NodeInfo node_info = 1;
+  repeated DeviceDescriptor devices = 2;
+}
+
+message RegisteredDevice {
+  string device_id = 1;
+  string external_id = 2;
+  string rotation_status = 3; // "active" | "draining" | "disabled"
+}
+
+message RegisterNodeResponse {
+  string node_id = 1;
+  string status = 2; // "online" | "draining" | "offline"
+  int32 heartbeat_interval_sec = 3;
+  repeated RegisteredDevice devices = 4;
+}
+
+message DeviceHeartbeat {
+  string external_id = 1;
+  string slot_status = 2; // "idle" | "busy" | "offline"
+  optional int32 battery_pct = 3;
+  optional float temp_c = 4;
+}
+
+message HeartbeatRequest {
+  string node_id = 1;
+  repeated DeviceHeartbeat devices = 2;
+}
+
+message DeviceDirective {
+  string external_id = 1;
+  string rotation_status = 2; // "active" | "draining" | "disabled"
+}
+
+message HeartbeatResponse {
+  string node_status = 1; // "online" | "draining" | "offline"
+  repeated DeviceDirective directives = 2;
+  int64 server_unix_ms = 3;
+}
+
+message LeaseJobRequest {
+  string node_id = 1;
+  repeated string available_slots = 2; // device external_ids available for leasing
+}
+
+message FarmJobLease {
+  string job_id = 1;
+  string merchant_slug = 2;
+  string code = 3;
+  string platform = 4; // "web" | "mobile_web" | "app"
+  string customer_type = 5; // "all" | "new" | "existing"
+  string region = 6;
+  string basket_hint_json = 7;
+  int32 timeout_sec = 8;
+  string session_id = 9;
+  string auth_state_json = 10;
+  string proxy_url = 11;
+  string device_external_id = 12;
+  int64 lease_expires_unix_ms = 13;
+}
+
+message LeaseJobResponse {
+  bool has_job = 1;
+  FarmJobLease job = 2;
+}
+
+message JobArtifact {
+  string kind = 1; // "screenshot" | "html" | "ui_dump" | "log"
+  string content_type = 2;
+  bytes data = 3;
+  string meta_json = 4;
+}
+
+message ReportResultRequest {
+  string node_id = 1;
+  string job_id = 2;
+  string outcome = 3; // "applied" | "rejected" | "inconclusive"
+  optional int64 discount_minor = 4;
+  string currency = 5;
+  optional double discount_percent = 6;
+  string applied_conditions_note = 7;
+  string reject_reason = 8;
+  string raw_reason = 9;
+  string inconclusive_reason = 10;
+  string session_health = 11; // "ok" | "captcha" | "needs_reauth" | "banned"
+  repeated JobArtifact artifacts = 12;
+}
+
+message ReportResultResponse {
+  bool accepted = 1;
+  string job_status = 2;
+}
