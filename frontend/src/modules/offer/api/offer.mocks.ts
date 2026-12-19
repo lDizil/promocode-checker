@@ -722,6 +722,7 @@ const OFFER_ID_ALIASES: Record<string, string> = {
   'openai-api': 'f6',
   'aws-free': 'f3',
   samokat300: 'o1',
+  '66666666-6666-4666-8666-666666666612': 'o12',
 }
 
 export function findMockOfferById(offers: readonly OfferDto[], id: string): OfferDto | undefined {
