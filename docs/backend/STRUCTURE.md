@@ -9,8 +9,9 @@ backend/
 ├── api/openapi.yaml                # Контракт публичного и админского REST API (OpenAPI 3.0.3)
 ├── cmd/
 │   ├── api/main.go                 # Собирает зависимости, запускает HTTP, останавливает по сигналу
-│   ├── ingest/main.go              # Разовый или интервальный импорт открытых источников (`t.me/s/` и `official_page`)
-│   └── migrate/main.go             # Отдельная команда up / down / status
+│   ├── ingest/main.go              # Разовый или интервальный импорт открытых источников (`t.me/s/` и `official_page`) в `promo_submissions` и обновление `promo_codes`
+│   ├── migrate/main.go             # Отдельная команда up / down / status
+│   └── seed/main.go                # Идемпотентный сид 8 базовых магазинов РФ (BR-811) без перезаписи правок
 ├── internal/
 │   ├── auth/
 │   │   ├── auth.go                 # HS256 JWT, статический admin-токен и DB-backed RBAC (editor / admin)
@@ -64,8 +65,9 @@ backend/
 │   │   ├── admin.go                # Репозиторий админки магазинов и EnqueuePromoCheck
 │   │   ├── feedback.go             # Транзакционный upsert отзывов (ленивая сессия + пересчёт score/fail_reasons)
 │   │   ├── guest.go                # Репозиторий гостевых сессий (маппинг ErrNoRows -> ErrSessionNotFound)
-│   │   ├── ingest.go               # Транзакционный репозиторий импорта (карантин, change_hash, ingest_sources)
-│   │   ├── submissions.go          # Репозиторий заявок и модерации (promo_submissions)
+│   │   ├── ingest.go               # Транзакционный репозиторий импорта (мост в promo_submissions, обновление promo_codes, ingest_sources)
+│   │   ├── seed.go                 # Идемпотентный сид базовых магазинов РФ (UUID / имя / домен)
+│   │   ├── submissions.go          # Репозиторий заявок и модерации (promo_submissions + перенос source_* в promo_codes)
 │   │   ├── staff_catalog.go        # Репозиторий админского создания магазинов/офферов и manual-проверок
 │   │   ├── users.go                # Адаптер auth.UserStore к таблице users
 │   │   ├── catalog.sql             # Запросы публичного каталога и редактирования
@@ -73,7 +75,8 @@ backend/
 │   │   ├── admin.sql               # Запросы админки магазинов, блокировок, проверок и users
 │   │   ├── feedback.sql            # Запросы promo_feedback, блокировки оффера и пересчёта 7-дневного score
 │   │   ├── guest.sql               # Запросы guest_sessions (CRUD, touch, rotate, batch GC)
-│   │   ├── ingest.sql              # Запросы идемпотентного импорта и истории изменений источников
+│   │   ├── ingest.sql              # Запросы идемпотентного импорта, promo_submissions и истории изменений источников
+│   │   ├── seed.sql                # SQL-запросы проверки и вставки базовых магазинов
 │   │   ├── submissions.sql         # SQL-запросы дублей, promo_submissions, создания и ручных проверок
 │   │   ├── catalogsql/             # Код, сгенерированный sqlc
 │   │   └── *_test.go               # Интеграционные тесты, триггеры и конкурентные блокировки на PostgreSQL
@@ -96,11 +99,12 @@ backend/
 │   ├── 000004_guest_sessions.sql   # guest_sessions и привязка к promo_codes / promo_checks
 │   ├── 000005_open_sources_ingest.sql # Поля идемпотентности импорта, ingest_sources и ingest_source_changes
 │   ├── 000006_submissions_and_moderation.sql # Таблица promo_submissions, статусы модерации и индексы
-│   └── 000007_offer_feedback.sql   # promo_feedback (verdict/reason/comment) и частичный UNIQUE на голос гостя
+│   ├── 000007_offer_feedback.sql   # promo_feedback (verdict/reason/comment) и частичный UNIQUE на голос гостя
+│   └── 000008_ingest_submissions_bridge.sql # Поля идентификации/метаданных импорта на promo_submissions и частичные индексы
 ├── testdata/demo_catalog.sql       # Вымышленные данные, загружаются вручную
 ├── config.yaml                     # Настройки без секретов
 ├── .golangci.yml                   # Конфигурация golangci-lint v2
-├── Dockerfile                      # Собирает три команды (api, migrate, ingest) в один образ
+├── Dockerfile                      # Собирает четыре команды (api, migrate, ingest, seed) в один образ
 └── go.mod / go.sum                 # Версии Go-зависимостей
 ```
 
@@ -123,6 +127,8 @@ flowchart LR
     Catalog --> Store
     Store --> DB[("PostgreSQL")]
     Migrate["cmd/migrate · Goose"] --> DB
+    Seed["cmd/seed · Базовые магазины"] --> Store
+    Ingest["cmd/ingest · t.me/s и official_page"] --> Store
 ```
 
 1. `cmd/api` загружает конфиг, открывает пул и проверяет подключение. Потом создаёт репозиторий, передаёт его в сервис каталога и подключает HTTP.
@@ -144,7 +150,7 @@ flowchart LR
 
 ## Конфигурация
 
-По умолчанию Go-команды (`api`, `migrate`, `ingest`) читают `backend/config.yaml` при запуске из `backend/`. В образе этот файл и каталог `migrations/` лежат рядом с командами в `/app`. Для Docker Compose параметры подключения и внешние порты задаём отдельно по `compose.local.example`.
+По умолчанию Go-команды (`api`, `migrate`, `ingest`, `seed`) читают `backend/config.yaml` при запуске из `backend/`. В образе этот файл и каталог `migrations/` лежат рядом с командами в `/app`. Для локального Docker Compose параметры подключения и внешние порты задаются по `compose.local.example`, а на `test`-стенде [`deploy/compose.yaml`](../../deploy/compose.yaml) запускает одноразовый `seed` (`--profile seed`, `/app/seed`) сразу после `migrate up` и фоновый сервис `ingest` (`/app/ingest`, без открытых портов, `PROMOCODE_INGEST_INTERVAL` по умолчанию `30m`, `PROMOCODE_INGEST_DB_MAX_CONNS` по умолчанию `4`).
 
 | Переменная | Назначение | По умолчанию |
 |---|---|---|
@@ -200,4 +206,4 @@ Compose пробрасывает порт API только на loopback. `API_P
 - `catalog`: валидация входных данных, фильтров админки, отзывов (`FailReason`, `comment <= 200`), расчёт `ComputeOfferScore`, заявок/ручных проверок/офферов, ADR-02 эвристика и пагинация без БД.
 - `httpapi`: вызов публичных, гостевых, отзывных и админских ручек, RBAC-матрица, CSRF `403`, ленивый откат `pc_guest`, лимиты `429` (включая смену голоса и clear-cookies), `503` потолок очереди, JSON, HTTP-ошибки (`401`/`403`/`409`/`413`/`415`/`429`/`500`/`503`) и readiness.
 - `postgres`: реальные запросы, фильтры, скрытие, отключение проверок, архив, триггеры `promo_checks`, гостевые сессии (включая конкурентную ротацию и batch GC с `ON DELETE SET NULL`), транзакционность `promo_submissions` (advisory lock потолка, суточная квота), upsert `promo_feedback`, конкурентная модерация, ручные проверки и сериализация блокировок `FOR UPDATE` / `FOR KEY SHARE` на тестовой PostgreSQL.
-- `migrations`: отдельная тестовая схема для проверки применения (`Up`) и отката (`DownTo(6)`, `DownTo(5)`, `DownTo(4)`, `DownTo(3)`, `DownTo(2)`, `DownTo(1)`, `DownTo(0)`) миграций Goose.
+- `migrations`: отдельная тестовая схема для проверки применения (`Up`) и отката (`DownTo(7)`, `DownTo(6)`, `DownTo(5)`, `DownTo(4)`, `DownTo(3)`, `DownTo(2)`, `DownTo(1)`, `DownTo(0)`) миграций Goose.

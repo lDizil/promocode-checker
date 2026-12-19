@@ -34,6 +34,7 @@ jobs:
         run: |
           docker compose --env-file deploy/.env.test.example -f deploy/compose.yaml config --quiet
           docker compose --env-file deploy/.env.test.example -f deploy/compose.yaml --profile migrate config --quiet
+          docker compose --env-file deploy/.env.test.example -f deploy/compose.yaml --profile seed config --quiet
       - name: Syntax check shell scripts
         run: |
           bash -n deploy/deploy.sh
@@ -42,7 +43,7 @@ jobs:
           bash -n deploy/tests/ssh_gate_test.sh
       - name: Lint shell scripts with shellcheck
         run: shellcheck deploy/deploy.sh deploy/ssh-gate.sh deploy/tests/deploy_test.sh deploy/tests/ssh_gate_test.sh
-      - name: Run deploy.sh unit tests (deploy, migrate fail, auto-rollback, manual rollback)
+      - name: Run deploy.sh unit tests (deploy, migrate/seed fail, ingest, auto-rollback, manual rollback)
         run: bash deploy/tests/deploy_test.sh
       - name: Run ssh-gate.sh security allowlist tests
         run: bash deploy/tests/ssh_gate_test.sh
