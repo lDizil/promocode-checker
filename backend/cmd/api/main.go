@@ -35,6 +35,7 @@ const (
 	rateLimitCleanInterval = 2 * time.Minute
 	verificationPollLimit  = 25
 	verificationPollBudget = 20 * time.Second
+	recheckCycleBudget     = 2 * time.Minute
 )
 
 func main() {
@@ -177,6 +178,17 @@ func buildAPIHandler(ctx context.Context, pool *pgxpool.Pool, cfg config.CoreSer
 		gcWG.Go(func() {
 			runVerificationPoller(gcCtx, orchestrator, cfg.Farm.PollInterval, logger)
 		})
+		if cfg.Farm.RecheckEnabled {
+			scheduler := verification.NewRecheckScheduler(orchestrator, verification.RecheckConfig{
+				FreshnessTTL:    cfg.Farm.RecheckFreshnessTTL,
+				BatchSize:       cfg.Farm.RecheckBatchSize,
+				MaxActiveGlobal: cfg.Farm.RecheckMaxActiveGlobal,
+				Logger:          logger,
+			})
+			gcWG.Go(func() {
+				runCatalogRecheckScheduler(gcCtx, scheduler, cfg.Farm.RecheckInterval, logger)
+			})
+		}
 	}
 
 	cleanup := func() {
@@ -239,6 +251,41 @@ func runVerificationPollTick(ctx context.Context, orchestrator *verification.Orc
 			cause = wrapped
 		}
 		logger.ErrorContext(pollCtx, "verification poll cycle failed", "error_type", fmt.Sprintf("%T", cause))
+	}
+}
+
+func runCatalogRecheckScheduler(
+	ctx context.Context,
+	scheduler *verification.RecheckScheduler,
+	interval time.Duration,
+	logger *slog.Logger,
+) {
+	if interval <= 0 {
+		interval = 15 * time.Minute
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			runCatalogRecheckTick(ctx, scheduler, logger)
+		}
+	}
+}
+
+func runCatalogRecheckTick(ctx context.Context, scheduler *verification.RecheckScheduler, logger *slog.Logger) {
+	cycleCtx, cancel := context.WithTimeout(ctx, recheckCycleBudget)
+	defer cancel()
+
+	if _, err := scheduler.RunRecheckCycle(cycleCtx); err != nil && !errors.Is(err, context.Canceled) {
+		cause := err
+		for wrapped := errors.Unwrap(cause); wrapped != nil; wrapped = errors.Unwrap(cause) {
+			cause = wrapped
+		}
+		logger.ErrorContext(cycleCtx, "catalog recheck cycle failed", "error_type", fmt.Sprintf("%T", cause))
 	}
 }
 

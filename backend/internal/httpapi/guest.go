@@ -265,6 +265,7 @@ const (
 	opRead operationPolicy = iota
 	opProtected
 	opPublicStatefulPost
+	opPublicCheckStatus
 	opSearch
 	opSearchIfQuery
 )
@@ -293,6 +294,9 @@ var operationPolicies = map[string]operationPolicy{
 	oas.EnsureGuestSessionOperation:               opPublicStatefulPost,
 	oas.CreateSubmissionOperation:                 opPublicStatefulPost,
 	oas.SubmitOfferFeedbackOperation:              opPublicStatefulPost,
+	oas.CreatePublicCheckOperation:                opPublicStatefulPost,
+	oas.GetPublicCheckOperation:                   opPublicCheckStatus,
+	oas.ListPublicCheckMerchantsOperation:         opRead,
 	oas.CheckOfferDuplicateOperation:              opSearch,
 	oas.SearchCatalogOperation:                    opSearch,
 	oas.SuggestSearchOperation:                    opSearch,
@@ -308,6 +312,10 @@ func isProtectedOperation(name string) bool {
 
 func isPublicStatefulPostOperation(name string) bool {
 	return operationPolicies[name] == opPublicStatefulPost
+}
+
+func isPublicCheckStatusOperation(name string) bool {
+	return operationPolicies[name] == opPublicCheckStatus
 }
 
 func isSearchOperation(name string, r *http.Request) bool {

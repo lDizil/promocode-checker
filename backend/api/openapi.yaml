@@ -767,6 +767,98 @@ paths:
           $ref: '#/components/responses/ServiceUnavailable'
         default:
           $ref: '#/components/responses/DefaultError'
+  /api/v1/checks/merchants:
+    get:
+      operationId: listPublicCheckMerchants
+      description: >-
+        Публичный список магазинов, для которых доступна онлайн-проверка промокодов на Checker Farm
+        (пересечение видимых неархивных магазинов с живыми capabilities фермы). Read-only, не создаёт pc_guest.
+      responses:
+        '200':
+          description: Доступность фермы и список поддерживаемых магазинов.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicCheckMerchantsResponse'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/DefaultError'
+  /api/v1/checks:
+    post:
+      operationId: createPublicCheck
+      description: >-
+        Публичный запуск асинхронной проверки промокода в корзине (Checker Farm) либо возврат
+        свежего кешированного / активного (coalesced) результата. Не публикует код в каталог.
+        Лениво создаёт гостевую сессию pc_guest в одной транзакции строго после прохождения валидации и лимитов.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePublicCheckRequest'
+      responses:
+        '200':
+          description: Возвращён свежий кешированный или уже активный (coalesced) результат проверки.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicCheckResponse'
+        '202':
+          description: Проверка поставлена в очередь Checker Farm.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicCheckResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        default:
+          $ref: '#/components/responses/DefaultError'
+  /api/v1/checks/{id}:
+    get:
+      operationId: getPublicCheck
+      parameters:
+        - $ref: '#/components/parameters/ID'
+      description: >-
+        Публичный опрос статуса и результата проверки промокода по случайному UUID проверки.
+        Чтение строго из Core DB без синхронного обращения к Checker Farm и без создания гостевой сессии.
+      responses:
+        '200':
+          description: Текущее состояние и результат проверки.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicCheckResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/DefaultError'
   /api/v1/admin/submissions:
     get:
       operationId: listAdminSubmissions
@@ -3229,6 +3321,158 @@ components:
           nullable: true
           allOf:
             - $ref: '#/components/schemas/AdminFarmCheckDiscount'
+        reject_reason:
+          type: string
+          nullable: true
+        raw_reason:
+          type: string
+          nullable: true
+        inconclusive_reason:
+          type: string
+          nullable: true
+        conditions_note:
+          type: string
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+          x-ogen-time-format: '2006-01-02T15:04:05.999999999Z07:00'
+        started_at:
+          type: string
+          format: date-time
+          nullable: true
+          x-ogen-time-format: '2006-01-02T15:04:05.999999999Z07:00'
+        finished_at:
+          type: string
+          format: date-time
+          nullable: true
+          x-ogen-time-format: '2006-01-02T15:04:05.999999999Z07:00'
+    PublicCheckMerchant:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - name
+        - slug
+        - site_url
+        - logo_url
+        - verification_enabled
+        - available
+        - platforms
+        - customer_types
+        - regions
+      properties:
+        id:
+          type: string
+          format: uuid
+        name: { type: string }
+        slug: { type: string }
+        site_url:
+          type: string
+          description: Пустая строка, если у магазина нет безопасного HTTP(S)-адреса.
+        logo_url:
+          type: string
+          nullable: true
+        verification_enabled: { type: boolean }
+        available: { type: boolean }
+        platforms:
+          type: array
+          items:
+            $ref: '#/components/schemas/FarmPlatform'
+        customer_types:
+          type: array
+          items:
+            $ref: '#/components/schemas/FarmCustomerType'
+        regions:
+          type: array
+          items: { type: string }
+    PublicCheckMerchantsResponse:
+      type: object
+      additionalProperties: false
+      required: [enabled, items]
+      properties:
+        enabled: { type: boolean }
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/PublicCheckMerchant'
+    CreatePublicCheckRequest:
+      type: object
+      additionalProperties: false
+      required: [merchant_id, code]
+      properties:
+        merchant_id:
+          type: string
+          format: uuid
+        code:
+          type: string
+          description: 'Промокод (2..64 символа после обрезки пробелов: ASCII-буквы, цифры, дефис или подчёркивание).'
+        platform:
+          $ref: '#/components/schemas/FarmPlatform'
+        customer_type:
+          $ref: '#/components/schemas/FarmCustomerType'
+        region:
+          type: string
+          maxLength: 32
+    PublicCheckDiscount:
+      type: object
+      additionalProperties: false
+      properties:
+        minor:
+          type: integer
+          format: int64
+          nullable: true
+        currency:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/Currency'
+        percent:
+          type: number
+          format: double
+          nullable: true
+    PublicCheckResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - merchant_id
+        - merchant_name
+        - code
+        - is_in_catalog
+        - status
+        - cached
+        - coalesced
+        - platform
+        - customer_type
+        - region
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        merchant_id:
+          type: string
+          format: uuid
+        merchant_name: { type: string }
+        code: { type: string }
+        offer_id:
+          type: string
+          format: uuid
+          nullable: true
+        is_in_catalog: { type: boolean }
+        status:
+          $ref: '#/components/schemas/FarmCheckStatus'
+        cached: { type: boolean }
+        coalesced: { type: boolean }
+        platform:
+          $ref: '#/components/schemas/FarmPlatform'
+        customer_type:
+          $ref: '#/components/schemas/FarmCustomerType'
+        region: { type: string }
+        discount:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/PublicCheckDiscount'
         reject_reason:
           type: string
           nullable: true

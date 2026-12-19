@@ -21,6 +21,10 @@ type CreateAdminOfferRes interface {
 	createAdminOfferRes()
 }
 
+type CreatePublicCheckRes interface {
+	createPublicCheckRes()
+}
+
 type CreateSubmissionRes interface {
 	createSubmissionRes()
 }
@@ -57,6 +61,10 @@ type GetPromoCodeRes interface {
 	getPromoCodeRes()
 }
 
+type GetPublicCheckRes interface {
+	getPublicCheckRes()
+}
+
 type GetRecentOffersRes interface {
 	getRecentOffersRes()
 }
@@ -91,6 +99,10 @@ type ListOffersRes interface {
 
 type ListPromoCodesRes interface {
 	listPromoCodesRes()
+}
+
+type ListPublicCheckMerchantsRes interface {
+	listPublicCheckMerchantsRes()
 }
 
 type PublishAdminSubmissionRes interface {

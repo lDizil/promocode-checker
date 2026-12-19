@@ -41,6 +41,17 @@ type Handler interface {
 	//
 	// POST /api/v1/admin/offers
 	CreateAdminOffer(ctx context.Context, req *CreateOfferRequest) (CreateAdminOfferRes, error)
+	// CreatePublicCheck implements createPublicCheck operation.
+	//
+	// Публичный запуск асинхронной проверки промокода в
+	// корзине (Checker Farm) либо возврат свежего кешированного /
+	// активного (coalesced) результата. Не публикует код в
+	// каталог. Лениво создаёт гостевую сессию pc_guest в одной
+	// транзакции строго после прохождения валидации и
+	// лимитов.
+	//
+	// POST /api/v1/checks
+	CreatePublicCheck(ctx context.Context, req *CreatePublicCheckRequest) (CreatePublicCheckRes, error)
 	// CreateSubmission implements createSubmission operation.
 	//
 	// Публичная отправка предложенного пользователем
@@ -94,6 +105,15 @@ type Handler interface {
 	//
 	// GET /api/v1/promocodes/{id}
 	GetPromoCode(ctx context.Context, params GetPromoCodeParams) (GetPromoCodeRes, error)
+	// GetPublicCheck implements getPublicCheck operation.
+	//
+	// Публичный опрос статуса и результата проверки
+	// промокода по случайному UUID проверки. Чтение строго из
+	// Core DB без синхронного обращения к Checker Farm и без создания
+	// гостевой сессии.
+	//
+	// GET /api/v1/checks/{id}
+	GetPublicCheck(ctx context.Context, params GetPublicCheckParams) (GetPublicCheckRes, error)
 	// GetRecentOffers implements getRecentOffers operation.
 	//
 	// GET /api/v1/offers/recent
@@ -132,6 +152,15 @@ type Handler interface {
 	//
 	// GET /api/v1/promocodes
 	ListPromoCodes(ctx context.Context, params ListPromoCodesParams) (ListPromoCodesRes, error)
+	// ListPublicCheckMerchants implements listPublicCheckMerchants operation.
+	//
+	// Публичный список магазинов, для которых доступна
+	// онлайн-проверка промокодов на Checker Farm (пересечение
+	// видимых неархивных магазинов с живыми capabilities фермы).
+	// Read-only, не создаёт pc_guest.
+	//
+	// GET /api/v1/checks/merchants
+	ListPublicCheckMerchants(ctx context.Context) (ListPublicCheckMerchantsRes, error)
 	// PublishAdminSubmission implements publishAdminSubmission operation.
 	//
 	// Опубликовать заявку в каталог (создаёт promo_codes и запись

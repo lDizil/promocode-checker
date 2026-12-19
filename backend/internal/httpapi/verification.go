@@ -18,6 +18,9 @@ type Verification interface {
 	StartOfferCheck(ctx context.Context, input verification.StartOfferCheckInput) (verification.CheckOutcomeView, error)
 	GetCheck(ctx context.Context, checkID uuid.UUID, refresh bool) (verification.CheckOutcomeView, error)
 	CancelCheck(ctx context.Context, checkID uuid.UUID) (verification.CheckOutcomeView, error)
+	ListPublicCheckMerchants(ctx context.Context) (verification.PublicCheckMerchantsView, error)
+	StartPublicCheck(ctx context.Context, input verification.StartPublicCheckInput) (verification.PublicCheckView, error)
+	GetPublicCheck(ctx context.Context, checkID uuid.UUID) (verification.PublicCheckView, error)
 }
 
 var _ Verification = (*verification.Orchestrator)(nil)

@@ -68,6 +68,17 @@ var (
 	FeedbackSessionHourlyPolicy     = Policy{Name: "feedback_session_1h", Limit: 10, Window: time.Hour, Burst: 5}
 	FeedbackSessionDailyPolicy      = Policy{Name: "feedback_session_24h", Limit: 30, Window: 24 * time.Hour, Burst: 30}
 	FeedbackOfferSessionDailyPolicy = Policy{Name: "feedback_offer_session_24h", Limit: 3, Window: 24 * time.Hour, Burst: 3}
+	CheckSessionHourlyPolicy        = Policy{Name: "check_session_1h", Limit: 5, Window: time.Hour, Burst: 2}
+	CheckSessionDailyPolicy         = Policy{Name: "check_session_24h", Limit: 15, Window: 24 * time.Hour, Burst: 15}
+	CheckIPHourlyPolicy             = Policy{Name: "check_ip_1h", Limit: 8, Window: time.Hour, Burst: 2}
+	CheckIPDailyPolicy              = Policy{Name: "check_ip_24h", Limit: 20, Window: 24 * time.Hour, Burst: 20}
+	CheckSubnetHourlyPolicy         = Policy{Name: "check_subnet_1h", Limit: 30, Window: time.Hour, Burst: 30}
+	CheckFarmGlobalPolicy           = Policy{Name: "check_farm_global_1m", Limit: 30, Window: time.Minute, Burst: 30}
+	CheckGuestActivePolicy          = Policy{Name: "check_guest_active", Limit: 2, Window: time.Minute, Burst: 2}
+	CheckGlobalActivePolicy         = Policy{Name: "check_global_active", Limit: 100, Window: time.Minute, Burst: 100}
+	CheckStatusSessionPolicy        = Policy{Name: "check_status_session_1m", Limit: 30, Window: time.Minute, Burst: 10}
+	CheckStatusIPPolicy             = Policy{Name: "check_status_ip_1m", Limit: 60, Window: time.Minute, Burst: 15}
+	CheckStatusSubnetPolicy         = Policy{Name: "check_status_subnet_1m", Limit: 300, Window: time.Minute, Burst: 300}
 )
 
 func ValidatePolicy(p Policy) error {

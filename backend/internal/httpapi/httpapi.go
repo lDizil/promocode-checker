@@ -210,6 +210,8 @@ const (
 
 func requestTimeoutForPath(path string) time.Duration {
 	if path == "/api/v1/admin/verification/capabilities" ||
+		path == "/api/v1/checks" ||
+		path == "/api/v1/checks/merchants" ||
 		strings.HasPrefix(path, "/api/v1/admin/checks/") ||
 		(strings.HasPrefix(path, "/api/v1/admin/offers/") && strings.HasSuffix(path, "/checks/farm")) {
 		return verificationRequestTimeout
@@ -287,7 +289,14 @@ func (h *handler) enforceRoutePolicy(
 			next, allowed := h.enforceSubmissionLimits(w, r, keys)
 			return next, false, allowed
 		}
+		if routeName == oas.CreatePublicCheckOperation {
+			next, allowed := h.enforcePublicCheckLimits(w, r, keys)
+			return next, false, allowed
+		}
 		return r, false, h.allowRequest(w, r, routeName, publicPostEndpointChecks(routeName, keys))
+	}
+	if isPublicCheckStatusOperation(routeName) {
+		return r, false, h.enforcePublicCheckStatusLimits(w, r, keys)
 	}
 	if isSearchOperation(routeName, r) {
 		return r, false, h.allowRequest(w, r, routeName, searchChecks(keys))
@@ -305,6 +314,7 @@ func isBodyLimitOperation(method, routeName string) bool {
 	switch routeName {
 	case oas.CreateSubmissionOperation,
 		oas.SubmitOfferFeedbackOperation,
+		oas.CreatePublicCheckOperation,
 		oas.PublishAdminSubmissionOperation,
 		oas.RejectAdminSubmissionOperation,
 		oas.CreateAdminMerchantOperation,

@@ -81,3 +81,32 @@ func TestRunVerificationPollerStopsCleanly(t *testing.T) {
 		t.Fatal("verification poller did not stop after context cancellation")
 	}
 }
+
+func TestRunCatalogRecheckSchedulerStopsCleanly(t *testing.T) {
+	logger := slog.New(slog.DiscardHandler)
+	repo := &pollRepoStub{}
+	_, orch, err := buildVerificationOrchestrator(repo, config.FarmConfig{}, logger)
+	require.NoError(t, err)
+
+	scheduler := verification.NewRecheckScheduler(orch, verification.RecheckConfig{
+		FreshnessTTL:    24 * time.Hour,
+		BatchSize:       5,
+		MaxActiveGlobal: 20,
+		Logger:          logger,
+	})
+
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		runCatalogRecheckScheduler(ctx, scheduler, 10*time.Millisecond, logger)
+	}()
+
+	time.Sleep(35 * time.Millisecond)
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("catalog recheck scheduler did not stop after context cancellation")
+	}
+}

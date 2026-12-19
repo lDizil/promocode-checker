@@ -222,8 +222,13 @@ func TestBuiltinFeedbackPoliciesAreValid(t *testing.T) {
 		GuestEndpointIPPolicy, GuestEndpointSubnetPolicy,
 		GuestCreateIPHourlyPolicy, GuestCreateIPDailyPolicy, GuestCreateSubnetHourlyPolicy, GuestCreateGlobalPolicy,
 		AuthFailIPPolicy,
+		SubmissionSessionHourlyPolicy, SubmissionSessionDailyPolicy, SubmissionIPHourlyPolicy, SubmissionIPDailyPolicy,
+		SubmissionSubnetHourlyPolicy, SubmissionGlobalHourlyPolicy,
 		FeedbackIPPolicy, FeedbackSubnetPolicy, FeedbackOfferIPPolicy, FeedbackOfferSubnetPolicy,
 		FeedbackSessionHourlyPolicy, FeedbackSessionDailyPolicy, FeedbackOfferSessionDailyPolicy,
+		CheckSessionHourlyPolicy, CheckSessionDailyPolicy, CheckIPHourlyPolicy, CheckIPDailyPolicy,
+		CheckSubnetHourlyPolicy, CheckFarmGlobalPolicy, CheckGuestActivePolicy, CheckGlobalActivePolicy,
+		CheckStatusSessionPolicy, CheckStatusIPPolicy, CheckStatusSubnetPolicy,
 	}
 	for _, p := range policies {
 		require.NoError(t, ValidatePolicy(p))
