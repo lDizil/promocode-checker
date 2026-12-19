@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
 	"time"
 
@@ -252,8 +253,9 @@ func TestEndToEndControlPlaneFlow(t *testing.T) {
 	assert.False(t, caps.Merchants[0].Available)
 	assert.Equal(t, "yandex-lavka", caps.Merchants[1].MerchantSlug)
 	assert.True(t, caps.Merchants[1].Available)
+	assert.Equal(t, []string{"web"}, caps.Merchants[1].Platforms)
 	assert.Equal(t, 1, caps.Merchants[1].HealthySessions)
-	assert.Equal(t, 2, caps.Merchants[1].OnlineSlots)
+	assert.Equal(t, 1, caps.Merchants[1].OnlineSlots)
 	assert.Equal(t, []string{"new"}, caps.Merchants[1].CustomerTypes)
 	assert.Equal(t, []string{"RU-MOW"}, caps.Merchants[1].Regions)
 
@@ -605,4 +607,298 @@ func TestAdminCRUDEndpointsAndValidation(t *testing.T) {
 
 	code, _, _ = doJSONRequest(t, http.MethodDelete, stack.httpSrv.URL+"/admin/v1/sessions/"+sess.ID.String(), testAdminToken, nil)
 	assert.Equal(t, http.StatusNoContent, code)
+}
+
+func TestReviewRegressionSuite(t *testing.T) {
+	t.Run("patch session and proxy with ready/healthy plus reset_cooldown has no duplicate SET", func(t *testing.T) {
+		stack := newTestStack(t)
+
+		code, pBody, _ := doJSONRequest(t, http.MethodPost, stack.httpSrv.URL+"/admin/v1/proxies", testAdminToken, map[string]any{
+			"label":         "reg-proxy",
+			"scheme":        "http",
+			"endpoint":      "10.0.0.50:8080",
+			"health_status": "degraded",
+		})
+		require.Equal(t, http.StatusCreated, code)
+		var proxy domain.Proxy
+		require.NoError(t, json.Unmarshal(pBody, &proxy))
+
+		code, patchedProxyBody, _ := doJSONRequest(t, http.MethodPatch, stack.httpSrv.URL+"/admin/v1/proxies/"+proxy.ID.String(), testAdminToken, map[string]any{
+			"health_status":  "healthy",
+			"reset_cooldown": true,
+		})
+		require.Equal(t, http.StatusOK, code)
+		var patchedProxy domain.Proxy
+		require.NoError(t, json.Unmarshal(patchedProxyBody, &patchedProxy))
+		assert.Equal(t, domain.ProxyHealthHealthy, patchedProxy.HealthStatus)
+		assert.Nil(t, patchedProxy.CooldownUntil)
+		assert.Equal(t, 0, patchedProxy.FailCount)
+
+		code, sBody, _ := doJSONRequest(t, http.MethodPost, stack.httpSrv.URL+"/admin/v1/sessions", testAdminToken, map[string]any{
+			"merchant_slug": "yandex-lavka",
+			"platform":      "web",
+			"account_label": "reg-sess-1",
+			"auth_state":    `{"cookies":[]}`,
+			"status":        "cooldown",
+		})
+		require.Equal(t, http.StatusCreated, code)
+		var sess domain.Session
+		require.NoError(t, json.Unmarshal(sBody, &sess))
+
+		code, patchedSessBody, _ := doJSONRequest(t, http.MethodPatch, stack.httpSrv.URL+"/admin/v1/sessions/"+sess.ID.String(), testAdminToken, map[string]any{
+			"status":         "ready",
+			"reset_cooldown": true,
+		})
+		require.Equal(t, http.StatusOK, code)
+		var patchedSess domain.Session
+		require.NoError(t, json.Unmarshal(patchedSessBody, &patchedSess))
+		assert.Equal(t, domain.SessionStatusReady, patchedSess.Status)
+		assert.Nil(t, patchedSess.CooldownUntil)
+		assert.Equal(t, 0, patchedSess.FailStreak)
+	})
+
+	t.Run("patch busy session returns 409 conflict", func(t *testing.T) {
+		stack := newTestStack(t)
+		nodeCtx := stack.nodeCtx(t.Context())
+
+		regResp, err := stack.grpcClient.RegisterNode(nodeCtx, &farmv1.RegisterNodeRequest{
+			NodeInfo: &farmv1.NodeInfo{Name: "busy-node", NodeType: "web"},
+			Devices:  []*farmv1.DeviceDescriptor{{ExternalId: "slot-1", Platform: "web"}},
+		})
+		require.NoError(t, err)
+
+		code, sBody, _ := doJSONRequest(t, http.MethodPost, stack.httpSrv.URL+"/admin/v1/sessions", testAdminToken, map[string]any{
+			"merchant_slug": "yandex-lavka",
+			"platform":      "web",
+			"account_label": "busy-sess",
+			"auth_state":    `{"cookies":[]}`,
+		})
+		require.Equal(t, http.StatusCreated, code)
+		var sess domain.Session
+		require.NoError(t, json.Unmarshal(sBody, &sess))
+
+		code, _, _ = doJSONRequest(t, http.MethodPost, stack.httpSrv.URL+"/internal/v1/checks", testConsumerToken, map[string]any{
+			"idempotency_key": "busy-check-1",
+			"merchant_slug":   "yandex-lavka",
+			"code":            "BUSY1",
+			"platform":        "web",
+		})
+		require.Equal(t, http.StatusAccepted, code)
+
+		leaseResp, err := stack.grpcClient.LeaseJob(nodeCtx, &farmv1.LeaseJobRequest{NodeId: regResp.GetNodeId()})
+		require.NoError(t, err)
+		require.True(t, leaseResp.GetHasJob())
+
+		// Mutating status or auth_state on a busy session must fail with 409 Conflict.
+		code, _, _ = doJSONRequest(t, http.MethodPatch, stack.httpSrv.URL+"/admin/v1/sessions/"+sess.ID.String(), testAdminToken, map[string]any{
+			"status": "disabled",
+		})
+		assert.Equal(t, http.StatusConflict, code)
+
+		code, _, _ = doJSONRequest(t, http.MethodPatch, stack.httpSrv.URL+"/admin/v1/sessions/"+sess.ID.String(), testAdminToken, map[string]any{
+			"auth_state": `{"cookies":[{"name":"rotated","value":"x"}]}`,
+		})
+		assert.Equal(t, http.StatusConflict, code)
+	})
+
+	t.Run("capabilities require per-platform live intersection", func(t *testing.T) {
+		stack := newTestStack(t)
+		nodeCtx := stack.nodeCtx(t.Context())
+
+		// Add a web session for yandex-lavka, but register ONLY a mobile_web slot.
+		code, _, _ := doJSONRequest(t, http.MethodPost, stack.httpSrv.URL+"/admin/v1/sessions", testAdminToken, map[string]any{
+			"merchant_slug": "yandex-lavka",
+			"platform":      "web",
+			"customer_type": "new",
+			"region":        "RU-MOW",
+			"account_label": "lavka-web-only",
+			"auth_state":    `{"cookies":[]}`,
+		})
+		require.Equal(t, http.StatusCreated, code)
+
+		_, err := stack.grpcClient.RegisterNode(nodeCtx, &farmv1.RegisterNodeRequest{
+			NodeInfo: &farmv1.NodeInfo{Name: "mobile-only-node", NodeType: "web"},
+			Devices:  []*farmv1.DeviceDescriptor{{ExternalId: "mob-1", Platform: "mobile_web"}},
+		})
+		require.NoError(t, err)
+
+		code, capsBody, _ := doJSONRequest(t, http.MethodGet, stack.httpSrv.URL+"/internal/v1/capabilities", testConsumerToken, nil)
+		require.Equal(t, http.StatusOK, code)
+		var caps domain.Capabilities
+		require.NoError(t, json.Unmarshal(capsBody, &caps))
+		lavka := findMerchantCap(t, caps, "yandex-lavka")
+		assert.False(t, lavka.Available, "web session + mobile_web slot must NOT be available")
+		assert.Empty(t, lavka.Platforms)
+		assert.Empty(t, lavka.CustomerTypes)
+		assert.Empty(t, lavka.Regions)
+
+		// Now add a web slot -> intersection becomes ["web"] and available=true (still excluding mobile_web).
+		_, err = stack.grpcClient.RegisterNode(nodeCtx, &farmv1.RegisterNodeRequest{
+			NodeInfo: &farmv1.NodeInfo{Name: "mobile-only-node", NodeType: "web"},
+			Devices: []*farmv1.DeviceDescriptor{
+				{ExternalId: "mob-1", Platform: "mobile_web"},
+				{ExternalId: "desk-1", Platform: "web"},
+			},
+		})
+		require.NoError(t, err)
+
+		code, capsBody, _ = doJSONRequest(t, http.MethodGet, stack.httpSrv.URL+"/internal/v1/capabilities", testConsumerToken, nil)
+		require.Equal(t, http.StatusOK, code)
+		require.NoError(t, json.Unmarshal(capsBody, &caps))
+		lavka = findMerchantCap(t, caps, "yandex-lavka")
+		assert.True(t, lavka.Available)
+		assert.Equal(t, []string{"web"}, lavka.Platforms)
+		assert.Equal(t, []string{"new"}, lavka.CustomerTypes)
+		assert.Equal(t, []string{"RU-MOW"}, lavka.Regions)
+		assert.Equal(t, 1, lavka.HealthySessions)
+		assert.Equal(t, 1, lavka.OnlineSlots)
+	})
+
+	t.Run("idempotency checks region and canonicalized basket_hint", func(t *testing.T) {
+		stack := newTestStack(t)
+
+		base := map[string]any{
+			"idempotency_key": "idem-region-basket",
+			"merchant_slug":   "yandex-lavka",
+			"code":            "TEST500",
+			"platform":        "web",
+			"customer_type":   "new",
+			"region":          "RU-MOW",
+			"basket_hint":     map[string]any{"min_order_minor": 150000, "currency": "RUB"},
+		}
+		code, body1, _ := doJSONRequest(t, http.MethodPost, stack.httpSrv.URL+"/internal/v1/checks", testConsumerToken, base)
+		require.Equal(t, http.StatusAccepted, code)
+
+		// Same basket_hint with reversed key order -> 202 replay.
+		sameCanonical := map[string]any{
+			"idempotency_key": "idem-region-basket",
+			"merchant_slug":   "yandex-lavka",
+			"code":            "TEST500",
+			"platform":        "web",
+			"customer_type":   "new",
+			"region":          "RU-MOW",
+			"basket_hint":     map[string]any{"currency": "RUB", "min_order_minor": 150000},
+		}
+		code, body2, _ := doJSONRequest(t, http.MethodPost, stack.httpSrv.URL+"/internal/v1/checks", testConsumerToken, sameCanonical)
+		require.Equal(t, http.StatusAccepted, code)
+		assert.JSONEq(t, string(body1), string(body2))
+
+		// Different region -> 409 idempotency_conflict.
+		diffRegion := map[string]any{
+			"idempotency_key": "idem-region-basket",
+			"merchant_slug":   "yandex-lavka",
+			"code":            "TEST500",
+			"platform":        "web",
+			"customer_type":   "new",
+			"region":          "RU-SPE",
+			"basket_hint":     map[string]any{"min_order_minor": 150000, "currency": "RUB"},
+		}
+		code, errBody, _ := doJSONRequest(t, http.MethodPost, stack.httpSrv.URL+"/internal/v1/checks", testConsumerToken, diffRegion)
+		assert.Equal(t, http.StatusConflict, code)
+		assert.Contains(t, string(errBody), `"idempotency_conflict"`)
+
+		// Different basket_hint -> 409 idempotency_conflict.
+		diffBasket := map[string]any{
+			"idempotency_key": "idem-region-basket",
+			"merchant_slug":   "yandex-lavka",
+			"code":            "TEST500",
+			"platform":        "web",
+			"customer_type":   "new",
+			"region":          "RU-MOW",
+			"basket_hint":     map[string]any{"min_order_minor": 200000, "currency": "RUB"},
+		}
+		code, errBody, _ = doJSONRequest(t, http.MethodPost, stack.httpSrv.URL+"/internal/v1/checks", testConsumerToken, diffBasket)
+		assert.Equal(t, http.StatusConflict, code)
+		assert.Contains(t, string(errBody), `"idempotency_conflict"`)
+	})
+
+	t.Run("admin patch node draining blocks new leases and active restores online", func(t *testing.T) {
+		stack := newTestStack(t)
+		nodeCtx := stack.nodeCtx(t.Context())
+
+		regResp, err := stack.grpcClient.RegisterNode(nodeCtx, &farmv1.RegisterNodeRequest{
+			NodeInfo: &farmv1.NodeInfo{Name: "drain-node", NodeType: "web"},
+			Devices:  []*farmv1.DeviceDescriptor{{ExternalId: "slot-1", Platform: "web"}},
+		})
+		require.NoError(t, err)
+
+		code, _, _ := doJSONRequest(t, http.MethodPost, stack.httpSrv.URL+"/admin/v1/sessions", testAdminToken, map[string]any{
+			"merchant_slug": "yandex-lavka",
+			"platform":      "web",
+			"account_label": "drain-sess",
+			"auth_state":    `{"cookies":[]}`,
+		})
+		require.Equal(t, http.StatusCreated, code)
+
+		code, _, _ = doJSONRequest(t, http.MethodPost, stack.httpSrv.URL+"/internal/v1/checks", testConsumerToken, map[string]any{
+			"idempotency_key": "drain-check-1",
+			"merchant_slug":   "yandex-lavka",
+			"code":            "DRAIN1",
+			"platform":        "web",
+		})
+		require.Equal(t, http.StatusAccepted, code)
+
+		// Drain node via Admin API.
+		code, nodeBody, _ := doJSONRequest(t, http.MethodPatch, stack.httpSrv.URL+"/admin/v1/nodes/"+regResp.GetNodeId(), testAdminToken, map[string]any{
+			"status": "draining",
+		})
+		require.Equal(t, http.StatusOK, code)
+		var drained domain.Node
+		require.NoError(t, json.Unmarshal(nodeBody, &drained))
+		assert.Equal(t, domain.NodeStatusDraining, drained.Status)
+
+		// Draining node must not lease new jobs.
+		leaseResp, err := stack.grpcClient.LeaseJob(nodeCtx, &farmv1.LeaseJobRequest{NodeId: regResp.GetNodeId()})
+		require.NoError(t, err)
+		assert.False(t, leaseResp.GetHasJob())
+
+		// Restore node via status="active" (mapped to "online") -> leasing succeeds.
+		code, onlineBody, _ := doJSONRequest(t, http.MethodPatch, stack.httpSrv.URL+"/admin/v1/nodes/"+regResp.GetNodeId(), testAdminToken, map[string]any{
+			"status": "active",
+		})
+		require.Equal(t, http.StatusOK, code)
+		var restored domain.Node
+		require.NoError(t, json.Unmarshal(onlineBody, &restored))
+		assert.Equal(t, domain.NodeStatusOnline, restored.Status)
+
+		leaseResp, err = stack.grpcClient.LeaseJob(nodeCtx, &farmv1.LeaseJobRequest{NodeId: regResp.GetNodeId()})
+		require.NoError(t, err)
+		assert.True(t, leaseResp.GetHasJob())
+	})
+
+	t.Run("concurrent first-time PUT adapter succeeds without 23505", func(t *testing.T) {
+		stack := newTestStack(t)
+
+		const workers = 6
+		codesCh := make(chan int, workers)
+		var wg sync.WaitGroup
+		for range workers {
+			wg.Go(func() {
+				statusCode, _, _ := doJSONRequest(t, http.MethodPut, stack.httpSrv.URL+"/admin/v1/adapters/samokat", testAdminToken, map[string]any{
+					"display_name": "Самокат",
+					"platforms":    []string{"web", "app"},
+					"enabled":      true,
+					"max_rps":      0.25,
+				})
+				codesCh <- statusCode
+			})
+		}
+		wg.Wait()
+		close(codesCh)
+
+		for c := range codesCh {
+			assert.Equal(t, http.StatusOK, c)
+		}
+	})
+}
+
+func findMerchantCap(t *testing.T, caps domain.Capabilities, slug string) domain.MerchantCapability {
+	t.Helper()
+	for i := range caps.Merchants {
+		if caps.Merchants[i].MerchantSlug == slug {
+			return caps.Merchants[i]
+		}
+	}
+	t.Fatalf("merchant capability %q not found", slug)
+	return domain.MerchantCapability{}
 }

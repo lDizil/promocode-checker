@@ -32,6 +32,27 @@ func (s *Server) handleListNodes(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, listEnvelope[domain.Node]{Items: nodes})
 }
 
+type patchNodeRequest struct {
+	Status string `json:"status"`
+}
+
+func (s *Server) handlePatchNode(w http.ResponseWriter, r *http.Request) {
+	handlePatchByUUID(s, w, r, defaultBodyLimitBytes, validatePatchNode, s.store.UpdateNodeStatus)
+}
+
+func validatePatchNode(req patchNodeRequest) (string, error) {
+	st := strings.TrimSpace(req.Status)
+	if st == "active" {
+		st = domain.NodeStatusOnline
+	}
+	switch st {
+	case domain.NodeStatusOnline, domain.NodeStatusDraining, domain.NodeStatusOffline:
+		return st, nil
+	default:
+		return "", domain.InvalidInput("status must be online (or active), draining, or offline")
+	}
+}
+
 func (s *Server) handleListDevices(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	var filter domain.DeviceFilter
@@ -78,28 +99,15 @@ type patchDeviceRequest struct {
 }
 
 func (s *Server) handlePatchDevice(w http.ResponseWriter, r *http.Request) {
-	id, err := parseUUIDParam(r.PathValue("id"), "id")
-	if err != nil {
-		s.writeDomainError(w, r, err)
-		return
-	}
-	var req patchDeviceRequest
-	if decErr := decodeJSONBody(w, r, defaultBodyLimitBytes, &req); decErr != nil {
-		s.writeDomainError(w, r, decErr)
-		return
-	}
+	handlePatchByUUID(s, w, r, defaultBodyLimitBytes, validatePatchDevice, s.store.UpdateDeviceRotation)
+}
+
+func validatePatchDevice(req patchDeviceRequest) (string, error) {
 	rot := strings.TrimSpace(req.RotationStatus)
 	if !domain.IsValidRotationStatus(rot) {
-		s.writeDomainError(w, r, domain.InvalidInput("rotation_status must be active, draining, or disabled"))
-		return
+		return "", domain.InvalidInput("rotation_status must be active, draining, or disabled")
 	}
-
-	dev, err := s.store.UpdateDeviceRotation(r.Context(), id, rot)
-	if err != nil {
-		s.writeDomainError(w, r, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, dev)
+	return rot, nil
 }
 
 func (s *Server) handleListSessions(w http.ResponseWriter, r *http.Request) {

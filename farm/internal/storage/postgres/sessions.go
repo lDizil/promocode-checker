@@ -48,12 +48,12 @@ func (s *Store) ListSessions(ctx context.Context, filter domain.SessionFilter) (
 	sessions := make([]domain.Session, 0)
 	for rows.Next() {
 		var sess domain.Session
-		if err := rows.Scan(
+		if scanErr := rows.Scan(
 			&sess.ID, &sess.MerchantSlug, &sess.Platform, &sess.CustomerType, &sess.Region, &sess.AccountLabel,
 			&sess.HasAuthState, &sess.ProxyID, &sess.Status, &sess.CooldownUntil, &sess.LastUsedAt,
 			&sess.FailStreak, &sess.Notes, &sess.CreatedAt, &sess.UpdatedAt,
-		); err != nil {
-			return nil, wrapQueryErr("scan session", err)
+		); scanErr != nil {
+			return nil, wrapQueryErr("scan session", scanErr)
 		}
 		sessions = append(sessions, sess)
 	}
@@ -94,8 +94,53 @@ func (s *Store) CreateSession(ctx context.Context, input domain.CreateSessionInp
 }
 
 func (s *Store) UpdateSession(ctx context.Context, id uuid.UUID, input domain.UpdateSessionInput) (domain.Session, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return domain.Session{}, wrapQueryErr("begin update session tx", err)
+	}
+	defer rollbackQuietly(ctx, tx)
+
+	var currentStatus string
+	err = tx.QueryRow(ctx, `SELECT status FROM sessions WHERE id = $1 FOR UPDATE`, id).Scan(&currentStatus)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.Session{}, domain.ErrNotFound
+	}
+	if err != nil {
+		return domain.Session{}, wrapQueryErr("lock session for update", err)
+	}
+	if currentStatus == domain.SessionStatusBusy && mutatesLeasedSession(input) {
+		return domain.Session{}, domain.ErrConflict
+	}
+
+	query, args := buildUpdateSessionQuery(id, input, s.now())
+	var sess domain.Session
+	err = tx.QueryRow(ctx, query, args...).Scan(
+		&sess.ID, &sess.MerchantSlug, &sess.Platform, &sess.CustomerType, &sess.Region, &sess.AccountLabel,
+		&sess.HasAuthState, &sess.ProxyID, &sess.Status, &sess.CooldownUntil, &sess.LastUsedAt,
+		&sess.FailStreak, &sess.Notes, &sess.CreatedAt, &sess.UpdatedAt,
+	)
+	if isPGCode(err, pgErrForeignKeyViolation) {
+		return domain.Session{}, domain.InvalidInput("unknown proxy_id")
+	}
+	if err != nil {
+		return domain.Session{}, wrapQueryErr("update session", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return domain.Session{}, wrapQueryErr("commit update session tx", err)
+	}
+	return sess, nil
+}
+
+func mutatesLeasedSession(input domain.UpdateSessionInput) bool {
+	return input.Status != nil ||
+		input.ResetCooldown ||
+		input.CooldownUntilSet ||
+		input.ProxyIDSet ||
+		len(input.AuthStateEncrypted) > 0
+}
+
+func buildUpdateSessionQuery(id uuid.UUID, input domain.UpdateSessionInput, now any) (query string, args []any) {
 	var sets []string
-	var args []any
 	addArg := func(v any) int {
 		args = append(args, v)
 		return len(args)
@@ -103,18 +148,17 @@ func (s *Store) UpdateSession(ctx context.Context, id uuid.UUID, input domain.Up
 
 	if input.Status != nil {
 		sets = append(sets, fmt.Sprintf("status = $%d", addArg(*input.Status)))
-		if *input.Status == domain.SessionStatusReady {
-			sets = append(sets, "cooldown_until = NULL", "fail_streak = 0")
-		}
+	} else if input.ResetCooldown {
+		sets = append(sets, "status = CASE WHEN status = 'cooldown' THEN 'ready' ELSE status END")
 	}
-	if input.ResetCooldown {
+
+	clearCooldown := input.ResetCooldown || (input.Status != nil && *input.Status == domain.SessionStatusReady)
+	if clearCooldown {
 		sets = append(sets, "cooldown_until = NULL", "fail_streak = 0")
-		if input.Status == nil {
-			sets = append(sets, "status = CASE WHEN status = 'cooldown' THEN 'ready' ELSE status END")
-		}
 	} else if input.CooldownUntilSet {
 		sets = append(sets, fmt.Sprintf("cooldown_until = $%d", addArg(input.CooldownUntil)))
 	}
+
 	if input.ProxyIDSet {
 		sets = append(sets, fmt.Sprintf("proxy_id = $%d", addArg(input.ProxyID)))
 	}
@@ -125,10 +169,10 @@ func (s *Store) UpdateSession(ctx context.Context, id uuid.UUID, input domain.Up
 		sets = append(sets, fmt.Sprintf("auth_state_encrypted = $%d", addArg(input.AuthStateEncrypted)))
 	}
 
-	sets = append(sets, fmt.Sprintf("updated_at = $%d", addArg(s.now())))
+	sets = append(sets, fmt.Sprintf("updated_at = $%d", addArg(now)))
 	idArg := addArg(id)
 
-	query := fmt.Sprintf(`
+	query = fmt.Sprintf(`
 		UPDATE sessions
 		SET %s
 		WHERE id = $%d
@@ -136,23 +180,7 @@ func (s *Store) UpdateSession(ctx context.Context, id uuid.UUID, input domain.Up
 		          (octet_length(auth_state_encrypted) > 0) AS has_auth_state,
 		          proxy_id, status, cooldown_until, last_used_at, fail_streak, notes, created_at, updated_at
 	`, strings.Join(sets, ", "), idArg)
-
-	var sess domain.Session
-	err := s.pool.QueryRow(ctx, query, args...).Scan(
-		&sess.ID, &sess.MerchantSlug, &sess.Platform, &sess.CustomerType, &sess.Region, &sess.AccountLabel,
-		&sess.HasAuthState, &sess.ProxyID, &sess.Status, &sess.CooldownUntil, &sess.LastUsedAt,
-		&sess.FailStreak, &sess.Notes, &sess.CreatedAt, &sess.UpdatedAt,
-	)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return domain.Session{}, domain.ErrNotFound
-	}
-	if isPGCode(err, pgErrForeignKeyViolation) {
-		return domain.Session{}, domain.InvalidInput("unknown proxy_id")
-	}
-	if err != nil {
-		return domain.Session{}, wrapQueryErr("update session", err)
-	}
-	return sess, nil
+	return query, args
 }
 
 func (s *Store) DeleteSession(ctx context.Context, id uuid.UUID) error {

@@ -205,6 +205,17 @@ func IsCircuitTrippingReason(reason string) bool {
 	}
 }
 
+// EffectiveCircuitState resolves an open circuit whose cooldown window has elapsed to half_open.
+func EffectiveCircuitState(state string, openUntil *time.Time, now time.Time) (effectiveState string, blocked bool) {
+	if state != CircuitOpen {
+		return state, false
+	}
+	if openUntil != nil && !openUntil.After(now) {
+		return CircuitHalfOpen, false
+	}
+	return CircuitOpen, true
+}
+
 type Node struct {
 	ID              uuid.UUID       `json:"id"`
 	Name            string          `json:"name"`

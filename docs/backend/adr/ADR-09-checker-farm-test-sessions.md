@@ -62,7 +62,7 @@
 
 - Первичное развёртывание и демонстрация выполняются на едином демонстрационном/тестовом стенде **`https://promocode-test.graypier.xyz`** (`exit-1`).
 - Порядок внедрения:
-  1. **Фаза 4a (`BR-824`):** `Checker Farm Control Plane` (Go, `Farm DB`, Consumer & Admin REST API, Dispatcher/Circuit Breaker, Protobuf + gRPC Server) и `Verification Orchestrator` + `FarmClient` в `Core Service`.
+  1. **Фаза 4a (`BR-824` + `BR-823`):** `Checker Farm Control Plane` (Go, `Farm DB`, Consumer & Admin REST API, Dispatcher/Circuit Breaker, Protobuf + gRPC Server — `BR-824`) и `Verification Orchestrator` + `FarmClient` в `Core Service` (`BR-823`).
   2. **Фаза 4b:** `Web Runner Node` (Playwright Desktop Web + Mobile Web) с адаптерами пилотных магазинов **`yandex-lavka`** и **`kuper`**, запуск проверок сначала из админки и контрольная проверка по набору `BR-789`.
   3. **Фаза 5:** открытие публичной проверки «Проверить код» для магазинов с доступным адаптером, плановые перепроверки, затем подключение `Android Runner Node` (`ADB + UiAutomator2`) для `app-only` магазинов (`Самокат`, `Магнит`, `Пятёрочка`).
 

@@ -36,10 +36,6 @@ func (s *Store) WithClock(now func() time.Time) *Store {
 	return s
 }
 
-func (s *Store) Pool() *pgxpool.Pool {
-	return s.pool
-}
-
 func isPGCode(err error, code string) bool {
 	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok {
 		return pgErr.Code == code

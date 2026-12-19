@@ -229,6 +229,76 @@ func (s *Store) ListDevices(ctx context.Context, filter domain.DeviceFilter) ([]
 	return scanDevices(rows)
 }
 
+func (s *Store) UpdateNodeStatus(ctx context.Context, id uuid.UUID, status string) (domain.Node, error) {
+	now := s.now()
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return domain.Node{}, wrapQueryErr("begin update node status tx", err)
+	}
+	defer rollbackQuietly(ctx, tx)
+
+	var node domain.Node
+	err = tx.QueryRow(ctx, `
+		UPDATE nodes
+		SET status = $2,
+		    updated_at = $3
+		WHERE id = $1
+		RETURNING id, name, node_type, status, version, metadata, last_heartbeat_at, created_at, updated_at
+	`, id, status, now).Scan(
+		&node.ID, &node.Name, &node.NodeType, &node.Status, &node.Version,
+		&node.Metadata, &node.LastHeartbeatAt, &node.CreatedAt, &node.UpdatedAt,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.Node{}, domain.ErrNotFound
+	}
+	if err != nil {
+		return domain.Node{}, wrapQueryErr("update node status", err)
+	}
+
+	if status == domain.NodeStatusOffline {
+		if _, execErr := tx.Exec(ctx, `
+			UPDATE devices
+			SET slot_status = 'offline',
+			    updated_at = $2
+			WHERE node_id = $1 AND slot_status <> 'offline'
+		`, id, now); execErr != nil {
+			return domain.Node{}, wrapQueryErr("mark node devices offline", execErr)
+		}
+	}
+
+	rows, err := tx.Query(ctx, `
+		SELECT id, node_id, external_id, platform, is_physical, os_version, installed_apps,
+		       slot_status, rotation_status, battery_pct, temp_c, last_heartbeat_at, created_at, updated_at
+		FROM devices
+		WHERE node_id = $1
+		ORDER BY external_id ASC
+	`, id)
+	if err != nil {
+		return domain.Node{}, wrapQueryErr("select updated node devices", err)
+	}
+	devices, err := scanDevices(rows)
+	rows.Close()
+	if err != nil {
+		return domain.Node{}, err
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return domain.Node{}, wrapQueryErr("commit update node status tx", err)
+	}
+
+	node.Devices = devices
+	node.DeviceCount = len(devices)
+	for i := range devices {
+		if devices[i].RotationStatus == domain.RotationActive {
+			node.ActiveDevices++
+		}
+		if devices[i].SlotStatus == domain.SlotStatusBusy {
+			node.BusyDevices++
+		}
+	}
+	return node, nil
+}
+
 func (s *Store) UpdateDeviceRotation(ctx context.Context, id uuid.UUID, rotationStatus string) (domain.Device, error) {
 	var dev domain.Device
 	err := s.pool.QueryRow(ctx, `

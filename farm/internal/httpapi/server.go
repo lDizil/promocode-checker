@@ -27,6 +27,7 @@ type Store interface {
 	CancelCheck(ctx context.Context, id uuid.UUID) (domain.FarmJob, error)
 
 	ListNodes(ctx context.Context) ([]domain.Node, error)
+	UpdateNodeStatus(ctx context.Context, id uuid.UUID, status string) (domain.Node, error)
 	ListDevices(ctx context.Context, filter domain.DeviceFilter) ([]domain.Device, error)
 	UpdateDeviceRotation(ctx context.Context, id uuid.UUID, rotationStatus string) (domain.Device, error)
 
@@ -119,6 +120,7 @@ func (s *Server) registerRoutes() {
 
 	// Farm Admin REST API (for operators)
 	s.mux.HandleFunc("GET /admin/v1/nodes", admin(s.handleListNodes))
+	s.mux.HandleFunc("PATCH /admin/v1/nodes/{id}", admin(s.handlePatchNode))
 	s.mux.HandleFunc("GET /admin/v1/devices", admin(s.handleListDevices))
 	s.mux.HandleFunc("PATCH /admin/v1/devices/{id}", admin(s.handlePatchDevice))
 

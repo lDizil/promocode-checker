@@ -497,3 +497,143 @@ func TestReaperReclaimsLeasesCooldownsAndStaleNodes(t *testing.T) {
 	require.Len(t, nodes[0].Devices, 1)
 	assert.Equal(t, domain.SlotStatusOffline, nodes[0].Devices[0].SlotStatus)
 }
+
+func TestReaperTimeoutsTripAndReopenCircuitBreaker(t *testing.T) {
+	store, disp, cipher, clk := setupEnv(t)
+	ctx := t.Context()
+
+	threshold := 1
+	cooldown := 120
+	maxRPS := 10.0
+	_, err := store.UpsertAdapter(ctx, domain.UpsertAdapterInput{
+		MerchantSlug:            "yandex-lavka",
+		MaxRPS:                  &maxRPS,
+		CooldownSec:             &cooldown,
+		CircuitFailureThreshold: &threshold,
+	})
+	require.NoError(t, err)
+
+	nodeRes, err := store.RegisterNode(ctx, domain.RegisterNodeInput{
+		Name:     "web-reaper-cb",
+		NodeType: domain.NodeTypeWeb,
+		Devices:  []domain.RegisterDeviceInput{{ExternalID: "slot-1", Platform: domain.PlatformWeb}},
+	})
+	require.NoError(t, err)
+
+	enc, err := cipher.Encrypt([]byte(`{"cookies":[]}`))
+	require.NoError(t, err)
+	_, err = store.CreateSession(ctx, domain.CreateSessionInput{
+		MerchantSlug:       "yandex-lavka",
+		Platform:           domain.PlatformWeb,
+		CustomerType:       domain.CustomerTypeAll,
+		Region:             "RU-MOW",
+		AccountLabel:       "cb-reap-sess",
+		AuthStateEncrypted: enc,
+		Status:             domain.SessionStatusReady,
+	})
+	require.NoError(t, err)
+
+	exhaustJobViaTimeout := func(key string) {
+		j, cErr := store.CreateCheck(ctx, domain.CreateCheckInput{
+			IdempotencyKey: key,
+			MerchantSlug:   "yandex-lavka",
+			Code:           "TIMEOUT",
+			Platform:       domain.PlatformWeb,
+			CustomerType:   domain.CustomerTypeAll,
+			Region:         "RU-MOW",
+			Priority:       domain.PriorityAdmin,
+			TimeoutSec:     20,
+		})
+		require.NoError(t, cErr)
+
+		// Attempt 1 expires -> requeued (still closed or half_open until final timeout).
+		lease, leased, lErr := disp.LeaseJob(ctx, nodeRes.Node.ID, nil)
+		require.NoError(t, lErr)
+		require.True(t, leased)
+		assert.Equal(t, j.ID, lease.JobID)
+
+		clk.Advance(25 * time.Second)
+		_, hbErr := store.RecordHeartbeat(ctx, nodeRes.Node.ID, []domain.HeartbeatDeviceInput{
+			{ExternalID: "slot-1", SlotStatus: domain.SlotStatusBusy},
+		})
+		require.NoError(t, hbErr)
+		clk.Advance(15 * time.Second) // total +40s > 20s+15s lease
+
+		sum, mErr := disp.RunMaintenanceTick(ctx)
+		require.NoError(t, mErr)
+		assert.Equal(t, 1, sum.RequeuedJobs)
+
+		// Release session cooldown (60s) while keeping node alive.
+		clk.Advance(35 * time.Second)
+		_, hbErr = store.RecordHeartbeat(ctx, nodeRes.Node.ID, []domain.HeartbeatDeviceInput{
+			{ExternalID: "slot-1", SlotStatus: domain.SlotStatusIdle},
+		})
+		require.NoError(t, hbErr)
+		clk.Advance(30 * time.Second)
+		sum, mErr = disp.RunMaintenanceTick(ctx)
+		require.NoError(t, mErr)
+		assert.Equal(t, 1, sum.ReleasedSessions)
+
+		// Attempt 2 expires -> finalized as timeout -> trips circuit breaker!
+		lease, leased, lErr = disp.LeaseJob(ctx, nodeRes.Node.ID, nil)
+		require.NoError(t, lErr)
+		require.True(t, leased)
+		assert.Equal(t, j.ID, lease.JobID)
+
+		clk.Advance(25 * time.Second)
+		_, hbErr = store.RecordHeartbeat(ctx, nodeRes.Node.ID, []domain.HeartbeatDeviceInput{
+			{ExternalID: "slot-1", SlotStatus: domain.SlotStatusBusy},
+		})
+		require.NoError(t, hbErr)
+		clk.Advance(15 * time.Second)
+
+		sum, mErr = disp.RunMaintenanceTick(ctx)
+		require.NoError(t, mErr)
+		assert.Equal(t, 1, sum.TimedOutJobs)
+	}
+
+	getLavkaAdapter := func() domain.Adapter {
+		adapters, aErr := store.ListAdapters(ctx)
+		require.NoError(t, aErr)
+		for i := range adapters {
+			if adapters[i].MerchantSlug == "yandex-lavka" {
+				return adapters[i]
+			}
+		}
+		t.Fatalf("yandex-lavka adapter not found")
+		return domain.Adapter{}
+	}
+
+	// Phase 1: closed -> open via reaper timeout (threshold=1).
+	exhaustJobViaTimeout("reaper-cb-1")
+	a := getLavkaAdapter()
+	assert.Equal(t, domain.CircuitOpen, a.CircuitState)
+	assert.Equal(t, 1, a.CircuitFailures)
+	require.NotNil(t, a.CircuitOpenUntil)
+
+	// Phase 2: advance past cooldown (120s) + keep node alive -> session ready, adapter enters half_open on probe lease.
+	for range 4 {
+		clk.Advance(32 * time.Second)
+		_, err = store.RecordHeartbeat(ctx, nodeRes.Node.ID, []domain.HeartbeatDeviceInput{
+			{ExternalID: "slot-1", SlotStatus: domain.SlotStatusIdle},
+		})
+		require.NoError(t, err)
+	}
+	_, err = disp.RunMaintenanceTick(ctx)
+	require.NoError(t, err)
+
+	// Raise threshold so reopening proves half_open single-failure rule specifically.
+	highThreshold := 10
+	_, err = store.UpsertAdapter(ctx, domain.UpsertAdapterInput{
+		MerchantSlug:            "yandex-lavka",
+		CircuitFailureThreshold: &highThreshold,
+	})
+	require.NoError(t, err)
+
+	// Probe job leased in half_open -> expires on max_attempts -> immediately reopens circuit!
+	exhaustJobViaTimeout("reaper-cb-half-open")
+	a = getLavkaAdapter()
+	assert.Equal(t, domain.CircuitOpen, a.CircuitState)
+	assert.Equal(t, 2, a.CircuitFailures)
+	require.NotNil(t, a.CircuitOpenUntil)
+}

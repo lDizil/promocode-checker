@@ -1,7 +1,9 @@
 package postgres
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -273,10 +275,42 @@ func verifyIdempotencyMatch(existing domain.FarmJob, input domain.CreateCheckInp
 	if existing.MerchantSlug != input.MerchantSlug ||
 		existing.Code != input.Code ||
 		existing.Platform != input.Platform ||
-		existing.CustomerType != input.CustomerType {
+		existing.CustomerType != input.CustomerType ||
+		existing.Region != input.Region ||
+		!canonicalJSONEqual(existing.BasketHint, input.BasketHint) {
 		return domain.ErrIdempotencyConflict
 	}
 	return nil
+}
+
+func canonicalJSONEqual(a, b json.RawMessage) bool {
+	ta := bytes.TrimSpace(a)
+	tb := bytes.TrimSpace(b)
+	emptyA := len(ta) == 0 || bytes.Equal(ta, []byte("null"))
+	emptyB := len(tb) == 0 || bytes.Equal(tb, []byte("null"))
+	if emptyA && emptyB {
+		return true
+	}
+	if emptyA != emptyB {
+		return false
+	}
+
+	ca, errA := canonicalizeJSON(ta)
+	cb, errB := canonicalizeJSON(tb)
+	if errA != nil || errB != nil {
+		return bytes.Equal(ta, tb)
+	}
+	return bytes.Equal(ca, cb)
+}
+
+func canonicalizeJSON(raw []byte) ([]byte, error) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var v any
+	if err := dec.Decode(&v); err != nil {
+		return nil, err
+	}
+	return json.Marshal(v)
 }
 
 func ensureAdapterSupports(ctx context.Context, tx pgx.Tx, merchantSlug, platform string) error {

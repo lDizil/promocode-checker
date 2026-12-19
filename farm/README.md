@@ -14,7 +14,7 @@
   - `GET /internal/v1/checks/{job_id}`
   - `POST /internal/v1/checks/{job_id}/cancel`
 - **Farm Admin REST API (`/admin/v1/*`)** — авторизация `Authorization: Bearer <FARM_ADMIN_TOKEN>`:
-  - `GET /admin/v1/nodes`
+  - `GET /admin/v1/nodes`, `PATCH /admin/v1/nodes/{id}`
   - `GET /admin/v1/devices`, `PATCH /admin/v1/devices/{id}`
   - `GET /admin/v1/sessions`, `POST /admin/v1/sessions`, `PATCH /admin/v1/sessions/{id}`, `DELETE /admin/v1/sessions/{id}`
   - `GET /admin/v1/proxies`, `POST /admin/v1/proxies`, `PATCH /admin/v1/proxies/{id}`, `DELETE /admin/v1/proxies/{id}`

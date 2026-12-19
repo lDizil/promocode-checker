@@ -88,11 +88,9 @@ func (s *Store) UpdateProxy(ctx context.Context, id uuid.UUID, input domain.Upda
 	}
 	if input.HealthStatus != nil {
 		sets = append(sets, fmt.Sprintf("health_status = $%d", addArg(*input.HealthStatus)))
-		if *input.HealthStatus == domain.ProxyHealthHealthy {
-			sets = append(sets, "fail_count = 0", "cooldown_until = NULL")
-		}
 	}
-	if input.ResetCooldown {
+	clearCooldown := input.ResetCooldown || (input.HealthStatus != nil && *input.HealthStatus == domain.ProxyHealthHealthy)
+	if clearCooldown {
 		sets = append(sets, "cooldown_until = NULL", "fail_count = 0")
 	} else if input.CooldownUntilSet {
 		sets = append(sets, fmt.Sprintf("cooldown_until = $%d", addArg(input.CooldownUntil)))

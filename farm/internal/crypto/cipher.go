@@ -74,15 +74,6 @@ func NewCipher(key []byte) (*Cipher, error) {
 	return &Cipher{aead: aead}, nil
 }
 
-// NewCipherFromString parses an encoded key string and constructs a Cipher.
-func NewCipherFromString(raw string) (*Cipher, error) {
-	key, err := ParseKey(raw)
-	if err != nil {
-		return nil, err
-	}
-	return NewCipher(key)
-}
-
 // Encrypt seals plaintext into [version(1) || nonce(12) || ciphertext+tag].
 func (c *Cipher) Encrypt(plaintext []byte) ([]byte, error) {
 	if len(plaintext) == 0 {
