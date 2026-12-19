@@ -319,8 +319,10 @@ func TestStartAdminOfferFarmCheckDomainErrorMapping(t *testing.T) {
 		{"invalid input", fmt.Errorf("%w: non-promo", verification.ErrInvalidInput), http.StatusBadRequest, "invalid input"},
 		{"not found", verification.ErrNotFound, http.StatusNotFound, "not found"},
 		{"merchant archived", verification.ErrMerchantArchived, http.StatusConflict, "merchant is archived"},
-		{"verification disabled", verification.ErrVerificationDisabled, http.StatusConflict, catalog.VerificationUnavailableMessage},
+		{"merchant not configured", verification.ErrMerchantNotConfigured, http.StatusUnprocessableEntity, "merchant is not configured for farm verification"},
+		{"verification disabled", verification.ErrVerificationDisabled, http.StatusServiceUnavailable, catalog.VerificationUnavailableMessage},
 		{"personal code forbidden", verification.ErrPersonalCodeForbidden, http.StatusConflict, "personal or one-time promo codes cannot be verified automatically"},
+		{"conflict", verification.ErrConflict, http.StatusConflict, "verification check conflict"},
 		{"farm disabled", verification.ErrFarmDisabled, http.StatusServiceUnavailable, "checker farm is disabled"},
 		{"adapter unavailable", verification.ErrAdapterUnavailable, http.StatusServiceUnavailable, "checker farm adapter is unavailable"},
 	}
@@ -753,4 +755,98 @@ func TestVerificationHTTPFlowWithPostgresAndMockFarm(t *testing.T) {
 	pubOfferAfterCancel := getJSON[oas.Offer](t, h, "/api/v1/offers/"+createdOffer.ID.String(), http.StatusOK)
 	assert.Equal(t, oas.CheckStatusApplied, pubOfferAfterCancel.Verification.CheckStatus.Value)
 	assert.Equal(t, 88, pubOfferAfterCancel.Verification.Score.Value)
+
+	// 8. Disabling auto_check on merchant makes POST /checks/farm return 503 ("Проверка временно недоступна").
+	wDisable := performStaffRequest(
+		t,
+		h,
+		http.MethodPut,
+		testAdminMerchantsURL+"/"+createdMerchant.ID.String()+"/verification",
+		"Bearer "+tokens.admin,
+		strings.NewReader(`{"enabled":false}`),
+		"application/json",
+	)
+	require.Equal(t, http.StatusOK, wDisable.Code, wDisable.Body.String())
+	wDisabledCheck := performStaffRequest(t, h, http.MethodPost, startPath, "Bearer "+tokens.editor, strings.NewReader(`{"force_refresh":true}`), "application/json")
+	assertCatalogWriteError(t, wDisabledCheck, http.StatusServiceUnavailable, catalog.VerificationUnavailableMessage)
+}
+
+func TestStartAdminOfferFarmCheckTimeoutReturns503(t *testing.T) {
+	unblock := make(chan struct{})
+	slowFarm := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		<-unblock
+		w.WriteHeader(http.StatusAccepted)
+	}))
+	defer func() {
+		close(unblock)
+		slowFarm.Close()
+	}()
+
+	farmClient, err := farmclient.NewHTTPClient(farmclient.Config{
+		BaseURL:      slowFarm.URL,
+		ServiceToken: testFarmServiceToken,
+		Timeout:      40 * time.Millisecond,
+	})
+	require.NoError(t, err)
+
+	offerID := uuid.New()
+	merchantID := uuid.New()
+	slug := "yandex-lavka"
+	code := "TIMEOUT100"
+	drained := false
+	repo := &timeoutVerificationRepoStub{
+		target: verification.OfferTarget{
+			OfferID:             offerID,
+			MerchantID:          &merchantID,
+			MerchantSlug:        &slug,
+			OfferType:           "promo_code",
+			Code:                &code,
+			CustomerType:        "all",
+			Platform:            "web",
+			VerificationEnabled: true,
+		},
+		onDrain: func() { drained = true },
+	}
+	orch := verification.NewOrchestrator(repo, farmClient, verification.Config{})
+	h, tokens := newVerificationTestHandler(t, orch, nil)
+
+	w := performStaffRequest(t, h, http.MethodPost, testAdminOffersURL+"/"+offerID.String()+"/checks/farm", "Bearer "+tokens.editor, nil, "")
+	assertCatalogWriteError(t, w, http.StatusServiceUnavailable, "checker farm adapter is unavailable")
+	assert.True(t, drained, "timed-out farm submit must drain the local queued check")
+	assert.Equal(t, verificationRequestTimeout, requestTimeoutForPath(testAdminOffersURL+"/"+offerID.String()+"/checks/farm"))
+	assert.Equal(t, defaultRequestTimeout, requestTimeoutForPath("/api/v1/offers"))
+}
+
+type timeoutVerificationRepoStub struct {
+	verification.Repository
+	target  verification.OfferTarget
+	onDrain func()
+}
+
+func (s *timeoutVerificationRepoStub) GetOfferVerificationTarget(context.Context, uuid.UUID) (verification.OfferTarget, error) {
+	return s.target, nil
+}
+
+func (s *timeoutVerificationRepoStub) ReserveOrReuseOfferCheck(_ context.Context, p verification.ReserveCheckParams) (verification.ReserveCheckResult, error) {
+	return verification.ReserveCheckResult{
+		Record: verification.CheckRecord{
+			ID:                    p.NewCheckID,
+			PromoCodeID:           p.OfferID,
+			Method:                verification.MethodCartTest,
+			Status:                verification.StatusQueued,
+			MerchantSlug:          &p.MerchantSlug,
+			RequestedPlatform:     &p.Platform,
+			RequestedCustomerType: &p.CustomerType,
+			Region:                &p.Region,
+			CreatedAt:             p.Now,
+			UpdatedAt:             p.Now,
+		},
+	}, nil
+}
+
+func (s *timeoutVerificationRepoStub) MarkCheckSubmitFailed(_ context.Context, checkID uuid.UUID, resultJSON json.RawMessage, now time.Time) (verification.CheckRecord, error) {
+	if s.onDrain != nil {
+		s.onDrain()
+	}
+	return verification.CheckRecord{ID: checkID, Status: verification.StatusInconclusive, Result: resultJSON, FinishedAt: &now}, nil
 }

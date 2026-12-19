@@ -33,10 +33,12 @@ var (
 	ErrInvalidInput          = errors.New("invalid verification input")
 	ErrPersonalCodeForbidden = errors.New("personal or one-time promo codes cannot be verified automatically")
 	ErrMerchantArchived      = errors.New("merchant is archived")
+	ErrMerchantNotConfigured = errors.New("merchant is not configured for farm verification")
 	ErrVerificationDisabled  = errors.New("verification is disabled")
 	ErrFarmDisabled          = errors.New("checker farm is disabled")
 	ErrAdapterUnavailable    = errors.New("checker farm adapter is unavailable")
 	ErrCheckNotCancellable   = errors.New("check cannot be cancelled in its current state")
+	ErrConflict              = errors.New("verification check conflict")
 )
 
 type validationError string
@@ -162,21 +164,18 @@ type ReserveCheckResult struct {
 }
 
 type FinalizeCheckParams struct {
-	CheckID        uuid.UUID
-	OfferID        uuid.UUID
-	Status         string
-	ResultJSON     json.RawMessage
-	HistoryJSON    json.RawMessage
-	HistoryTitle   string
-	HistoryDesc    *string
-	StartedAt      *time.Time
-	FinishedAt     time.Time
-	ExpiresAt      *time.Time
-	Now            time.Time
-	IsDecisive     bool
-	Discount       *CheckDiscount
-	RejectReason   *string
-	ConditionsNote *string
+	CheckID      uuid.UUID
+	OfferID      uuid.UUID
+	Status       string
+	ResultJSON   json.RawMessage
+	HistoryJSON  json.RawMessage
+	HistoryTitle string
+	HistoryDesc  *string
+	StartedAt    *time.Time
+	FinishedAt   time.Time
+	ExpiresAt    *time.Time
+	Now          time.Time
+	IsDecisive   bool
 }
 
 type Repository interface {

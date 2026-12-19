@@ -353,12 +353,16 @@ func mapVerificationDomainError(err error) (*oas.DefaultErrorStatusCodeWithHeade
 		return errorDTO(http.StatusNotFound, "not found"), true
 	case errors.Is(err, verification.ErrMerchantArchived):
 		return errorDTO(http.StatusConflict, "merchant is archived"), true
+	case errors.Is(err, verification.ErrMerchantNotConfigured):
+		return errorDTO(http.StatusUnprocessableEntity, "merchant is not configured for farm verification"), true
 	case errors.Is(err, verification.ErrVerificationDisabled):
-		return errorDTO(http.StatusConflict, catalog.VerificationUnavailableMessage), true
+		return errorDTO(http.StatusServiceUnavailable, catalog.VerificationUnavailableMessage), true
 	case errors.Is(err, verification.ErrPersonalCodeForbidden):
 		return errorDTO(http.StatusConflict, "personal or one-time promo codes cannot be verified automatically"), true
 	case errors.Is(err, verification.ErrCheckNotCancellable):
 		return errorDTO(http.StatusConflict, "check cannot be cancelled in its current state"), true
+	case errors.Is(err, verification.ErrConflict):
+		return errorDTO(http.StatusConflict, "verification check conflict"), true
 	case errors.Is(err, verification.ErrFarmDisabled):
 		return errorDTO(http.StatusServiceUnavailable, "checker farm is disabled"), true
 	case errors.Is(err, verification.ErrAdapterUnavailable):

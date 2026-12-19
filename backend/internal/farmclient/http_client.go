@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -19,7 +20,10 @@ const (
 	defaultRequestTimeout = 10 * time.Second
 	maxResponseBodyBytes  = 1 << 20 // 1 MiB
 	maxErrorMessageRunes  = 300
+	maxJobIDLen           = 128
 )
+
+var safeJobIDPattern = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
 
 type Config struct {
 	BaseURL      string
@@ -54,15 +58,19 @@ func NewHTTPClient(cfg Config) (*HTTPClient, error) {
 		timeout = defaultRequestTimeout
 	}
 
-	httpClient := cfg.HTTPClient
-	if httpClient == nil {
-		httpClient = &http.Client{
-			Timeout: timeout,
-			// Never forward Bearer service tokens across HTTP redirects.
-			CheckRedirect: func(*http.Request, []*http.Request) error {
-				return http.ErrUseLastResponse
-			},
+	var httpClient *http.Client
+	if cfg.HTTPClient == nil {
+		httpClient = &http.Client{Timeout: timeout}
+	} else {
+		copied := *cfg.HTTPClient
+		if copied.Timeout <= 0 {
+			copied.Timeout = timeout
 		}
+		httpClient = &copied
+	}
+	// Never forward Bearer service tokens across HTTP redirects, even with a custom HTTPClient.
+	httpClient.CheckRedirect = func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
 	}
 
 	return &HTTPClient{
@@ -103,8 +111,8 @@ func (c *HTTPClient) SubmitCheck(ctx context.Context, req SubmitCheckRequest) (S
 	if err := c.doJSON(ctx, http.MethodPost, "/internal/v1/checks", req, []int{http.StatusAccepted, http.StatusOK}, &resp); err != nil {
 		return SubmitCheckResponse{}, err
 	}
-	if strings.TrimSpace(resp.JobID) == "" {
-		return SubmitCheckResponse{}, fmt.Errorf("%w: checker farm response missing job_id", ErrUnavailable)
+	if _, err := sanitizeJobID(resp.JobID); err != nil {
+		return SubmitCheckResponse{}, fmt.Errorf("%w: checker farm response has invalid job_id", ErrUnavailable)
 	}
 	return resp, nil
 }
@@ -118,8 +126,8 @@ func (c *HTTPClient) GetCheck(ctx context.Context, jobID string) (CheckStatusRes
 	if err := c.doJSON(ctx, http.MethodGet, "/internal/v1/checks/"+escaped, nil, []int{http.StatusOK}, &resp); err != nil {
 		return CheckStatusResponse{}, err
 	}
-	if strings.TrimSpace(resp.JobID) == "" || strings.TrimSpace(resp.Status) == "" {
-		return CheckStatusResponse{}, fmt.Errorf("%w: checker farm status response missing job_id or status", ErrUnavailable)
+	if _, err := sanitizeJobID(resp.JobID); err != nil || strings.TrimSpace(resp.Status) == "" {
+		return CheckStatusResponse{}, fmt.Errorf("%w: checker farm status response has invalid job_id or missing status", ErrUnavailable)
 	}
 	return resp, nil
 }
@@ -133,8 +141,8 @@ func (c *HTTPClient) CancelCheck(ctx context.Context, jobID string) (CancelCheck
 	if err := c.doJSON(ctx, http.MethodPost, "/internal/v1/checks/"+escaped+"/cancel", nil, []int{http.StatusOK}, &resp); err != nil {
 		return CancelCheckResponse{}, err
 	}
-	if strings.TrimSpace(resp.JobID) == "" {
-		return CancelCheckResponse{}, fmt.Errorf("%w: checker farm cancel response missing job_id", ErrUnavailable)
+	if _, err := sanitizeJobID(resp.JobID); err != nil {
+		return CancelCheckResponse{}, fmt.Errorf("%w: checker farm cancel response has invalid job_id", ErrUnavailable)
 	}
 	return resp, nil
 }
@@ -161,7 +169,7 @@ func (c *HTTPClient) doJSON(ctx context.Context, method, path string, reqBody an
 
 	resp, err := c.client.Do(req)
 	if err != nil {
-		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		if errors.Is(err, context.Canceled) && ctx.Err() != nil {
 			return err
 		}
 		return fmt.Errorf("%w: %w", ErrUnavailable, err)
@@ -201,11 +209,14 @@ func validateBaseURL(raw string) (string, error) {
 }
 
 func sanitizeJobID(jobID string) (string, error) {
-	trimmed := strings.TrimSpace(jobID)
-	if trimmed == "" || strings.ContainsAny(trimmed, "/\\?# \t\r\n") {
+	if jobID == "" ||
+		len(jobID) > maxJobIDLen ||
+		jobID == "." ||
+		jobID == ".." ||
+		!safeJobIDPattern.MatchString(jobID) {
 		return "", fmt.Errorf("%w: invalid farm job ID", ErrInvalidRequest)
 	}
-	return url.PathEscape(trimmed), nil
+	return url.PathEscape(jobID), nil
 }
 
 func mapStatusError(code int, raw []byte) error {

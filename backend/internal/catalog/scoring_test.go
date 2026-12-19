@@ -300,4 +300,18 @@ func TestResolveVerificationMeta(t *testing.T) {
 	assert.Equal(t, VerificationMethodCrowd, backfillCrowd.Method)
 	assert.Equal(t, &asOf, backfillCrowd.LastCheckedAt)
 	assert.True(t, backfillCrowd.UpdateCrowdMeta)
+
+	// Decisive cart_test supersedes a newer crowd vote recorded during poll lag.
+	decisiveSupersedesCrowd := ResolveVerificationMeta(VerificationMetaInput{
+		StoredMethod:      &crowd,
+		StoredCheckedAt:   &storedAt,
+		LatestCheckMethod: VerificationMethodCartTest,
+		LatestCheckStatus: VerificationCheckStatusRejected,
+		LatestCheckAt:     &olderCheckAt,
+		AsOf:              asOf,
+	})
+	assert.Equal(t, VerificationMethodCartTest, decisiveSupersedesCrowd.Method)
+	assert.Equal(t, VerificationCheckStatusRejected, decisiveSupersedesCrowd.CheckStatus)
+	assert.Equal(t, &olderCheckAt, decisiveSupersedesCrowd.LastCheckedAt)
+	assert.False(t, decisiveSupersedesCrowd.UpdateCrowdMeta)
 }

@@ -10636,6 +10636,10 @@ type StartAdminOfferFarmCheckServiceUnavailable Error
 
 func (*StartAdminOfferFarmCheckServiceUnavailable) startAdminOfferFarmCheckRes() {}
 
+type StartAdminOfferFarmCheckUnprocessableEntity Error
+
+func (*StartAdminOfferFarmCheckUnprocessableEntity) startAdminOfferFarmCheckRes() {}
+
 type StartAdminOfferFarmCheckUnsupportedMediaType Error
 
 func (*StartAdminOfferFarmCheckUnsupportedMediaType) startAdminOfferFarmCheckRes() {}

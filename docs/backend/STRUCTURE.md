@@ -33,6 +33,8 @@ backend/
 │   ├── verification/
 │   │   ├── model.go                # Модели оркестратора проверок, sentinel-ошибки и интерфейс Repository
 │   │   ├── orchestrator.go         # Kill-switch, ADR-02, TTL-кеш, коалесинг, отмена и идемпотентная финализация проверок
+│   │   ├── validate.go             # Валидация параметров/цели проверки, checkContext и маппинг ошибок FarmClient
+│   │   ├── payload.go              # Формирование запросов к ферме, JSONB-результатов и событий offer_history
 │   │   └── orchestrator_test.go
 │   ├── ingest/
 │   │   ├── model.go                # SourceAdapter, Repository, модели и итоги прогона

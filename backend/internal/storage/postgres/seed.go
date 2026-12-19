@@ -6,6 +6,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/lDizil/promocode-checker/backend/internal/catalog"
 	"github.com/lDizil/promocode-checker/backend/internal/storage/postgres/catalogsql"
 )
 
@@ -38,6 +39,7 @@ func BaseMerchants() []BaseMerchantSeed {
 	out := make([]BaseMerchantSeed, len(baseMerchantSeeds))
 	for i := range baseMerchantSeeds {
 		m := baseMerchantSeeds[i]
+		m.Slug = catalog.DeriveMerchantSlug(m.Name, m.SiteURL)
 		m.HowToApply = append([]string(nil), m.HowToApply...)
 		out[i] = m
 	}
@@ -47,7 +49,6 @@ func BaseMerchants() []BaseMerchantSeed {
 var baseMerchantSeeds = []BaseMerchantSeed{
 	{
 		ID:          uuid.MustParse("7b6f2b10-0001-4000-8000-000000000001"),
-		Slug:        "yandex-lavka",
 		Name:        "Яндекс Лавка",
 		SiteURL:     "https://lavka.yandex.ru",
 		Description: "Быстрая доставка продуктов и готовой еды от Яндекса",
@@ -60,7 +61,6 @@ var baseMerchantSeeds = []BaseMerchantSeed{
 	},
 	{
 		ID:          uuid.MustParse("7b6f2b10-0002-4000-8000-000000000002"),
-		Slug:        "kuper",
 		Name:        "Купер",
 		SiteURL:     "https://kuper.ru",
 		Description: "Доставка продуктов и товаров из супермаркетов и ресторанов",
@@ -73,7 +73,6 @@ var baseMerchantSeeds = []BaseMerchantSeed{
 	},
 	{
 		ID:          uuid.MustParse("7b6f2b10-0003-4000-8000-000000000003"),
-		Slug:        "vkusvill",
 		Name:        "ВкусВилл",
 		SiteURL:     "https://vkusvill.ru",
 		Description: "Магазины и доставка продуктов для здорового питания",
@@ -86,7 +85,6 @@ var baseMerchantSeeds = []BaseMerchantSeed{
 	},
 	{
 		ID:          uuid.MustParse("7b6f2b10-0004-4000-8000-000000000004"),
-		Slug:        "samokat",
 		Name:        "Самокат",
 		SiteURL:     "https://samokat.ru",
 		Description: "Экспресс-доставка продуктов и товаров для дома",
@@ -99,7 +97,6 @@ var baseMerchantSeeds = []BaseMerchantSeed{
 	},
 	{
 		ID:          uuid.MustParse("7b6f2b10-0005-4000-8000-000000000005"),
-		Slug:        "magnit",
 		Name:        "Магнит",
 		SiteURL:     "https://magnit.ru",
 		Description: "Доставка из Магнит Экспресс, Гипер и Магнит Косметик",
@@ -112,7 +109,6 @@ var baseMerchantSeeds = []BaseMerchantSeed{
 	},
 	{
 		ID:          uuid.MustParse("7b6f2b10-0006-4000-8000-000000000006"),
-		Slug:        "pyaterochka",
 		Name:        "Пятёрочка",
 		SiteURL:     "https://5ka.ru",
 		Description: "Доставка продуктов и товаров повседневного спроса из Пятёрочки",
@@ -125,7 +121,6 @@ var baseMerchantSeeds = []BaseMerchantSeed{
 	},
 	{
 		ID:          uuid.MustParse("7b6f2b10-0007-4000-8000-000000000007"),
-		Slug:        "ozon",
 		Name:        "Ozon",
 		SiteURL:     "https://ozon.ru",
 		Description: "Маркетплейс с доставкой товаров, электроники и продуктов",
@@ -138,7 +133,6 @@ var baseMerchantSeeds = []BaseMerchantSeed{
 	},
 	{
 		ID:          uuid.MustParse("7b6f2b10-0008-4000-8000-000000000008"),
-		Slug:        "wildberries",
 		Name:        "Wildberries",
 		SiteURL:     "https://wildberries.ru",
 		Description: "Крупный маркетплейс одежды, товаров для дома и электроники",

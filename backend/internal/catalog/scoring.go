@@ -84,7 +84,9 @@ type ResolvedVerificationMeta struct {
 // so manual/API checks take precedence and crowd votes only backfill crowd metadata.
 func ResolveVerificationMeta(in VerificationMetaInput) ResolvedVerificationMeta {
 	if in.LatestCheckAt != nil &&
-		(in.StoredCheckedAt == nil || !in.LatestCheckAt.Before(*in.StoredCheckedAt)) {
+		(in.StoredCheckedAt == nil ||
+			(in.StoredMethod != nil && *in.StoredMethod == VerificationMethodCrowd) ||
+			!in.LatestCheckAt.Before(*in.StoredCheckedAt)) {
 		return ResolvedVerificationMeta{
 			Method:        in.LatestCheckMethod,
 			CheckStatus:   in.LatestCheckStatus,

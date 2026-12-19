@@ -1,6 +1,7 @@
 package farmclient
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -248,4 +249,74 @@ func TestHTTPClientDoesNotFollowRedirects(t *testing.T) {
 
 	_, err = client.Capabilities(t.Context())
 	require.ErrorIs(t, err, ErrUnavailable)
+
+	// Custom HTTPClient must also never follow redirects and must not be mutated in place.
+	customCalled := false
+	customHTTP := &http.Client{
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			customCalled = true
+			return nil
+		},
+	}
+	clientWithCustom, err := NewHTTPClient(Config{
+		BaseURL:      srv.URL,
+		ServiceToken: testFarmToken,
+		HTTPClient:   customHTTP,
+	})
+	require.NoError(t, err)
+
+	_, err = clientWithCustom.Capabilities(t.Context())
+	require.ErrorIs(t, err, ErrUnavailable)
+	assert.False(t, customCalled, "custom CheckRedirect must be overridden to prevent Bearer token leakage")
+	require.NotNil(t, customHTTP.CheckRedirect)
+}
+
+func TestHTTPClientSanitizeJobIDAndSubmitValidation(t *testing.T) {
+	for _, bad := range []string{"", ".", "..", "../x", "a/b", `a\b`, " job", "job\n", "job?x=1", strings.Repeat("a", maxJobIDLen+1)} {
+		_, err := sanitizeJobID(bad)
+		require.ErrorIs(t, err, ErrInvalidRequest, "expected bad jobID %q to fail", bad)
+	}
+	escaped, err := sanitizeJobID("job_123.abc-456")
+	require.NoError(t, err)
+	assert.Equal(t, "job_123.abc-456", escaped)
+
+	// Farm returning path-traversal job_id from SubmitCheck must be rejected as ErrUnavailable.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusAccepted)
+		_, _ = w.Write([]byte(`{"job_id":"../evil","status":"queued","created_at":"2026-12-19T12:00:00Z"}`))
+	}))
+	defer srv.Close()
+
+	client, err := NewHTTPClient(Config{BaseURL: srv.URL, ServiceToken: testFarmToken})
+	require.NoError(t, err)
+	_, err = client.SubmitCheck(t.Context(), SubmitCheckRequest{
+		IdempotencyKey: "k-bad-resp",
+		MerchantSlug:   "yandex-lavka",
+		Code:           "TEST",
+	})
+	require.ErrorIs(t, err, ErrUnavailable)
+}
+
+func TestHTTPClientTimeoutMapsToUnavailable(t *testing.T) {
+	unblock := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		<-unblock
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer func() {
+		close(unblock)
+		srv.Close()
+	}()
+
+	client, err := NewHTTPClient(Config{
+		BaseURL:      srv.URL,
+		ServiceToken: testFarmToken,
+		Timeout:      40 * time.Millisecond,
+	})
+	require.NoError(t, err)
+
+	_, err = client.Capabilities(t.Context())
+	require.ErrorIs(t, err, ErrUnavailable)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
 }

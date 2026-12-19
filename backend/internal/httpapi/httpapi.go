@@ -196,11 +196,25 @@ func New(deps Dependencies) (http.Handler, error) {
 	mux.Handle("/api/v1/", h.catalogRoutes(api))
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(r.Context(), requestTimeoutForPath(r.URL.Path))
 		defer cancel()
 		w.Header().Set("Cache-Control", "no-store")
 		mux.ServeHTTP(w, r.WithContext(ctx))
 	}), nil
+}
+
+const (
+	defaultRequestTimeout      = 5 * time.Second
+	verificationRequestTimeout = 12 * time.Second
+)
+
+func requestTimeoutForPath(path string) time.Duration {
+	if path == "/api/v1/admin/verification/capabilities" ||
+		strings.HasPrefix(path, "/api/v1/admin/checks/") ||
+		(strings.HasPrefix(path, "/api/v1/admin/offers/") && strings.HasSuffix(path, "/checks/farm")) {
+		return verificationRequestTimeout
+	}
+	return defaultRequestTimeout
 }
 
 func (h *handler) catalogRoutes(server *oas.Server) http.HandlerFunc {

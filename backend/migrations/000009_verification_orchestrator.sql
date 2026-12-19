@@ -173,7 +173,7 @@ SELECT p.id, m.id AS merchant_id, m.name AS merchant_name, m.site_url AS merchan
            WHEN c.finished_at IS NOT NULL
                 AND c.finished_at >= TIMESTAMPTZ '0001-01-01 00:00:00+00'
                 AND c.finished_at < TIMESTAMPTZ '10000-01-01 00:00:00+00'
-                AND (p.last_checked_at IS NULL OR c.finished_at >= p.last_checked_at)
+                AND (p.last_checked_at IS NULL OR p.verification_method = 'crowd' OR c.finished_at >= p.last_checked_at)
                THEN c.finished_at
            WHEN p.last_checked_at >= TIMESTAMPTZ '0001-01-01 00:00:00+00'
                 AND p.last_checked_at < TIMESTAMPTZ '10000-01-01 00:00:00+00'
@@ -181,7 +181,7 @@ SELECT p.id, m.id AS merchant_id, m.name AS merchant_name, m.site_url AS merchan
        END AS effective_last_checked_at,
        CASE
            WHEN c.finished_at IS NOT NULL
-                AND (p.last_checked_at IS NULL OR c.finished_at >= p.last_checked_at)
+                AND (p.last_checked_at IS NULL OR p.verification_method = 'crowd' OR c.finished_at >= p.last_checked_at)
                THEN c.method
            ELSE p.verification_method
        END AS effective_verification_method,
@@ -216,7 +216,7 @@ LEFT JOIN LATERAL (
            END AS platform
     FROM promo_checks AS pc
     WHERE pc.promo_code_id = p.id
-      AND pc.method IN ('manual', 'cart_test')
+      AND pc.method IN ('manual', 'api', 'cart_test')
       AND pc.started_at >= p.terms_updated_at
       AND pc.finished_at <= read_clock.as_of
       AND pc.status IN ('applied', 'rejected')

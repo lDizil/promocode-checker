@@ -526,3 +526,156 @@ func TestVerificationOrchestratorConcurrentCoalesceAndIdempotencyWithPool(t *tes
 	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM offer_history WHERE offer_id = $1 AND event_type = 'verified'`, offerID).Scan(&histCount))
 	assert.Equal(t, 1, histCount)
 }
+
+func TestVerificationOrchestratorCrowdVoteDoesNotOverrideDecisiveCartTestAndConflictMappingPostgres(t *testing.T) {
+	db := openCatalogTest(t)
+	farm := newMockFarmServer(t)
+
+	lavka, err := db.store.CreateAdminMerchant(db.ctx, catalog.CreateMerchantInput{
+		Name:                "Яндекс Лавка",
+		SiteURL:             "https://lavka.yandex.ru",
+		Visible:             true,
+		VerificationEnabled: true,
+	})
+	require.NoError(t, err)
+
+	offerID := db.offer(t, offerSeed{
+		merchantID:   lavka.ID,
+		offerType:    "promo_code",
+		title:        "Скидка 300 ₽",
+		code:         new("RACE300"),
+		category:     "food",
+		benefitKind:  "fixed",
+		benefitValue: new("300"),
+		currency:     new("RUB"),
+		customerType: "all",
+		lifecycle:    "active",
+	})
+	db.exec(t, `UPDATE promo_codes SET terms_updated_at = now() - interval '2 hours' WHERE id = $1`, offerID)
+
+	orch := verification.NewOrchestrator(db.store, farm.client(t), verification.Config{
+		CheckTimeout: 90 * time.Second,
+		CacheTTL:     6 * time.Hour,
+		Logger:       slog.New(slog.DiscardHandler),
+	})
+
+	// 1. Start cart_test check.
+	started, err := orch.StartOfferCheck(db.ctx, verification.StartOfferCheckInput{
+		OfferID:  offerID,
+		Platform: farmclient.PlatformWeb,
+	})
+	require.NoError(t, err)
+	require.NotNil(t, started.FarmJobID)
+
+	// 2. While poll lags, a guest submits a positive crowd vote setting verification_method='crowd' and last_checked_at=now().
+	now := time.Now().UTC()
+	sess, err := db.store.CreateGuestSession(db.ctx, testHash("crowd-race-guest"), now, now.Add(24*time.Hour))
+	require.NoError(t, err)
+	_, err = db.store.UpsertOfferFeedback(db.ctx, catalog.SubmitFeedbackParams{
+		OfferID:        offerID,
+		GuestSessionID: &sess.ID,
+		Input:          catalog.FeedbackInput{Verdict: catalog.FeedbackVerdictWorked},
+	})
+	require.NoError(t, err)
+
+	// 3. Farm finished 10 seconds BEFORE the crowd vote with outcome=rejected.
+	cartFinished := time.Now().UTC().Add(-10 * time.Second).Truncate(time.Microsecond)
+	cartStarted := cartFinished.Add(-5 * time.Second)
+	farm.updateJob(*started.FarmJobID, func(job *farmclient.CheckStatusResponse) {
+		outcome := farmclient.OutcomeRejected
+		reason := farmclient.RejectReasonExpired
+		job.Status = farmclient.JobStatusCompleted
+		job.Outcome = &outcome
+		job.RejectReason = &reason
+		job.StartedAt = &cartStarted
+		job.FinishedAt = &cartFinished
+	})
+
+	synced, err := orch.SyncCheck(db.ctx, started.ID)
+	require.NoError(t, err)
+	assert.Equal(t, verification.StatusRejected, synced.Status)
+
+	// Decisive rejected cart_test MUST supersede the newer crowd vote.
+	var storedMethod *string
+	var storedScore *int32
+	require.NoError(t, db.tx.QueryRow(db.ctx, `SELECT verification_method, verification_score FROM promo_codes WHERE id = $1`, offerID).Scan(&storedMethod, &storedScore))
+	require.NotNil(t, storedMethod)
+	assert.Equal(t, "cart_test", *storedMethod)
+	require.NotNil(t, storedScore)
+	assert.Less(t, *storedScore, int32(40), "rejected cart_test must supersede crowd baseline")
+
+	pubOffer, err := db.store.GetOffer(db.ctx, offerID)
+	require.NoError(t, err)
+	require.NotNil(t, pubOffer.Verification.Method)
+	assert.Equal(t, "cart_test", *pubOffer.Verification.Method)
+	require.NotNil(t, pubOffer.Verification.CheckStatus)
+	assert.Equal(t, "rejected", *pubOffer.Verification.CheckStatus)
+
+	// 4. Same invariant for applied cart_test superseding a newer negative crowd vote.
+	appliedOfferID := db.offer(t, offerSeed{
+		merchantID:   lavka.ID,
+		offerType:    "promo_code",
+		title:        "Скидка 250 ₽",
+		code:         new("RACE250"),
+		category:     "food",
+		benefitKind:  "fixed",
+		benefitValue: new("250"),
+		currency:     new("RUB"),
+		customerType: "all",
+		lifecycle:    "active",
+	})
+	db.exec(t, `UPDATE promo_codes SET terms_updated_at = now() - interval '2 hours' WHERE id = $1`, appliedOfferID)
+
+	appliedStarted, err := orch.StartOfferCheck(db.ctx, verification.StartOfferCheckInput{
+		OfferID:  appliedOfferID,
+		Platform: farmclient.PlatformWeb,
+	})
+	require.NoError(t, err)
+	require.NotNil(t, appliedStarted.FarmJobID)
+
+	failReason := catalog.FailReasonMinOrder
+	_, err = db.store.UpsertOfferFeedback(db.ctx, catalog.SubmitFeedbackParams{
+		OfferID:        appliedOfferID,
+		GuestSessionID: &sess.ID,
+		Input:          catalog.FeedbackInput{Verdict: catalog.FeedbackVerdictFailed, Reason: &failReason},
+	})
+	require.NoError(t, err)
+
+	farm.updateJob(*appliedStarted.FarmJobID, func(job *farmclient.CheckStatusResponse) {
+		outcome := farmclient.OutcomeApplied
+		job.Status = farmclient.JobStatusCompleted
+		job.Outcome = &outcome
+		job.StartedAt = &cartStarted
+		job.FinishedAt = &cartFinished
+	})
+	appliedSynced, err := orch.SyncCheck(db.ctx, appliedStarted.ID)
+	require.NoError(t, err)
+	assert.Equal(t, verification.StatusApplied, appliedSynced.Status)
+
+	var appliedMethod *string
+	var appliedScore *int32
+	require.NoError(t, db.tx.QueryRow(db.ctx, `SELECT verification_method, verification_score FROM promo_codes WHERE id = $1`, appliedOfferID).Scan(&appliedMethod, &appliedScore))
+	require.NotNil(t, appliedMethod)
+	assert.Equal(t, "cart_test", *appliedMethod)
+	require.NotNil(t, appliedScore)
+	assert.GreaterOrEqual(t, *appliedScore, int32(70), "applied cart_test must supersede crowd baseline")
+
+	// 5. Duplicate farm_job_id constraint violation maps to verification.ErrConflict (not ErrInvalidInput).
+	second, err := db.store.ReserveOrReuseOfferCheck(db.ctx, verification.ReserveCheckParams{
+		OfferID:        offerID,
+		MerchantSlug:   "yandex-lavka",
+		Platform:       farmclient.PlatformWeb,
+		CustomerType:   farmclient.CustomerTypeAll,
+		Region:         verification.DefaultRegion,
+		Priority:       farmclient.PriorityAdmin,
+		ForceRefresh:   true,
+		CacheTTL:       6 * time.Hour,
+		Now:            time.Now().UTC(),
+		NewCheckID:     uuid.New(),
+		IdempotencyKey: "check-" + uuid.NewString(),
+	})
+	require.NoError(t, err)
+	_, err = db.store.AttachFarmJobID(db.ctx, second.Record.ID, *started.FarmJobID, time.Now().UTC())
+	require.ErrorIs(t, err, verification.ErrConflict)
+	assert.NotErrorIs(t, err, verification.ErrInvalidInput)
+}

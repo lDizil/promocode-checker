@@ -175,10 +175,21 @@ SET verification_score = sqlc.arg(verification_score)::integer,
     fail_7d = sqlc.arg(fail_7d)::integer,
     fail_reasons = sqlc.arg(fail_reasons)::jsonb,
     verification_method = CASE
-        WHEN last_checked_at IS NULL OR sqlc.arg(checked_at)::timestamptz >= last_checked_at THEN 'cart_test'
+        WHEN verification_method IS NULL
+             OR verification_method = 'crowd'
+             OR last_checked_at IS NULL
+             OR sqlc.arg(checked_at)::timestamptz >= last_checked_at
+            THEN 'cart_test'
         ELSE verification_method
     END,
-    last_checked_at = GREATEST(COALESCE(last_checked_at, '-infinity'::timestamptz), sqlc.arg(checked_at)::timestamptz)
+    last_checked_at = CASE
+        WHEN verification_method IS NULL
+             OR verification_method = 'crowd'
+             OR last_checked_at IS NULL
+             OR sqlc.arg(checked_at)::timestamptz >= last_checked_at
+            THEN sqlc.arg(checked_at)::timestamptz
+        ELSE last_checked_at
+    END
 WHERE id = sqlc.arg(id);
 
 -- name: ListActiveFarmChecks :many

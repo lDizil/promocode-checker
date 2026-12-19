@@ -250,12 +250,13 @@ func TestOrchestratorStartOfferCheckGuards(t *testing.T) {
 		require.ErrorIs(t, err, ErrFarmDisabled)
 	})
 
-	t.Run("missing merchant slug rejected", func(t *testing.T) {
+	t.Run("missing merchant slug rejected with ErrMerchantNotConfigured", func(t *testing.T) {
 		target := validOfferTarget()
 		target.MerchantSlug = nil
 		orch := NewOrchestrator(&fakeRepo{target: target}, &fakeFarmClient{enabled: true}, Config{Logger: slog.New(slog.DiscardHandler)})
 		_, err := orch.StartOfferCheck(t.Context(), StartOfferCheckInput{OfferID: target.OfferID})
-		require.ErrorIs(t, err, ErrFarmDisabled)
+		require.ErrorIs(t, err, ErrMerchantNotConfigured)
+		assert.NotErrorIs(t, err, ErrFarmDisabled)
 	})
 }
 
@@ -319,6 +320,48 @@ func TestOrchestratorStartOfferCheckSubmitAndDrainFailure(t *testing.T) {
 		var decoded map[string]any
 		require.NoError(t, json.Unmarshal(capturedResult, &decoded))
 		assert.Equal(t, "farm_submit_failed", decoded["reason_code"])
+	})
+
+	t.Run("attach failure cancels orphan farm job and drains local queued check", func(t *testing.T) {
+		var capturedResult []byte
+		var attachCtxErr error
+		var cancelledJobID string
+		repo := &fakeRepo{
+			target: target,
+			attachFn: func(ctx context.Context, _ uuid.UUID, _ string, _ time.Time) (CheckRecord, error) {
+				attachCtxErr = ctx.Err()
+				return CheckRecord{}, errors.New("db write failure")
+			},
+			submitFailedFn: func(_ context.Context, checkID uuid.UUID, resultJSON json.RawMessage, ts time.Time) (CheckRecord, error) {
+				capturedResult = resultJSON
+				return CheckRecord{ID: checkID, Status: StatusInconclusive, Result: resultJSON, FinishedAt: &ts}, nil
+			},
+		}
+		parentCtx, cancelParent := context.WithCancel(t.Context())
+		farm := &fakeFarmClient{
+			enabled: true,
+			submitCheck: func(context.Context, farmclient.SubmitCheckRequest) (farmclient.SubmitCheckResponse, error) {
+				// Simulate caller context cancelling right after farm accepted the job.
+				cancelParent()
+				return farmclient.SubmitCheckResponse{JobID: "orphan-job-77", Status: farmclient.JobStatusQueued}, nil
+			},
+			cancelCheck: func(ctx context.Context, jobID string) (farmclient.CancelCheckResponse, error) {
+				assert.NoError(t, ctx.Err(), "orphan cancel must run on detached context")
+				cancelledJobID = jobID
+				return farmclient.CancelCheckResponse{JobID: jobID, Status: farmclient.JobStatusCancelled}, nil
+			},
+		}
+
+		orch := NewOrchestrator(repo, farm, Config{Now: func() time.Time { return now }, Logger: slog.New(slog.DiscardHandler)})
+		_, err := orch.StartOfferCheck(parentCtx, StartOfferCheckInput{OfferID: target.OfferID})
+		require.Error(t, err)
+		require.NoError(t, attachCtxErr, "AttachFarmJobID must run on detached context")
+		assert.Equal(t, "orphan-job-77", cancelledJobID)
+		assert.Equal(t, 1, repo.submitFailCalls)
+
+		var decoded map[string]any
+		require.NoError(t, json.Unmarshal(capturedResult, &decoded))
+		assert.Equal(t, "farm_attach_failed", decoded["reason_code"])
 	})
 }
 

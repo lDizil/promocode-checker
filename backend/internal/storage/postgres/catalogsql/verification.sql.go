@@ -602,10 +602,21 @@ SET verification_score = $1::integer,
     fail_7d = $3::integer,
     fail_reasons = $4::jsonb,
     verification_method = CASE
-        WHEN last_checked_at IS NULL OR $5::timestamptz >= last_checked_at THEN 'cart_test'
+        WHEN verification_method IS NULL
+             OR verification_method = 'crowd'
+             OR last_checked_at IS NULL
+             OR $5::timestamptz >= last_checked_at
+            THEN 'cart_test'
         ELSE verification_method
     END,
-    last_checked_at = GREATEST(COALESCE(last_checked_at, '-infinity'::timestamptz), $5::timestamptz)
+    last_checked_at = CASE
+        WHEN verification_method IS NULL
+             OR verification_method = 'crowd'
+             OR last_checked_at IS NULL
+             OR $5::timestamptz >= last_checked_at
+            THEN $5::timestamptz
+        ELSE last_checked_at
+    END
 WHERE id = $6
 `
 

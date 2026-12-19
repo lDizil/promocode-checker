@@ -172,7 +172,9 @@ func (s *CatalogStore) MarkCheckRunning(ctx context.Context, checkID uuid.UUID, 
 		}
 		if locked.Status != verification.StatusQueued {
 			if locked.Status == verification.StatusRunning {
-				_ = q.TouchPromoCheckUpdatedAt(ctx, catalogsql.TouchPromoCheckUpdatedAtParams{ID: checkID, Now: now.UTC()})
+				if touchErr := q.TouchPromoCheckUpdatedAt(ctx, catalogsql.TouchPromoCheckUpdatedAtParams{ID: checkID, Now: now.UTC()}); touchErr != nil {
+					return fmt.Errorf("touch running promo check updated_at: %w", touchErr)
+				}
 				locked.UpdatedAt = now.UTC()
 			}
 			out = mapPromoCheckRow(locked)
@@ -439,7 +441,7 @@ func mapVerificationPostgresError(err error) error {
 		return fmt.Errorf("%w: %w", verification.ErrInvalidInput, err)
 	case "23505":
 		if pgErr.ConstraintName == "promo_checks_farm_job_id_uidx" || pgErr.ConstraintName == "promo_checks_idempotency_key_uidx" {
-			return fmt.Errorf("%w: %w", verification.ErrInvalidInput, err)
+			return fmt.Errorf("%w: %w", verification.ErrConflict, err)
 		}
 	}
 	return nil
