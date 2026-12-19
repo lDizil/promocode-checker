@@ -113,6 +113,7 @@ main() {
   local ghcr_user=""
   local backend_image=""
   local frontend_image=""
+  local farm_image=""
   local deploy_ref=""
   local deploy_sha=""
   local token_stdin=0
@@ -150,6 +151,12 @@ main() {
             validate_image_ref "frontend" "${frontend_image}"
             i=$((i + 2))
             ;;
+          --farm-image)
+            (( i + 1 < n )) || deny "Missing value for --farm-image"
+            farm_image="${args[$((i + 1))]}"
+            validate_image_ref "farm" "${farm_image}"
+            i=$((i + 2))
+            ;;
           --ref)
             (( i + 1 < n )) || deny "Missing value for --ref"
             deploy_ref="${args[$((i + 1))]}"
@@ -173,7 +180,11 @@ main() {
       [[ -n "${deploy_ref}" ]] || deny "--ref is required"
       [[ -n "${deploy_sha}" ]] || deny "--sha is required"
 
-      forward_args=(deploy --backend-image "${backend_image}" --frontend-image "${frontend_image}" --ref "${deploy_ref}" --sha "${deploy_sha}")
+      forward_args=(deploy --backend-image "${backend_image}" --frontend-image "${frontend_image}")
+      if [[ -n "${farm_image}" ]]; then
+        forward_args+=(--farm-image "${farm_image}")
+      fi
+      forward_args+=(--ref "${deploy_ref}" --sha "${deploy_sha}")
       if [[ "${token_stdin}" -eq 1 ]]; then
         forward_args+=(--ghcr-token-stdin)
       fi
@@ -204,6 +215,12 @@ main() {
             validate_image_ref "frontend" "${frontend_image}"
             i=$((i + 2))
             ;;
+          --farm-image)
+            (( i + 1 < n )) || deny "Missing value for --farm-image"
+            farm_image="${args[$((i + 1))]}"
+            validate_image_ref "farm" "${farm_image}"
+            i=$((i + 2))
+            ;;
           --ref)
             (( i + 1 < n )) || deny "Missing value for --ref"
             deploy_ref="${args[$((i + 1))]}"
@@ -223,9 +240,12 @@ main() {
       done
 
       forward_args=(rollback)
-      if [[ -n "${backend_image}" || -n "${frontend_image}" ]]; then
+      if [[ -n "${backend_image}" || -n "${frontend_image}" || -n "${farm_image}" ]]; then
         [[ -n "${backend_image}" && -n "${frontend_image}" ]] || deny "Provide both --backend-image and --frontend-image"
         forward_args+=(--backend-image "${backend_image}" --frontend-image "${frontend_image}")
+        if [[ -n "${farm_image}" ]]; then
+          forward_args+=(--farm-image "${farm_image}")
+        fi
       fi
       if [[ -n "${deploy_ref}" ]]; then
         forward_args+=(--ref "${deploy_ref}")
