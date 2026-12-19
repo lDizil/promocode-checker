@@ -14,6 +14,7 @@ import { Switch } from '@/common/ui/Switch/index.ts'
 import {
   ArchiveMerchantDialog,
   CreateOfferDrawer,
+  FarmCheckDrawer,
   ManualCheckDrawer,
   MerchantEditForm,
   MerchantStatusBadge,
@@ -26,6 +27,7 @@ import {
   useAdminMerchantDetail,
   useAdminMerchantsActions,
   useCreateOffer,
+  useFarmCheckDrawer,
   useHidePromoCode,
   useRecordManualCheck,
   useUpdateMerchant,
@@ -42,6 +44,7 @@ export interface AdminMerchantDetailPageProps {
 
 export function AdminMerchantDetailPage({ merchantId }: AdminMerchantDetailPageProps) {
   const { merchantQuery, promoCodesQuery } = useAdminMerchantDetail(merchantId)
+  const farmCheck = useFarmCheckDrawer(merchantId)
   const { pendingVisibility, pendingVerification, toggleVisibility, toggleVerification, archiveMutation } =
     useAdminMerchantsActions()
   const updateMerchantMutation = useUpdateMerchant()
@@ -284,6 +287,7 @@ export function AdminMerchantDetailPage({ merchantId }: AdminMerchantDetailPageP
           merchant={merchant}
           promoCodes={promoCodesQuery.data ?? []}
           loading={merchant.effectiveVisible && promoCodesQuery.isPending}
+          onFarmCheck={(promo) => farmCheck.openForPromoCode(promo, merchant)}
           onManualCheck={(promo) => {
             setManualCheckError(null)
             setManualCheckTarget({
@@ -356,6 +360,8 @@ export function AdminMerchantDetailPage({ merchantId }: AdminMerchantDetailPageP
           )
         }}
       />
+
+      <FarmCheckDrawer {...farmCheck.drawerProps} />
 
       <PromoCodeEditDrawer
         promo={editingPromo}

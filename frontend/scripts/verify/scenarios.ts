@@ -155,4 +155,15 @@ export const scenarios: Scenario[] = [
       await page.getByRole('dialog').waitFor()
     },
   },
+  {
+    name: 'admin-farm-check-drawer',
+    path: '/admin/offers',
+    steps: async (page) => {
+      await loginAsDemoEditor(page)
+      const row = page.locator('tr:visible, article:visible').filter({ hasText: 'SAMOKAT300' }).first()
+      await row.waitFor()
+      await row.getByRole('button', { name: 'На ферме', exact: true }).click()
+      await page.getByRole('dialog').waitFor()
+    },
+  },
 ]

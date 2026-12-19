@@ -8,5 +8,6 @@ export {
   adminOfferFixtures,
   adminPromoCodeFixtures,
   adminSubmissionFixtures,
+  adminVerificationCapabilitiesFixture,
   resetAdminMocks,
 } from './api/admin.mocks.ts'

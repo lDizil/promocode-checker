@@ -585,6 +585,76 @@ export const manualCheckResponseDto = z
   })
   .strict()
 
+export const farmPlatformDto = z.enum(['web', 'mobile_web', 'app'])
+
+export const farmCustomerTypeDto = z.enum(['all', 'new', 'existing'])
+
+export const farmCheckMethodDto = z.enum(['manual', 'api', 'cart_test'])
+
+export const farmCheckStatusDto = z.enum(['queued', 'running', 'applied', 'rejected', 'inconclusive'])
+
+export const adminFarmCapabilityMerchantDto = z
+  .object({
+    merchant_slug: z.string(),
+    display_name: z.string(),
+    platforms: z.array(farmPlatformDto),
+    customer_types: z.array(farmCustomerTypeDto),
+    regions: z.array(z.string()),
+    available: z.boolean(),
+    circuit_state: z.string(),
+    healthy_sessions: z.number().int().nonnegative(),
+    online_slots: z.number().int().nonnegative(),
+  })
+  .strict()
+
+export const adminVerificationCapabilitiesDto = z
+  .object({
+    enabled: z.boolean(),
+    merchants: z.array(adminFarmCapabilityMerchantDto),
+  })
+  .strict()
+
+export const startAdminFarmCheckRequestDto = z
+  .object({
+    platform: farmPlatformDto.optional(),
+    customer_type: farmCustomerTypeDto.optional(),
+    region: z.string().max(32).optional(),
+    force_refresh: z.boolean().optional(),
+  })
+  .strict()
+
+export const adminFarmCheckDiscountDto = z
+  .object({
+    minor: z.number().int().nullable().optional(),
+    currency: v1CurrencySchema.nullable().optional(),
+    percent: z.number().nullable().optional(),
+  })
+  .strict()
+
+export const adminFarmCheckDto = z
+  .object({
+    id: v1UuidSchema,
+    offer_id: v1UuidSchema,
+    merchant_slug: z.string(),
+    farm_job_id: z.string().nullable().optional(),
+    method: farmCheckMethodDto,
+    status: farmCheckStatusDto,
+    cached: z.boolean(),
+    coalesced: z.boolean(),
+    platform: farmPlatformDto,
+    customer_type: farmCustomerTypeDto,
+    region: z.string(),
+    discount: adminFarmCheckDiscountDto.nullable().optional(),
+    reject_reason: z.string().nullable().optional(),
+    raw_reason: z.string().nullable().optional(),
+    inconclusive_reason: z.string().nullable().optional(),
+    conditions_note: z.string().nullable().optional(),
+    created_at: z.iso.datetime({ offset: true }),
+    started_at: z.iso.datetime({ offset: true }).nullable().optional(),
+    finished_at: z.iso.datetime({ offset: true }).nullable().optional(),
+  })
+  .strict()
+
 export const adminPrincipalDto = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('jwt'),
@@ -667,6 +737,15 @@ export type RejectSubmissionRequestDto = z.infer<typeof rejectSubmissionRequestD
 export type CreateOfferRequestDto = z.infer<typeof createOfferRequestDto>
 export type ManualCheckRequestDto = z.infer<typeof manualCheckRequestDto>
 export type ManualCheckResponseDto = z.infer<typeof manualCheckResponseDto>
+export type FarmPlatform = z.infer<typeof farmPlatformDto>
+export type FarmCustomerType = z.infer<typeof farmCustomerTypeDto>
+export type FarmCheckMethod = z.infer<typeof farmCheckMethodDto>
+export type FarmCheckStatus = z.infer<typeof farmCheckStatusDto>
+export type AdminFarmCapabilityMerchantDto = z.infer<typeof adminFarmCapabilityMerchantDto>
+export type AdminVerificationCapabilitiesDto = z.infer<typeof adminVerificationCapabilitiesDto>
+export type StartAdminFarmCheckRequestDto = z.infer<typeof startAdminFarmCheckRequestDto>
+export type AdminFarmCheckDiscountDto = z.infer<typeof adminFarmCheckDiscountDto>
+export type AdminFarmCheckDto = z.infer<typeof adminFarmCheckDto>
 export type AdminPrincipal = z.infer<typeof adminPrincipalDto>
 export type AdminSession = z.infer<typeof adminSessionDto>
 export type AdminLoginResult = z.infer<typeof adminLoginResultDto>

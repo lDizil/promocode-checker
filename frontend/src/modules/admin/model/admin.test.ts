@@ -7,8 +7,14 @@ import {
   adminOfferDto,
   adminSessionDto,
   adminSubmissionDto,
+  adminVerificationCapabilitiesDto,
 } from '../api/admin.dto.ts'
-import { adminMerchantFixtures, adminOfferFixtures, adminSubmissionFixtures } from '../api/admin.mocks.ts'
+import {
+  adminMerchantFixtures,
+  adminOfferFixtures,
+  adminSubmissionFixtures,
+  adminVerificationCapabilitiesFixture,
+} from '../api/admin.mocks.ts'
 import { getAdminHomeRoute, getAdminNavForRole } from '../ui/admin-nav.ts'
 import {
   OFFER_SOURCE_KIND_LABELS,
@@ -180,5 +186,9 @@ describe('admin model, RBAC & OpenAPI DTO mappers', () => {
     const freeOffer = offers.find((o) => isFreeOfferType(o.type))
     expect(freeOffer?.type).toBe('free_credit')
     expect(freeOffer && formatAdminOfferValue(freeOffer.value)).toBe('4 000 ₽ на 60 дней')
+
+    const capabilities = adminVerificationCapabilitiesDto.parse(adminVerificationCapabilitiesFixture())
+    expect(capabilities.enabled).toBe(true)
+    expect(capabilities.merchants.map((m) => m.merchant_slug)).toEqual(['yandex-lavka', 'kuper', 'samokat'])
   })
 })

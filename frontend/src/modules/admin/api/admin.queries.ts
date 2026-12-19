@@ -16,10 +16,13 @@ import {
   type AdminOfferFilter,
   type AdminSubmissionFilter,
 } from '../model/admin.ts'
+import { FARM_CHECK_POLL_INTERVAL_MS, toAdminFarmCheck, toAdminVerificationCapabilities } from '../model/farm-check.ts'
 import {
+  getAdminFarmCheck,
   getAdminMerchant,
   getAdminSession,
   getAdminSubmission,
+  getAdminVerificationCapabilities,
   listAdminMerchantPromoCodes,
   listAdminMerchants,
   listAdminSubmissions,
@@ -151,4 +154,23 @@ export const adminQueries = {
       retry: false,
     })
   },
+  verificationCapabilitiesRoot: () => keys.of('verification-capabilities'),
+  verificationCapabilities: () =>
+    queryOptions({
+      queryKey: keys.of('verification-capabilities'),
+      queryFn: () => getAdminVerificationCapabilities(),
+      select: toAdminVerificationCapabilities,
+      staleTime: 30_000,
+      retry: false,
+    }),
+  farmCheckRoot: () => keys.of('farm-check'),
+  farmCheck: (checkId: string) =>
+    queryOptions({
+      queryKey: keys.of('farm-check', checkId),
+      queryFn: () => getAdminFarmCheck(checkId, true),
+      select: toAdminFarmCheck,
+      staleTime: FARM_CHECK_POLL_INTERVAL_MS,
+      refetchOnWindowFocus: false,
+      retry: false,
+    }),
 }

@@ -3,6 +3,9 @@ export {
   adMarkingDto,
   adminCheckStatusDto,
   adminClockStartDto,
+  adminFarmCapabilityMerchantDto,
+  adminFarmCheckDiscountDto,
+  adminFarmCheckDto,
   adminLoginResultDto,
   adminMerchantDto,
   adminMerchantListFilterDto,
@@ -25,9 +28,14 @@ export {
   adminSubmissionDto,
   adminSubmissionListFilterDto,
   adminSubmissionPageDto,
+  adminVerificationCapabilitiesDto,
   adminVerificationMethodDto,
   createMerchantRequestDto,
   createOfferRequestDto,
+  farmCheckMethodDto,
+  farmCheckStatusDto,
+  farmCustomerTypeDto,
+  farmPlatformDto,
   isAdminApiError,
   manualCheckRequestDto,
   manualCheckResponseDto,
@@ -44,6 +52,7 @@ export {
   rejectSubmissionRequestDto,
   staffMerchantDto,
   staffMerchantPageDto,
+  startAdminFarmCheckRequestDto,
   submissionSelfCheckedDto,
   submissionSourceKindDto,
   submissionStatusDto,
@@ -51,6 +60,9 @@ export {
   type AdminActionResult,
   type AdminCheckStatus,
   type AdminClockStart,
+  type AdminFarmCapabilityMerchantDto,
+  type AdminFarmCheckDiscountDto,
+  type AdminFarmCheckDto,
   type AdminLoginResult,
   type AdminMerchantDto,
   type AdminMerchantListFilterDto,
@@ -73,9 +85,14 @@ export {
   type AdminSubmissionDto,
   type AdminSubmissionListFilterDto,
   type AdminSubmissionPageDto,
+  type AdminVerificationCapabilitiesDto,
   type AdminVerificationMethod,
   type CreateMerchantRequestDto,
   type CreateOfferRequestDto,
+  type FarmCheckMethod,
+  type FarmCheckStatus,
+  type FarmCustomerType,
+  type FarmPlatform,
   type ManualCheckRequestDto,
   type ManualCheckResponseDto,
   type MerchantFaqItemDto,
@@ -90,6 +107,7 @@ export {
   type PublishSubmissionResponseDto,
   type RejectSubmissionRequestDto,
   type StaffMerchantDto,
+  type StartAdminFarmCheckRequestDto,
   type SubmissionSelfChecked,
   type SubmissionSourceKind,
   type SubmissionStatus,
@@ -98,6 +116,7 @@ export {
   useAdminLogin,
   useAdminLogout,
   useArchiveMerchant,
+  useCancelAdminFarmCheck,
   useCreateMerchant,
   useCreateOffer,
   useHidePromoCode,
@@ -106,6 +125,7 @@ export {
   useRejectSubmission,
   useSetMerchantVerification,
   useSetMerchantVisibility,
+  useStartAdminFarmCheck,
   useUpdateMerchant,
   useUpdatePromoCode,
 } from './api/admin.mutations.ts'
@@ -114,10 +134,12 @@ export { useAdminMerchantsActions } from './hooks/useAdminMerchantsActions.ts'
 export { useAdminMerchantsFilters, type AdminMerchantsSearchParams } from './hooks/useAdminMerchantsFilters.ts'
 export { useAdminOffersFilters, type AdminOffersSearchParams } from './hooks/useAdminOffersFilters.ts'
 export {
+  useAdminFarmCheckQuery,
   useAdminMerchantDetail,
   useAdminMerchants,
   useAdminSession,
   useAdminSubmissions,
+  useAdminVerificationCapabilities,
   useStaffMerchants,
   useStaffOffers,
 } from './hooks/useAdminQueries.ts'
@@ -127,6 +149,7 @@ export {
   type SubmissionStatusFilterValue,
 } from './hooks/useAdminSubmissionsFilters.ts'
 export { useDebouncedValue } from './hooks/useDebouncedValue.ts'
+export { useFarmCheckDrawer } from './hooks/useFarmCheckDrawer.ts'
 export {
   ADMIN_KNOWN_CATEGORIES,
   ADMIN_MERCHANTS_PAGE_SIZE,
@@ -173,6 +196,50 @@ export {
   type GlobalFlagOverrides,
   type StaffMerchant,
 } from './model/admin.ts'
+export {
+  FARM_CHECK_POLL_INTERVAL_MS,
+  FARM_CHECK_STATUS_LABELS,
+  FARM_CUSTOMER_TYPE_LABELS,
+  FARM_DEFAULT_REGION,
+  FARM_INCONCLUSIVE_REASON_LABELS,
+  FARM_PLATFORM_LABELS,
+  FARM_REJECT_REASON_LABELS,
+  buildStartFarmCheckRequest,
+  createFarmCheckDraft,
+  describeMerchantFarmAvailability,
+  formatFarmCheckDiscount,
+  formatFarmCheckErrorMessage,
+  formatFarmInconclusiveReason,
+  formatFarmRejectReason,
+  formatSessionsCount,
+  getFarmCheckRefetchInterval,
+  getOfferFarmCheckEligibility,
+  hasFarmCheckErrors,
+  isFarmCheckActive,
+  isFarmCheckDecisive,
+  isFarmCheckTerminal,
+  matchFarmMerchantCapability,
+  offerToFarmCheckTarget,
+  promoCodeToFarmCheckTarget,
+  resolveDefaultFarmCustomerType,
+  resolveDefaultFarmPlatform,
+  resolveOfferMerchantSlug,
+  summarizeFarmCapabilities,
+  toAdminFarmCapabilityMerchant,
+  toAdminFarmCheck,
+  toAdminVerificationCapabilities,
+  validateFarmCheckDraft,
+  type AdminFarmCapabilityMerchant,
+  type AdminFarmCheck,
+  type AdminVerificationCapabilities,
+  type FarmCapabilitiesSummary,
+  type FarmCheckDraft,
+  type FarmCheckEligibility,
+  type FarmCheckErrors,
+  type FarmCheckPollingState,
+  type MerchantFarmAvailability,
+  type MerchantFarmAvailabilityKind,
+} from './model/farm-check.ts'
 export {
   buildManualCheckRequest,
   createEmptyManualCheckDraft,
@@ -244,6 +311,8 @@ export {
 export { ArchiveMerchantDialog, type ArchiveMerchantDialogProps } from './ui/ArchiveMerchantDialog.tsx'
 export { CreateMerchantDrawer, type CreateMerchantDrawerProps } from './ui/CreateMerchantDrawer.tsx'
 export { CreateOfferDrawer, type CreateOfferDrawerProps } from './ui/CreateOfferDrawer.tsx'
+export { FarmCheckDrawer, type FarmCheckDrawerProps, type FarmCheckTarget } from './ui/FarmCheckDrawer.tsx'
+export { FarmStatusSummary, type FarmStatusSummaryProps } from './ui/FarmStatusSummary.tsx'
 export { ManualCheckDrawer, type ManualCheckDrawerProps, type ManualCheckTarget } from './ui/ManualCheckDrawer.tsx'
 export { MerchantEditForm, type MerchantEditFormProps } from './ui/MerchantEditForm.tsx'
 export { MerchantStatusBadge, type MerchantStatusBadgeProps } from './ui/MerchantStatusBadge.tsx'

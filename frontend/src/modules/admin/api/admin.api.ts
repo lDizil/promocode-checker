@@ -2,18 +2,22 @@ import { v1PromoCodePageSchema, type V1PromoCode } from '@/common/catalog-v1.ts'
 import { basePrefix } from '@/common/http.ts'
 
 import { normalizeTokenInput, parsePrincipalHint } from '../model/admin.ts'
+import { formatFarmCheckErrorMessage } from '../model/farm-check.ts'
 import {
   AdminApiError,
+  adminFarmCheckDto,
   adminMerchantDto,
   adminMerchantPageDto,
   adminOfferDto,
   adminOfferPageDto,
   adminSubmissionDto,
   adminSubmissionPageDto,
+  adminVerificationCapabilitiesDto,
   manualCheckResponseDto,
   publishSubmissionResponseDto,
   staffMerchantPageDto,
   type AdminActionResult,
+  type AdminFarmCheckDto,
   type AdminLoginResult,
   type AdminMerchantDto,
   type AdminMerchantListFilterDto,
@@ -26,6 +30,7 @@ import {
   type AdminSubmissionDto,
   type AdminSubmissionListFilterDto,
   type AdminSubmissionPageDto,
+  type AdminVerificationCapabilitiesDto,
   type CreateMerchantRequestDto,
   type CreateOfferRequestDto,
   type ManualCheckRequestDto,
@@ -36,14 +41,18 @@ import {
   type PublishSubmissionResponseDto,
   type RejectSubmissionRequestDto,
   type StaffMerchantDto,
+  type StartAdminFarmCheckRequestDto,
 } from './admin.dto.ts'
 import {
   archiveAdminMerchantServerFn,
+  cancelAdminFarmCheckServerFn,
   createAdminMerchantServerFn,
   createAdminOfferServerFn,
+  getAdminFarmCheckServerFn,
   getAdminMerchantServerFn,
   getAdminSessionServerFn,
   getAdminSubmissionServerFn,
+  getAdminVerificationCapabilitiesServerFn,
   hideAdminPromoCodeServerFn,
   listAdminMerchantPromoCodesServerFn,
   listAdminMerchantsServerFn,
@@ -57,6 +66,7 @@ import {
   rejectAdminSubmissionServerFn,
   setAdminMerchantVerificationServerFn,
   setAdminMerchantVisibilityServerFn,
+  startAdminFarmCheckServerFn,
   updateAdminMerchantServerFn,
   updateAdminPromoCodeServerFn,
 } from './admin.functions.ts'
@@ -70,6 +80,11 @@ let staticDemoRole: AdminRole | null = null
 function unwrap<T>(result: AdminActionResult<T>, path: string): T {
   if (result.ok) return result.data
   throw new AdminApiError(result.status, result.error, path)
+}
+
+function unwrapFarm<T>(result: AdminActionResult<T>, path: string): T {
+  if (result.ok) return result.data
+  throw new AdminApiError(result.status, formatFarmCheckErrorMessage(result.status, result.error), path)
 }
 
 async function staticDemoFetch(path: string, init?: RequestInit, includeAuth = true): Promise<Response> {
@@ -420,4 +435,59 @@ export async function recordManualOfferCheck(
   })
   if (!res.ok) throw new AdminApiError(res.status, await readDemoError(res), path)
   return manualCheckResponseDto.parse(await res.json())
+}
+
+export async function getAdminVerificationCapabilities(): Promise<AdminVerificationCapabilitiesDto> {
+  const path = '/api/v1/admin/verification/capabilities'
+  if (!isStaticDemo) {
+    return unwrapFarm(await getAdminVerificationCapabilitiesServerFn(), path)
+  }
+  const res = await staticDemoFetch(path)
+  if (!res.ok) {
+    throw new AdminApiError(res.status, formatFarmCheckErrorMessage(res.status, await readDemoError(res)), path)
+  }
+  return adminVerificationCapabilitiesDto.parse(await res.json())
+}
+
+export async function startAdminFarmCheck(
+  offerId: string,
+  body: StartAdminFarmCheckRequestDto,
+): Promise<AdminFarmCheckDto> {
+  const path = `/api/v1/admin/offers/${encodeURIComponent(offerId)}/checks/farm`
+  if (!isStaticDemo) {
+    return unwrapFarm(await startAdminFarmCheckServerFn({ data: { offerId, body } }), path)
+  }
+  const res = await staticDemoFetch(path, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  if (!res.ok) {
+    throw new AdminApiError(res.status, formatFarmCheckErrorMessage(res.status, await readDemoError(res)), path)
+  }
+  return adminFarmCheckDto.parse(await res.json())
+}
+
+export async function getAdminFarmCheck(checkId: string, refresh = true): Promise<AdminFarmCheckDto> {
+  const path = `/api/v1/admin/checks/${encodeURIComponent(checkId)}${refresh ? '?refresh=true' : ''}`
+  if (!isStaticDemo) {
+    return unwrapFarm(await getAdminFarmCheckServerFn({ data: { checkId, refresh } }), path)
+  }
+  const res = await staticDemoFetch(path)
+  if (!res.ok) {
+    throw new AdminApiError(res.status, formatFarmCheckErrorMessage(res.status, await readDemoError(res)), path)
+  }
+  return adminFarmCheckDto.parse(await res.json())
+}
+
+export async function cancelAdminFarmCheck(checkId: string): Promise<AdminFarmCheckDto> {
+  const path = `/api/v1/admin/checks/${encodeURIComponent(checkId)}/cancel`
+  if (!isStaticDemo) {
+    return unwrapFarm(await cancelAdminFarmCheckServerFn({ data: { checkId } }), path)
+  }
+  const res = await staticDemoFetch(path, { method: 'POST' })
+  if (!res.ok) {
+    throw new AdminApiError(res.status, formatFarmCheckErrorMessage(res.status, await readDemoError(res)), path)
+  }
+  return adminFarmCheckDto.parse(await res.json())
 }

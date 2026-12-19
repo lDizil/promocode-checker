@@ -131,6 +131,17 @@ function CreateMerchantFormBody({
             required
           />
 
+          <TextField
+            label="Slug для фермы проверок (необязательно)"
+            name="merchant-slug"
+            value={draft.slug}
+            onValueChange={(value) => update('slug', value)}
+            placeholder="yandex-lavka"
+            helper="Канонический код магазина в нижнем регистре и с дефисами (нужен для автопроверки на ферме)."
+            maxLength={100}
+            error={errors.slug}
+          />
+
           <div className={styles.twoCol}>
             <TextField
               label="Категория (slug)"

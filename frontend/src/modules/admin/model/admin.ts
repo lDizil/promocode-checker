@@ -25,6 +25,7 @@ import type {
 
 export interface AdminMerchant {
   id: string
+  slug: string | null
   name: string
   siteUrl: string
   description: string | null
@@ -112,6 +113,7 @@ export interface AdminOffer {
   id: string
   type: AdminOfferType
   merchantId: string
+  merchantSlug: string
   merchantName: string
   merchantSiteUrl: string
   title: string
@@ -307,6 +309,7 @@ const ADMIN_DATE_FORMATTER = new Intl.DateTimeFormat('ru-RU', {
 export function toAdminMerchant(dto: AdminMerchantDto): AdminMerchant {
   return {
     id: dto.id,
+    slug: dto.slug ?? null,
     name: dto.name,
     siteUrl: dto.site_url,
     description: dto.description ?? null,
@@ -387,6 +390,7 @@ export function toAdminOffer(dto: AdminOfferDto): AdminOffer {
     id: dto.id,
     type: dto.type,
     merchantId: dto.merchant_id,
+    merchantSlug: dto.merchant.slug,
     merchantName: dto.merchant.name,
     merchantSiteUrl: dto.merchant.site_url,
     title: dto.title,

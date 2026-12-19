@@ -10,11 +10,14 @@ import {
   AdminOffersToolbar,
   CreateMerchantDrawer,
   CreateOfferDrawer,
+  FarmCheckDrawer,
+  FarmStatusSummary,
   ManualCheckDrawer,
   isAdminApiError,
   useAdminOffersFilters,
   useCreateMerchant,
   useCreateOffer,
+  useFarmCheckDrawer,
   useRecordManualCheck,
   useStaffMerchants,
   useStaffOffers,
@@ -42,6 +45,7 @@ export function AdminOffersPage({ search, onSearchChange }: AdminOffersPageProps
     offset: filters.offset,
   })
 
+  const farmCheck = useFarmCheckDrawer()
   const createMerchantMutation = useCreateMerchant()
   const createOfferMutation = useCreateOffer()
   const manualCheckMutation = useRecordManualCheck()
@@ -90,6 +94,8 @@ export function AdminOffersPage({ search, onSearchChange }: AdminOffersPageProps
           </Button>
         </div>
       </header>
+
+      <FarmStatusSummary {...farmCheck.summaryProps} />
 
       <AdminOffersToolbar
         search={filters.queryInput}
@@ -140,6 +146,7 @@ export function AdminOffersPage({ search, onSearchChange }: AdminOffersPageProps
               platform: offer.conditions.platform,
             })
           }}
+          onFarmCheck={(offer) => farmCheck.openForOffer(offer)}
           onPageChange={filters.setOffset}
           onResetFilters={filters.reset}
         />
@@ -220,6 +227,8 @@ export function AdminOffersPage({ search, onSearchChange }: AdminOffersPageProps
           )
         }}
       />
+
+      <FarmCheckDrawer {...farmCheck.drawerProps} />
     </main>
   )
 }

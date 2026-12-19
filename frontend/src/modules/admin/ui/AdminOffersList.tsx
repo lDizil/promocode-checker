@@ -13,6 +13,7 @@ import {
   formatAdminOfferValue,
   type AdminOffer,
 } from '../model/admin.ts'
+import { getOfferFarmCheckEligibility } from '../model/farm-check.ts'
 import styles from './AdminOffersList.module.css'
 
 export interface AdminOffersListProps {
@@ -23,6 +24,7 @@ export interface AdminOffersListProps {
   hasMore: boolean
   hasFilters?: boolean
   onManualCheck: (offer: AdminOffer) => void
+  onFarmCheck?: (offer: AdminOffer) => void
   onPageChange: (nextOffset: number) => void
   onResetFilters?: () => void
 }
@@ -54,6 +56,7 @@ export function AdminOffersList({
   hasMore,
   hasFilters = false,
   onManualCheck,
+  onFarmCheck,
   onPageChange,
   onResetFilters,
 }: AdminOffersListProps) {
@@ -196,15 +199,35 @@ export function AdminOffersList({
                 </td>
 
                 <td className={styles.actionsCol}>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    icon={icons.ShieldCheck}
-                    onClick={() => onManualCheck(offer)}
-                  >
-                    Ручная проверка
-                  </Button>
+                  <div className={styles.rowActions}>
+                    {onFarmCheck &&
+                      (() => {
+                        const eligibility = getOfferFarmCheckEligibility(offer)
+                        return (
+                          <span className={styles.actionTooltip} title={eligibility.reason ?? undefined}>
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              size="sm"
+                              icon={icons.Zap}
+                              disabled={!eligibility.allowed}
+                              onClick={() => onFarmCheck(offer)}
+                            >
+                              На ферме
+                            </Button>
+                          </span>
+                        )
+                      })()}
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      icon={icons.ShieldCheck}
+                      onClick={() => onManualCheck(offer)}
+                    >
+                      Ручная проверка
+                    </Button>
+                  </div>
                 </td>
               </tr>
             ))}
@@ -262,6 +285,24 @@ export function AdminOffersList({
             </div>
 
             <div className={styles.cardActions}>
+              {onFarmCheck &&
+                (() => {
+                  const eligibility = getOfferFarmCheckEligibility(offer)
+                  return (
+                    <span className={styles.actionTooltip} title={eligibility.reason ?? undefined}>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        icon={icons.Zap}
+                        disabled={!eligibility.allowed}
+                        onClick={() => onFarmCheck(offer)}
+                      >
+                        На ферме
+                      </Button>
+                    </span>
+                  )
+                })()}
               <Button
                 type="button"
                 variant="secondary"
