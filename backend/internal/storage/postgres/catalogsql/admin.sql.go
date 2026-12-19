@@ -42,7 +42,7 @@ func (q *Queries) EnqueuePromoCheck(ctx context.Context, promoCodeID uuid.UUID) 
 }
 
 const getAdminMerchant = `-- name: GetAdminMerchant :one
-SELECT m.id, m.name, m.site_url, m.description, m.archived_at,
+SELECT m.id, m.slug, m.name, m.site_url, m.description, m.archived_at,
        (CASE
            WHEN m.archived_at IS NOT NULL THEN 'archived'
            WHEN NOT COALESCE(fv.enabled, true) THEN 'hidden'
@@ -75,6 +75,7 @@ WHERE m.id = $1
 
 type GetAdminMerchantRow struct {
 	ID                           uuid.UUID
+	Slug                         *string
 	Name                         string
 	SiteURL                      string
 	Description                  *string
@@ -93,6 +94,7 @@ func (q *Queries) GetAdminMerchant(ctx context.Context, id uuid.UUID) (GetAdminM
 	var i GetAdminMerchantRow
 	err := row.Scan(
 		&i.ID,
+		&i.Slug,
 		&i.Name,
 		&i.SiteURL,
 		&i.Description,
@@ -122,7 +124,7 @@ func (q *Queries) GetUserByAuthSubject(ctx context.Context, authSubject string) 
 }
 
 const listAdminMerchants = `-- name: ListAdminMerchants :many
-SELECT m.id, m.name, m.site_url, m.description, m.archived_at,
+SELECT m.id, m.slug, m.name, m.site_url, m.description, m.archived_at,
        (CASE
            WHEN m.archived_at IS NOT NULL THEN 'archived'
            WHEN NOT COALESCE(fv.enabled, true) THEN 'hidden'
@@ -182,6 +184,7 @@ type ListAdminMerchantsParams struct {
 
 type ListAdminMerchantsRow struct {
 	ID                           uuid.UUID
+	Slug                         *string
 	Name                         string
 	SiteURL                      string
 	Description                  *string
@@ -212,6 +215,7 @@ func (q *Queries) ListAdminMerchants(ctx context.Context, arg ListAdminMerchants
 		var i ListAdminMerchantsRow
 		if err := rows.Scan(
 			&i.ID,
+			&i.Slug,
 			&i.Name,
 			&i.SiteURL,
 			&i.Description,

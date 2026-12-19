@@ -379,6 +379,94 @@ func TestLoadCoreServiceGuestAndRateLimitDefaultsAndValidation(t *testing.T) {
 	})
 }
 
+func TestLoadCoreServiceFarmConfig(t *testing.T) {
+	useConfig(t, `http_addr: ":8080"
+db_max_conns: 8
+startup_timeout: 5s
+shutdown_timeout: 10s
+farm_service_token: ignored-from-file-even-when-32-bytes-long
+`)
+	t.Setenv("PROMOCODE_DATABASE_URL", "dbname=example")
+	clearFarmEnv := func(t *testing.T) {
+		t.Helper()
+		for _, name := range []string{
+			"PROMOCODE_HTTP_ADDR", "PROMOCODE_DB_MAX_CONNS", "PROMOCODE_STARTUP_TIMEOUT", "PROMOCODE_SHUTDOWN_TIMEOUT",
+			"PROMOCODE_CATALOG_WRITE_TOKEN", "PROMOCODE_AUTH_TOKEN_SECRET",
+			"PROMOCODE_FARM_BASE_URL", "PROMOCODE_FARM_SERVICE_TOKEN",
+			"PROMOCODE_FARM_REQUEST_TIMEOUT", "PROMOCODE_FARM_CHECK_TIMEOUT",
+			"PROMOCODE_VERIFICATION_CACHE_TTL", "PROMOCODE_VERIFICATION_POLL_INTERVAL",
+		} {
+			t.Setenv(name, "")
+		}
+	}
+
+	t.Run("defaults disabled with safe durations", func(t *testing.T) {
+		clearFarmEnv(t)
+		cfg, err := LoadCoreService()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.Farm.BaseURL != "" || cfg.Farm.ServiceToken != "" ||
+			cfg.Farm.RequestTimeout != 10*time.Second ||
+			cfg.Farm.CheckTimeout != 90*time.Second ||
+			cfg.Farm.CacheTTL != 6*time.Hour ||
+			cfg.Farm.PollInterval != 5*time.Second {
+			t.Fatalf("unexpected farm defaults: %+v", cfg.Farm)
+		}
+	})
+
+	const token = "Synthetic-only_Farm.ServiceToken~+/012=="
+
+	t.Run("enabled requires env service token and ignores yaml secret", func(t *testing.T) {
+		clearFarmEnv(t)
+		t.Setenv("PROMOCODE_FARM_BASE_URL", "http://127.0.0.1:8090/")
+		if _, err := LoadCoreService(); err == nil || !strings.Contains(err.Error(), "PROMOCODE_FARM_SERVICE_TOKEN") {
+			t.Fatalf("expected missing token error, got %v", err)
+		}
+
+		t.Setenv("PROMOCODE_FARM_SERVICE_TOKEN", token)
+		t.Setenv("PROMOCODE_FARM_REQUEST_TIMEOUT", "12s")
+		t.Setenv("PROMOCODE_FARM_CHECK_TIMEOUT", "120s")
+		t.Setenv("PROMOCODE_VERIFICATION_CACHE_TTL", "4h")
+		t.Setenv("PROMOCODE_VERIFICATION_POLL_INTERVAL", "3s")
+		cfg, err := LoadCoreService()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.Farm.BaseURL != "http://127.0.0.1:8090" || cfg.Farm.ServiceToken != token ||
+			cfg.Farm.RequestTimeout != 12*time.Second || cfg.Farm.CheckTimeout != 120*time.Second ||
+			cfg.Farm.CacheTTL != 4*time.Hour || cfg.Farm.PollInterval != 3*time.Second {
+			t.Fatalf("unexpected configured farm settings: %+v", cfg.Farm)
+		}
+	})
+
+	t.Run("rejects invalid base URL, short token, and non-positive durations", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			env  map[string]string
+			want string
+		}{
+			{name: "bad scheme", env: map[string]string{"PROMOCODE_FARM_BASE_URL": "ftp://farm.local", "PROMOCODE_FARM_SERVICE_TOKEN": token}, want: "PROMOCODE_FARM_BASE_URL"},
+			{name: "short token", env: map[string]string{"PROMOCODE_FARM_BASE_URL": "http://127.0.0.1:8090", "PROMOCODE_FARM_SERVICE_TOKEN": "short"}, want: "PROMOCODE_FARM_SERVICE_TOKEN"},
+			{name: "bad request timeout", env: map[string]string{"PROMOCODE_FARM_REQUEST_TIMEOUT": "0s"}, want: "PROMOCODE_FARM_REQUEST_TIMEOUT"},
+			{name: "bad check timeout", env: map[string]string{"PROMOCODE_FARM_CHECK_TIMEOUT": "-5s"}, want: "PROMOCODE_FARM_CHECK_TIMEOUT"},
+			{name: "bad cache ttl", env: map[string]string{"PROMOCODE_VERIFICATION_CACHE_TTL": "0s"}, want: "PROMOCODE_VERIFICATION_CACHE_TTL"},
+			{name: "bad poll interval", env: map[string]string{"PROMOCODE_VERIFICATION_POLL_INTERVAL": "invalid"}, want: "PROMOCODE_VERIFICATION_POLL_INTERVAL"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				clearFarmEnv(t)
+				for k, v := range tc.env {
+					t.Setenv(k, v)
+				}
+				_, err := LoadCoreService()
+				if err == nil || !strings.Contains(err.Error(), tc.want) {
+					t.Fatalf("expected error containing %q, got %v", tc.want, err)
+				}
+			})
+		}
+	})
+}
+
 func TestLoadSeeder(t *testing.T) {
 	useConfig(t, "db_max_conns: 6\nstartup_timeout: 7s\n")
 	t.Setenv("PROMOCODE_DATABASE_URL", "dbname=example")

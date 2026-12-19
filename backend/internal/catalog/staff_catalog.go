@@ -34,6 +34,7 @@ var (
 type CreateMerchantInput struct {
 	Name                string
 	SiteURL             string
+	Slug                *string
 	Description         *string
 	Category            *string
 	LogoURL             *string
@@ -142,6 +143,7 @@ func normalizeCreateMerchantInput(input CreateMerchantInput) (CreateMerchantInpu
 	out := CreateMerchantInput{
 		Name:                name,
 		SiteURL:             siteURL,
+		Slug:                input.Slug,
 		Description:         input.Description,
 		Category:            input.Category,
 		LogoURL:             input.LogoURL,
@@ -150,6 +152,9 @@ func normalizeCreateMerchantInput(input CreateMerchantInput) (CreateMerchantInpu
 		FAQ:                 input.FAQ,
 		Visible:             input.Visible,
 		VerificationEnabled: input.VerificationEnabled,
+	}
+	if err := NormalizeMerchantSlug(&out.Slug); err != nil {
+		return CreateMerchantInput{}, err
 	}
 	if err := normalizeOptionalText(&out.Description, "description", maxDescriptionLen); err != nil {
 		return CreateMerchantInput{}, err

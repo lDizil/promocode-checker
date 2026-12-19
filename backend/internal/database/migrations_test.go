@@ -34,7 +34,7 @@ func TestGooseAppliesAndRollsBackCoreSchema(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertAppliedVersions(t, got, 1, 2, 3, 4, 5, 6, 7, 8)
+	assertAppliedVersions(t, got, 1, 2, 3, 4, 5, 6, 7, 8, 9)
 	assertDomainRelations(t, db, 15)
 	assertCatalogForeignKeys(t, db, 9)
 	assertAdminMerchantsSchema(t, db, true)
@@ -44,6 +44,7 @@ func TestGooseAppliesAndRollsBackCoreSchema(t *testing.T) {
 	assertSubmissionsSchema(t, db, true)
 	assertOfferFeedbackSchema(t, db, true)
 	assertIngestSubmissionsBridgeSchema(t, db, true)
+	assertVerificationOrchestratorSchema(t, db, true)
 	assertReadiness(t, pool, true)
 
 	got, err = provider.Up(t.Context())
@@ -89,8 +90,18 @@ func TestGooseAppliesAndRollsBackCoreSchema(t *testing.T) {
 		{"guest_sessions", "prev_token_hash"},
 		{"guest_sessions", "prev_token_expires_at"},
 		{"guest_sessions", "expires_at"},
+		{"merchants", "slug"},
 		{"promo_codes", "submitted_by_guest_session_id"},
 		{"promo_checks", "guest_session_id"},
+		{"promo_checks", "farm_job_id"},
+		{"promo_checks", "idempotency_key"},
+		{"promo_checks", "merchant_slug"},
+		{"promo_checks", "requested_platform"},
+		{"promo_checks", "requested_customer_type"},
+		{"promo_checks", "region"},
+		{"promo_checks", "priority"},
+		{"promo_checks", "expires_at"},
+		{"promo_checks", "updated_at"},
 		{"promo_submissions", "status"},
 		{"promo_submissions", "is_personal_suspected"},
 		{"promo_submissions", "promo_code_id"},
@@ -120,6 +131,21 @@ func TestGooseAppliesAndRollsBackCoreSchema(t *testing.T) {
 			}
 		})
 	}
+
+	if _, err = provider.DownTo(t.Context(), 8); err != nil {
+		t.Fatal(err)
+	}
+	assertDomainRelations(t, db, 15)
+	assertCatalogForeignKeys(t, db, 9)
+	assertAdminMerchantsSchema(t, db, true)
+	assertOffersAndSearchSchema(t, db, true)
+	assertGuestSessionsSchema(t, db, true)
+	assertOpenSourcesIngestSchema(t, db, true)
+	assertSubmissionsSchema(t, db, true)
+	assertOfferFeedbackSchema(t, db, true)
+	assertIngestSubmissionsBridgeSchema(t, db, true)
+	assertVerificationOrchestratorSchema(t, db, false)
+	assertReadiness(t, pool, false)
 
 	if _, err = provider.DownTo(t.Context(), 7); err != nil {
 		t.Fatal(err)
@@ -229,7 +255,7 @@ func TestGooseAppliesAndRollsBackCoreSchema(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertAppliedVersions(t, got, 1, 2, 3, 4, 5, 6, 7, 8)
+	assertAppliedVersions(t, got, 1, 2, 3, 4, 5, 6, 7, 8, 9)
 	assertDomainRelations(t, db, 15)
 	assertCatalogForeignKeys(t, db, 9)
 	assertAdminMerchantsSchema(t, db, true)
@@ -239,6 +265,7 @@ func TestGooseAppliesAndRollsBackCoreSchema(t *testing.T) {
 	assertSubmissionsSchema(t, db, true)
 	assertOfferFeedbackSchema(t, db, true)
 	assertIngestSubmissionsBridgeSchema(t, db, true)
+	assertVerificationOrchestratorSchema(t, db, true)
 	assertReadiness(t, pool, true)
 }
 
@@ -715,6 +742,113 @@ func assertIngestSubmissionsBridgeSchema(t *testing.T, db *sql.DB, wantPresent b
 			"migration 000008 schema mismatch (wantPresent=%v): cols=%d uidx=%v key_idx=%v chk=%v",
 			wantPresent, colCount, hasIdentityIdx, hasSourceKeyIx, hasIdentityChk,
 		)
+	}
+}
+
+func assertVerificationOrchestratorSchema(t *testing.T, db *sql.DB, wantPresent bool) {
+	t.Helper()
+
+	var (
+		hasMerchantSlug bool
+		hasSlugUIDX     bool
+		checkColCount   int
+		checkIdxCount   int
+	)
+	if err := db.QueryRowContext(t.Context(), `
+		SELECT EXISTS (
+			SELECT 1
+			FROM information_schema.columns
+			WHERE table_schema = current_schema()
+			  AND table_name = 'merchants'
+			  AND column_name = 'slug'
+		),
+		EXISTS (
+			SELECT 1
+			FROM pg_indexes
+			WHERE schemaname = current_schema()
+			  AND tablename = 'merchants'
+			  AND indexname = 'merchants_slug_uidx'
+		),
+		(
+			SELECT count(*)
+			FROM information_schema.columns
+			WHERE table_schema = current_schema()
+			  AND table_name = 'promo_checks'
+			  AND column_name IN (
+				'farm_job_id', 'idempotency_key', 'merchant_slug',
+				'requested_platform', 'requested_customer_type',
+				'region', 'priority', 'expires_at', 'updated_at'
+			  )
+		),
+		(
+			SELECT count(*)
+			FROM pg_indexes
+			WHERE schemaname = current_schema()
+			  AND tablename = 'promo_checks'
+			  AND indexname IN (
+				'promo_checks_farm_job_id_uidx',
+				'promo_checks_idempotency_key_uidx',
+				'promo_checks_active_coalesce_idx',
+				'promo_checks_active_farm_poll_idx'
+			  )
+		)
+	`).Scan(&hasMerchantSlug, &hasSlugUIDX, &checkColCount, &checkIdxCount); err != nil {
+		t.Fatal(err)
+	}
+
+	wantCols, wantIdxs := 0, 0
+	if wantPresent {
+		wantCols, wantIdxs = 9, 4
+	}
+	if hasMerchantSlug != wantPresent || hasSlugUIDX != wantPresent || checkColCount != wantCols || checkIdxCount != wantIdxs {
+		t.Fatalf(
+			"migration 000009 schema mismatch (wantPresent=%v): merchant_slug=%v slug_uidx=%v check_cols=%d check_idxs=%d",
+			wantPresent, hasMerchantSlug, hasSlugUIDX, checkColCount, checkIdxCount,
+		)
+	}
+}
+
+func TestMigration000009BackfillsCanonicalSlugsSafely(t *testing.T) {
+	db, _ := openTestSchema(t)
+	provider := openTestMigrator(t, db)
+
+	if _, err := provider.UpTo(t.Context(), 8); err != nil {
+		t.Fatal(err)
+	}
+
+	// Seed matching merchants including a duplicate row (one archived, one active) and host-only match.
+	if _, err := db.ExecContext(t.Context(), `
+		INSERT INTO merchants (id, name, site_url, archived_at) VALUES
+			('7b6f2b10-0001-4000-8000-000000000001', 'Яндекс Лавка', 'https://lavka.yandex.ru', NULL),
+			('7b6f2b10-0001-4000-8000-000000000099', 'Яндекс Лавка', 'https://lavka.yandex.ru', now()),
+			('7b6f2b10-0002-4000-8000-000000000002', 'Купер Доставка', 'https://www.kuper.ru/promo', NULL),
+			('7b6f2b10-0006-4000-8000-000000000006', 'Пятерочка', 'https://custom-5ka.example', NULL),
+			('7b6f2b10-0099-4000-8000-000000000099', 'Custom Shop', 'https://custom.example', NULL)
+	`); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := provider.Up(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		id       string
+		wantSlug sql.NullString
+	}{
+		{"7b6f2b10-0001-4000-8000-000000000001", sql.NullString{String: "yandex-lavka", Valid: true}},
+		{"7b6f2b10-0001-4000-8000-000000000099", sql.NullString{Valid: false}},
+		{"7b6f2b10-0002-4000-8000-000000000002", sql.NullString{String: "kuper", Valid: true}},
+		{"7b6f2b10-0006-4000-8000-000000000006", sql.NullString{String: "pyaterochka", Valid: true}},
+		{"7b6f2b10-0099-4000-8000-000000000099", sql.NullString{Valid: false}},
+	} {
+		var got sql.NullString
+		if err := db.QueryRowContext(t.Context(), `SELECT slug FROM merchants WHERE id = $1`, tc.id).Scan(&got); err != nil {
+			t.Fatalf("query slug for %s: %v", tc.id, err)
+		}
+		if got != tc.wantSlug {
+			t.Fatalf("merchant %s slug = %+v, want %+v", tc.id, got, tc.wantSlug)
+		}
 	}
 }
 

@@ -64,15 +64,17 @@ func TestCatalogOffersAllTypesFiltersSortingAndHistory(t *testing.T) {
 		audience: []string{"individual"},
 	})
 
-	// Seed manual applied check + newer inconclusive manual check + newer private api check on oPromo.
-	// public_offers must keep the manual applied check and ignore both inconclusive and api checks.
+	// Seed manual applied check + newer inconclusive manual & cart_test checks on oPromo,
+	// plus manual applied + newer decisive api check on oFreeTierForeign.
+	// public_offers must ignore inconclusive checks and pick up decisive manual, api, and cart_test checks.
 	db.exec(t, `UPDATE promo_codes SET terms_updated_at = now() - interval '2 hours' WHERE id IN ($1, $2)`, oPromo, oFreeTierForeign)
 	db.exec(t, `
 		INSERT INTO promo_checks (promo_code_id, method, status, result, started_at, finished_at)
 		VALUES ($1, 'manual', 'applied', '{"context":{"customer_type":"existing"}}'::jsonb, now() - interval '45 minutes', now() - interval '40 minutes'),
 		       ($1, 'manual', 'inconclusive', '{}'::jsonb, now() - interval '20 minutes', now() - interval '15 minutes'),
-		       ($1, 'api', 'rejected', '{"context":{"platform":"app"}}'::jsonb, now() - interval '10 minutes', now() - interval '5 minutes'),
-		       ($2, 'manual', 'applied', '{}'::jsonb, now() - interval '30 minutes', now() - interval '25 minutes')`, oPromo, oFreeTierForeign)
+		       ($1, 'cart_test', 'inconclusive', '{}'::jsonb, now() - interval '10 minutes', now() - interval '5 minutes'),
+		       ($2, 'manual', 'applied', '{}'::jsonb, now() - interval '30 minutes', now() - interval '25 minutes'),
+		       ($2, 'api', 'applied', '{"context":{"platform":"app"}}'::jsonb, now() - interval '10 minutes', now() - interval '5 minutes')`, oPromo, oFreeTierForeign)
 
 	db.exec(t, `
 		INSERT INTO offer_history (offer_id, event_type, occurred_at, title, description)
@@ -94,7 +96,7 @@ func TestCatalogOffersAllTypesFiltersSortingAndHistory(t *testing.T) {
 	require.NotNil(t, freeOffer.AdMarking)
 	require.Equal(t, "2SDnje8811", freeOffer.AdMarking.ERID)
 
-	// Verify promo check filtering (manual applied preserved, inconclusive & api ignored) + stackable_with=nil.
+	// Verify promo check filtering (manual applied preserved, inconclusive ignored) + stackable_with=nil.
 	promoOffer, err := db.store.GetOffer(db.ctx, oPromo)
 	require.NoError(t, err)
 	require.Nil(t, promoOffer.Conditions.StackableWith)
@@ -107,6 +109,17 @@ func TestCatalogOffersAllTypesFiltersSortingAndHistory(t *testing.T) {
 	require.Len(t, promoOffer.History, 2)
 	require.Equal(t, "done", promoOffer.History[0].State)
 	require.Equal(t, "current", promoOffer.History[1].State)
+
+	// Verify decisive 'api' check is picked up by public_offers alongside 'manual' and 'cart_test'.
+	apiCheckedOffer, err := db.store.GetOffer(db.ctx, oFreeTierForeign)
+	require.NoError(t, err)
+	require.NotNil(t, apiCheckedOffer.Verification.Method)
+	require.Equal(t, "api", *apiCheckedOffer.Verification.Method)
+	require.NotNil(t, apiCheckedOffer.Verification.CheckStatus)
+	require.Equal(t, "applied", *apiCheckedOffer.Verification.CheckStatus)
+	require.NotNil(t, apiCheckedOffer.Verification.CheckContext)
+	require.NotNil(t, apiCheckedOffer.Verification.CheckContext.Platform)
+	require.Equal(t, "app", *apiCheckedOffer.Verification.CheckContext.Platform)
 
 	// reliable_only must exclude oFreeTierForeign (score=25 < 40) despite having an applied check.
 	reliableItems, reliableTotal, err := db.store.ListOffers(db.ctx, catalog.OfferFilter{

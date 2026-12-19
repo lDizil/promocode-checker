@@ -82,6 +82,7 @@ func (h *handler) ArchiveAdminMerchant(ctx context.Context, params oas.ArchiveAd
 func adminMerchantDTO(result catalog.AdminMerchant) oas.AdminMerchant {
 	dto := oas.AdminMerchant{
 		ID:                           result.ID,
+		Slug:                         optDTO(result.Slug, oas.NewOptString),
 		Name:                         result.Name,
 		SiteURL:                      result.SiteURL,
 		Description:                  optDTO(result.Description, oas.NewOptString),

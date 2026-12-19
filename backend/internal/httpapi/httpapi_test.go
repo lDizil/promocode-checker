@@ -619,11 +619,23 @@ func TestReadyRejectsSchemaV1AndAcceptsV2WithPostgres(t *testing.T) {
 	}
 	assertReadyHTTP(http.StatusServiceUnavailable, "unavailable")
 
-	// Schema v8 -> 200.
+	// Schema v8 (missing merchants.slug and promo_checks orchestration columns) -> 503 without Postgres SQL error.
+	if _, err = provider.UpTo(t.Context(), 8); err != nil {
+		t.Fatal(err)
+	}
+	assertReadyHTTP(http.StatusServiceUnavailable, "unavailable")
+
+	// Schema v9 -> 200.
 	if _, err = provider.Up(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	assertReadyHTTP(http.StatusOK, "ready")
+
+	// Roll back to schema v8 -> 503 without Postgres SQL error.
+	if _, err = provider.DownTo(t.Context(), 8); err != nil {
+		t.Fatal(err)
+	}
+	assertReadyHTTP(http.StatusServiceUnavailable, "unavailable")
 
 	// Roll back to schema v7 -> 503 without Postgres SQL error.
 	if _, err = provider.DownTo(t.Context(), 7); err != nil {

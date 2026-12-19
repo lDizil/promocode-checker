@@ -82,6 +82,72 @@ func decodeArchiveAdminMerchantParams(args [1]string, argsEscaped bool, r *http.
 	return params, nil
 }
 
+// CancelAdminCheckParams is parameters of cancelAdminCheck operation.
+type CancelAdminCheckParams struct {
+	// UUID ресурса.
+	ID uuid.UUID
+}
+
+func unpackCancelAdminCheckParams(packed middleware.Parameters) (params CancelAdminCheckParams) {
+	{
+		key := middleware.ParameterKey{
+			Name: "id",
+			In:   "path",
+		}
+		params.ID = packed[key].(uuid.UUID)
+	}
+	return params
+}
+
+func decodeCancelAdminCheckParams(args [1]string, argsEscaped bool, r *http.Request) (params CancelAdminCheckParams, _ error) {
+	// Decode path: id.
+	if err := func() error {
+		param := args[0]
+		if argsEscaped {
+			unescaped, err := url.PathUnescape(args[0])
+			if err != nil {
+				return errors.Wrap(err, "unescape path")
+			}
+			param = unescaped
+		}
+		if len(param) > 0 {
+			d := uri.NewPathDecoder(uri.PathDecoderConfig{
+				Param:   "id",
+				Value:   param,
+				Style:   uri.PathStyleSimple,
+				Explode: false,
+			})
+
+			if err := func() error {
+				val, err := d.DecodeValue()
+				if err != nil {
+					return err
+				}
+
+				c, err := conv.ToUUID(val)
+				if err != nil {
+					return err
+				}
+
+				params.ID = c
+				return nil
+			}(); err != nil {
+				return err
+			}
+		} else {
+			return validate.ErrFieldRequired
+		}
+		return nil
+	}(); err != nil {
+		return params, &ogenerrors.DecodeParamError{
+			Name: "id",
+			In:   "path",
+			Err:  err,
+		}
+	}
+	return params, nil
+}
+
 // CheckOfferDuplicateParams is parameters of checkOfferDuplicate operation.
 type CheckOfferDuplicateParams struct {
 	// UUID (merchant_slug) или название магазина.
@@ -246,6 +312,131 @@ func decodeCheckOfferDuplicateParams(args [0]string, argsEscaped bool, r *http.R
 	}(); err != nil {
 		return params, &ogenerrors.DecodeParamError{
 			Name: "code",
+			In:   "query",
+			Err:  err,
+		}
+	}
+	return params, nil
+}
+
+// GetAdminCheckParams is parameters of getAdminCheck operation.
+type GetAdminCheckParams struct {
+	// UUID ресурса.
+	ID uuid.UUID
+	// Если true и проверка активна, синхронизировать статус с
+	// Checker Farm перед ответом.
+	Refresh OptBool `json:",omitempty,omitzero"`
+}
+
+func unpackGetAdminCheckParams(packed middleware.Parameters) (params GetAdminCheckParams) {
+	{
+		key := middleware.ParameterKey{
+			Name: "id",
+			In:   "path",
+		}
+		params.ID = packed[key].(uuid.UUID)
+	}
+	{
+		key := middleware.ParameterKey{
+			Name: "refresh",
+			In:   "query",
+		}
+		if v, ok := packed[key]; ok {
+			params.Refresh = v.(OptBool)
+		}
+	}
+	return params
+}
+
+func decodeGetAdminCheckParams(args [1]string, argsEscaped bool, r *http.Request) (params GetAdminCheckParams, _ error) {
+	q := uri.NewQueryDecoder(r.URL.Query())
+	// Decode path: id.
+	if err := func() error {
+		param := args[0]
+		if argsEscaped {
+			unescaped, err := url.PathUnescape(args[0])
+			if err != nil {
+				return errors.Wrap(err, "unescape path")
+			}
+			param = unescaped
+		}
+		if len(param) > 0 {
+			d := uri.NewPathDecoder(uri.PathDecoderConfig{
+				Param:   "id",
+				Value:   param,
+				Style:   uri.PathStyleSimple,
+				Explode: false,
+			})
+
+			if err := func() error {
+				val, err := d.DecodeValue()
+				if err != nil {
+					return err
+				}
+
+				c, err := conv.ToUUID(val)
+				if err != nil {
+					return err
+				}
+
+				params.ID = c
+				return nil
+			}(); err != nil {
+				return err
+			}
+		} else {
+			return validate.ErrFieldRequired
+		}
+		return nil
+	}(); err != nil {
+		return params, &ogenerrors.DecodeParamError{
+			Name: "id",
+			In:   "path",
+			Err:  err,
+		}
+	}
+	// Set default value for query: refresh.
+	{
+		val := bool(false)
+		params.Refresh.SetTo(val)
+	}
+	// Decode query: refresh.
+	if err := func() error {
+		cfg := uri.QueryParameterDecodingConfig{
+			Name:    "refresh",
+			Style:   uri.QueryStyleForm,
+			Explode: true,
+		}
+
+		if err := q.HasParam(cfg); err == nil {
+			if err := q.DecodeParam(cfg, func(d uri.Decoder) error {
+				var paramsDotRefreshVal bool
+				if err := func() error {
+					val, err := d.DecodeValue()
+					if err != nil {
+						return err
+					}
+
+					c, err := conv.ToBool(val)
+					if err != nil {
+						return err
+					}
+
+					paramsDotRefreshVal = c
+					return nil
+				}(); err != nil {
+					return err
+				}
+				params.Refresh.SetTo(paramsDotRefreshVal)
+				return nil
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}(); err != nil {
+		return params, &ogenerrors.DecodeParamError{
+			Name: "refresh",
 			In:   "query",
 			Err:  err,
 		}
@@ -6358,6 +6549,72 @@ func unpackSetAdminMerchantVisibilityParams(packed middleware.Parameters) (param
 }
 
 func decodeSetAdminMerchantVisibilityParams(args [1]string, argsEscaped bool, r *http.Request) (params SetAdminMerchantVisibilityParams, _ error) {
+	// Decode path: id.
+	if err := func() error {
+		param := args[0]
+		if argsEscaped {
+			unescaped, err := url.PathUnescape(args[0])
+			if err != nil {
+				return errors.Wrap(err, "unescape path")
+			}
+			param = unescaped
+		}
+		if len(param) > 0 {
+			d := uri.NewPathDecoder(uri.PathDecoderConfig{
+				Param:   "id",
+				Value:   param,
+				Style:   uri.PathStyleSimple,
+				Explode: false,
+			})
+
+			if err := func() error {
+				val, err := d.DecodeValue()
+				if err != nil {
+					return err
+				}
+
+				c, err := conv.ToUUID(val)
+				if err != nil {
+					return err
+				}
+
+				params.ID = c
+				return nil
+			}(); err != nil {
+				return err
+			}
+		} else {
+			return validate.ErrFieldRequired
+		}
+		return nil
+	}(); err != nil {
+		return params, &ogenerrors.DecodeParamError{
+			Name: "id",
+			In:   "path",
+			Err:  err,
+		}
+	}
+	return params, nil
+}
+
+// StartAdminOfferFarmCheckParams is parameters of startAdminOfferFarmCheck operation.
+type StartAdminOfferFarmCheckParams struct {
+	// UUID ресурса.
+	ID uuid.UUID
+}
+
+func unpackStartAdminOfferFarmCheckParams(packed middleware.Parameters) (params StartAdminOfferFarmCheckParams) {
+	{
+		key := middleware.ParameterKey{
+			Name: "id",
+			In:   "path",
+		}
+		params.ID = packed[key].(uuid.UUID)
+	}
+	return params
+}
+
+func decodeStartAdminOfferFarmCheckParams(args [1]string, argsEscaped bool, r *http.Request) (params StartAdminOfferFarmCheckParams, _ error) {
 	// Decode path: id.
 	if err := func() error {
 		param := args[0]

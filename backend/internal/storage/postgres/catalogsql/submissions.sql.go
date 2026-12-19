@@ -463,6 +463,7 @@ func (q *Queries) InsertManualPromoCheck(ctx context.Context, arg InsertManualPr
 
 const insertMerchant = `-- name: InsertMerchant :one
 INSERT INTO merchants (
+    slug,
     name,
     site_url,
     description,
@@ -479,13 +480,15 @@ VALUES (
     $4,
     $5,
     $6,
-    $7::text[],
-    $8::jsonb
+    $7,
+    $8::text[],
+    $9::jsonb
 )
 RETURNING id
 `
 
 type InsertMerchantParams struct {
+	Slug        *string
 	Name        string
 	SiteURL     string
 	Description *string
@@ -498,6 +501,7 @@ type InsertMerchantParams struct {
 
 func (q *Queries) InsertMerchant(ctx context.Context, arg InsertMerchantParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, insertMerchant,
+		arg.Slug,
 		arg.Name,
 		arg.SiteURL,
 		arg.Description,
@@ -818,6 +822,27 @@ func (q *Queries) InsertPromoSubmission(ctx context.Context, arg InsertPromoSubm
 	return id, err
 }
 
+const linkPendingSubmissionsToMerchant = `-- name: LinkPendingSubmissionsToMerchant :execrows
+UPDATE promo_submissions
+SET merchant_id = $1::uuid
+WHERE merchant_id IS NULL
+  AND status = 'pending'
+  AND normalize_search_text(submitted_merchant_name) = normalize_search_text($2::text)
+`
+
+type LinkPendingSubmissionsToMerchantParams struct {
+	MerchantID   uuid.UUID
+	MerchantName string
+}
+
+func (q *Queries) LinkPendingSubmissionsToMerchant(ctx context.Context, arg LinkPendingSubmissionsToMerchantParams) (int64, error) {
+	result, err := q.db.Exec(ctx, linkPendingSubmissionsToMerchant, arg.MerchantID, arg.MerchantName)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const listAdminSubmissions = `-- name: ListAdminSubmissions :many
 SELECT ps.id, ps.merchant_id, ps.submitted_merchant_name,
        COALESCE(m.name, '')::text AS merchant_name,
@@ -1090,6 +1115,21 @@ func (q *Queries) MarkSubmissionRejected(ctx context.Context, arg MarkSubmission
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const merchantSlugExists = `-- name: MerchantSlugExists :one
+SELECT EXISTS (
+    SELECT 1
+    FROM merchants
+    WHERE slug = $1::text
+)::boolean AS exists
+`
+
+func (q *Queries) MerchantSlugExists(ctx context.Context, slug string) (bool, error) {
+	row := q.db.QueryRow(ctx, merchantSlugExists, slug)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const updateOfferLastChecked = `-- name: UpdateOfferLastChecked :exec

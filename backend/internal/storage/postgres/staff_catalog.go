@@ -39,7 +39,12 @@ func (s *CatalogStore) CreateAdminMerchant(ctx context.Context, input catalog.Cr
 
 	var created catalog.AdminMerchant
 	err := s.withTx(ctx, func(q *catalogsql.Queries) error {
+		slug, slugErr := resolveMerchantSlugForInsertTx(ctx, q, input)
+		if slugErr != nil {
+			return slugErr
+		}
 		id, insertErr := q.InsertMerchant(ctx, catalogsql.InsertMerchantParams{
+			Slug:        slug,
 			Name:        input.Name,
 			SiteURL:     input.SiteURL,
 			Description: input.Description,
@@ -54,6 +59,12 @@ func (s *CatalogStore) CreateAdminMerchant(ctx context.Context, input catalog.Cr
 				return mapped
 			}
 			return fmt.Errorf("insert merchant: %w", insertErr)
+		}
+		if _, linkErr := q.LinkPendingSubmissionsToMerchant(ctx, catalogsql.LinkPendingSubmissionsToMerchantParams{
+			MerchantID:   id,
+			MerchantName: input.Name,
+		}); linkErr != nil {
+			return fmt.Errorf("link pending submissions to merchant: %w", linkErr)
 		}
 		if !input.Visible {
 			if flagErr := q.UpsertMerchantVisibilityFlag(ctx, catalogsql.UpsertMerchantVisibilityFlagParams{
@@ -82,6 +93,34 @@ func (s *CatalogStore) CreateAdminMerchant(ctx context.Context, input catalog.Cr
 		return catalog.AdminMerchant{}, err
 	}
 	return created, nil
+}
+
+func resolveMerchantSlugForInsertTx(ctx context.Context, q *catalogsql.Queries, input catalog.CreateMerchantInput) (*string, error) {
+	if input.Slug != nil {
+		return input.Slug, nil
+	}
+	base := catalog.DeriveMerchantSlug(input.Name, input.SiteURL)
+	if base == "" {
+		return nil, nil //nolint:nilnil // merchants whose name/URL cannot produce a slug may leave slug NULL
+	}
+	exists, err := q.MerchantSlugExists(ctx, base)
+	if err != nil {
+		return nil, fmt.Errorf("check merchant slug availability: %w", err)
+	}
+	if !exists {
+		return &base, nil
+	}
+	for range 5 {
+		candidate := fmt.Sprintf("%s-%s", base, uuid.NewString()[:8])
+		exists, err = q.MerchantSlugExists(ctx, candidate)
+		if err != nil {
+			return nil, fmt.Errorf("check suffixed merchant slug availability: %w", err)
+		}
+		if !exists {
+			return &candidate, nil
+		}
+	}
+	return nil, nil //nolint:nilnil // fall back to NULL slug if suffix attempts collide
 }
 
 type offerSourceIdentity struct {

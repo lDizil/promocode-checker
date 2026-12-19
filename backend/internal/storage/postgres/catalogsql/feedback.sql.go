@@ -29,7 +29,7 @@ const getLatestDecisiveOfferCheck = `-- name: GetLatestDecisiveOfferCheck :one
 SELECT method, status, finished_at
 FROM promo_checks
 WHERE promo_code_id = $1
-  AND method = 'manual'
+  AND method IN ('manual', 'api', 'cart_test')
   AND started_at >= $2::timestamptz
   AND finished_at <= $3::timestamptz
   AND status IN ('applied', 'rejected')
