@@ -843,3 +843,259 @@ func TestPublicCheckPreDBLimitProtectsGuestLookup(t *testing.T) {
 	}
 	assert.Equal(t, lookupsAfterStatusBurst, guestRepo.lookups.Load(), "forged cookies on status polling must not hit guest_sessions once IP limit is exhausted")
 }
+
+func TestPublicCheckSubmitErrorEmitsLazyCookieAndStatusClearsBadCookies(t *testing.T) {
+	now := testHTTPNow
+	merchantID := uuid.New()
+	checkID := uuid.New()
+	createdGuestID := uuid.New()
+
+	limiter, err := ratelimit.NewMemoryLimiter(1000, time.Minute, func() time.Time { return now })
+	require.NoError(t, err)
+	defer limiter.Close()
+
+	guestRepo := newMemoryGuestRepo()
+	guestSvc, err := guest.NewService(guestRepo, testSubmissionGuestConfig(func() time.Time { return now }))
+	require.NoError(t, err)
+
+	stub := verificationStub{
+		startPublicCheck: func(_ context.Context, _ verification.StartPublicCheckInput) (verification.PublicCheckView, error) {
+			return verification.PublicCheckView{CreatedGuestSessionID: &createdGuestID}, verification.ErrAdapterUnavailable
+		},
+		getPublicCheck: func(_ context.Context, id uuid.UUID) (verification.PublicCheckView, error) {
+			return verification.PublicCheckView{
+				ID:           id,
+				MerchantID:   merchantID,
+				MerchantName: "Яндекс Лавка",
+				Code:         "LAVKA300",
+				Status:       verification.StatusQueued,
+				Platform:     farmclient.PlatformWeb,
+				CustomerType: farmclient.CustomerTypeAll,
+				Region:       verification.DefaultRegion,
+				CreatedAt:    now,
+			}, nil
+		},
+	}
+
+	h, err := New(Dependencies{
+		Verification: stub,
+		Guest:        guestSvc,
+		RateLimiter:  limiter,
+		GuestCookie:  GuestCookieConfig{Secure: true, MaxAge: 7776000},
+		Logger:       slog.New(slog.DiscardHandler),
+	})
+	require.NoError(t, err)
+
+	// 1. POST /api/v1/checks: if lazy guest session committed before farm 503, Set-Cookie pc_guest is still emitted!
+	body := fmt.Sprintf(`{"merchant_id":%q,"code":"FARMFAIL10"}`, merchantID.String())
+	wFail := performPublicCheckPost(t, h, "198.51.105.10", body, "application/json")
+	require.Equal(t, http.StatusServiceUnavailable, wFail.Code)
+	failCookies := wFail.Result().Cookies()
+	require.Len(t, failCookies, 1, "committed lazy guest session must emit Set-Cookie even when farm submit returns 503")
+	assert.Equal(t, guest.CookieName, failCookies[0].Name)
+	assert.NotEmpty(t, failCookies[0].Value)
+	assert.Positive(t, failCookies[0].MaxAge)
+
+	// 2. GET /api/v1/checks/{id}: malformed, duplicate, and unknown/expired pc_guest cookies are cleared with Max-Age=0!
+	for _, tc := range []struct {
+		name    string
+		cookies []*http.Cookie
+	}{
+		{
+			name: "malformed",
+			cookies: []*http.Cookie{{
+				Name: guest.CookieName, Value: "not-a-valid-token!", HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode,
+			}},
+		},
+		{
+			name: "duplicate",
+			cookies: []*http.Cookie{
+				{Name: guest.CookieName, Value: strings.Repeat("A", 43), HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode},
+				{Name: guest.CookieName, Value: strings.Repeat("B", 43), HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode},
+			},
+		},
+		{
+			name: "expired_or_unknown",
+			cookies: []*http.Cookie{{
+				Name: guest.CookieName, Value: strings.Repeat("C", 43), HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode,
+			}},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, testPublicChecksPath+"/"+checkID.String(), http.NoBody)
+			req.RemoteAddr = "198.51.105.20:1000"
+			for _, c := range tc.cookies {
+				req.AddCookie(c)
+			}
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, req)
+			require.Equal(t, http.StatusOK, w.Code)
+			setCookies := w.Header().Values("Set-Cookie")
+			require.Len(t, setCookies, 1)
+			assert.Contains(t, setCookies[0], "pc_guest=;")
+			assert.Contains(t, setCookies[0], "Max-Age=0")
+			assert.Contains(t, setCookies[0], "HttpOnly")
+		})
+	}
+}
+
+func TestPublicCheckPersistentDailyQuotaVisibilityAndOrphanCookiePostgres(t *testing.T) {
+	dsn := strings.TrimSpace(os.Getenv("PROMOCODE_TEST_DATABASE_URL"))
+	if dsn == "" {
+		t.Skip("PROMOCODE_TEST_DATABASE_URL is not set")
+	}
+
+	cfg, err := pgx.ParseConfig(dsn)
+	require.NoError(t, err)
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	t.Cleanup(cancel)
+
+	conn, err := pgx.ConnectConfig(ctx, cfg)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cleanupCancel()
+		_ = conn.Close(cleanupCtx)
+	})
+
+	tx, err := conn.Begin(ctx)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cleanupCancel()
+		_ = tx.Rollback(cleanupCtx)
+	})
+
+	suffix := uuid.NewString()[:8]
+	lavkaSlug := "lavka-q-" + suffix
+	var failSubmit atomic.Bool
+
+	farmSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/internal/v1/capabilities":
+			_ = json.NewEncoder(w).Encode(farmclient.CapabilitiesResponse{
+				GeneratedAt: time.Now().UTC(),
+				Merchants: []farmclient.MerchantCapability{
+					{MerchantSlug: lavkaSlug, DisplayName: "Лавка", Platforms: []string{"web"}, CustomerTypes: []string{"all"}, Regions: []string{"RU-MOW"}, Available: true},
+				},
+			})
+		case r.Method == http.MethodPost && r.URL.Path == "/internal/v1/checks":
+			if failSubmit.Load() {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				_, _ = w.Write([]byte(`{"error":"farm overloaded"}`))
+				return
+			}
+			w.WriteHeader(http.StatusAccepted)
+			_ = json.NewEncoder(w).Encode(farmclient.SubmitCheckResponse{
+				JobID:     "quota-job-" + uuid.NewString()[:8],
+				Status:    farmclient.JobStatusQueued,
+				CreatedAt: time.Now().UTC(),
+			})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(farmSrv.Close)
+
+	store := postgres.NewCatalog(tx)
+	lavka, err := store.CreateAdminMerchant(ctx, catalog.CreateMerchantInput{
+		Name: "Квота Лавка " + suffix, SiteURL: "https://lavka.example.ru", Slug: &lavkaSlug, Visible: true, VerificationEnabled: true,
+	})
+	require.NoError(t, err)
+
+	// Seed pending, rejected, hidden published, and manual check rows -> all must return 404 on GET /api/v1/checks/{id}.
+	var pendingOfferID, rejectedOfferID, hiddenOfferID, visibleOfferID uuid.UUID
+	require.NoError(t, tx.QueryRow(ctx, `INSERT INTO promo_codes (merchant_id, offer_type, code, publication_status) VALUES ($1, 'promo_code', 'QTPEND', 'pending') RETURNING id`, lavka.ID).Scan(&pendingOfferID))
+	require.NoError(t, tx.QueryRow(ctx, `INSERT INTO promo_codes (merchant_id, offer_type, code, publication_status) VALUES ($1, 'promo_code', 'QTREJ', 'rejected') RETURNING id`, lavka.ID).Scan(&rejectedOfferID))
+	require.NoError(t, tx.QueryRow(ctx, `
+		INSERT INTO promo_codes (merchant_id, offer_type, title, code, category, benefit_kind, benefit_value, lifecycle, publication_status)
+		VALUES ($1, 'promo_code', 'Hidden Pub', 'QTHID', 'food', 'percent', 10, 'active', 'published') RETURNING id
+	`, lavka.ID).Scan(&hiddenOfferID))
+	_, err = tx.Exec(ctx, `INSERT INTO feature_flags (scope, scope_id, flag, enabled) VALUES ('promo_code', $1, 'visible', false)`, hiddenOfferID)
+	require.NoError(t, err)
+	require.NoError(t, tx.QueryRow(ctx, `
+		INSERT INTO promo_codes (merchant_id, offer_type, title, code, category, benefit_kind, benefit_value, lifecycle, publication_status)
+		VALUES ($1, 'promo_code', 'Visible Pub', 'QTVIS', 'food', 'percent', 10, 'active', 'published') RETURNING id
+	`, lavka.ID).Scan(&visibleOfferID))
+
+	insertCheck := func(offerID uuid.UUID, method string) uuid.UUID {
+		t.Helper()
+		var id uuid.UUID
+		require.NoError(t, tx.QueryRow(ctx, `
+			INSERT INTO promo_checks (
+				promo_code_id, method, status, result,
+				merchant_slug, requested_platform, requested_customer_type, region,
+				started_at, finished_at
+			)
+			VALUES ($1, $2, 'applied', '{"context":{"platform":"web","customer_type":"all"}}'::jsonb, $3, 'web', 'all', 'RU-MOW', now(), now())
+			RETURNING id
+		`, offerID, method, lavkaSlug).Scan(&id))
+		return id
+	}
+	blockedIDs := []uuid.UUID{
+		insertCheck(pendingOfferID, "cart_test"),
+		insertCheck(rejectedOfferID, "cart_test"),
+		insertCheck(hiddenOfferID, "cart_test"),
+		insertCheck(visibleOfferID, "manual"),
+	}
+
+	fc, err := farmclient.NewHTTPClient(farmclient.Config{
+		BaseURL: farmSrv.URL, ServiceToken: testFarmServiceToken, Timeout: 5 * time.Second,
+	})
+	require.NoError(t, err)
+	orch := verification.NewOrchestrator(store, fc, verification.Config{
+		CheckTimeout: 90 * time.Second, CacheTTL: 6 * time.Hour, Logger: slog.New(slog.DiscardHandler),
+	})
+	guestSvc, err := guest.NewService(store, testSubmissionGuestConfig(time.Now))
+	require.NoError(t, err)
+
+	// Use NoopLimiter to simulate a fresh in-memory limiter immediately after API restart!
+	h, err := New(Dependencies{
+		Verification: orch,
+		Guest:        guestSvc,
+		RateLimiter:  ratelimit.NoopLimiter{},
+		GuestCookie:  GuestCookieConfig{Secure: true, MaxAge: 7776000},
+		Logger:       slog.New(slog.DiscardHandler),
+	})
+	require.NoError(t, err)
+
+	for _, id := range blockedIDs {
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, testPublicChecksPath+"/"+id.String(), http.NoBody)
+		req.RemoteAddr = "198.51.106.1:1000"
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		assertCatalogWriteError(t, w, http.StatusNotFound, "not found")
+	}
+
+	// Create a real guest session and seed 15 historical checks within the last 24h.
+	createdSess, err := guestSvc.Create(ctx)
+	require.NoError(t, err)
+	guestCookie := &http.Cookie{
+		Name: guest.CookieName, Value: createdSess.RawToken, HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode,
+	}
+	baseTS := time.Now().UTC().Add(-2 * time.Hour)
+	for i := range int(verification.MaxDailyGuestChecks) {
+		ts := baseTS.Add(time.Duration(i) * time.Minute)
+		_, err = tx.Exec(ctx, `
+			INSERT INTO promo_checks (promo_code_id, guest_session_id, method, status, result, created_at, finished_at, updated_at)
+			VALUES ($1, $2, 'cart_test', 'inconclusive', '{"context":{"platform":"web","customer_type":"all"},"inconclusive_reason":"timeout"}'::jsonb, $3, $3, $3)
+		`, visibleOfferID, createdSess.Session.ID, ts)
+		require.NoError(t, err)
+	}
+
+	// 16th check is rejected by persistent PostgreSQL 24h quota with 429 + Retry-After despite NoopLimiter!
+	w16 := performPublicCheckPost(t, h, "198.51.106.2", fmt.Sprintf(`{"merchant_id":%q,"code":"OVERDAILY16"}`, lavka.ID), "application/json", guestCookie)
+	require.Equal(t, http.StatusTooManyRequests, w16.Code)
+	assert.Equal(t, "15;w=86400", w16.Header().Get("RateLimit-Policy"))
+	assert.NotEmpty(t, w16.Header().Get("Retry-After"))
+
+	// Fresh guest when farm submit fails with 503 still receives Set-Cookie: pc_guest (no orphan guest_sessions).
+	failSubmit.Store(true)
+	w503 := performPublicCheckPost(t, h, "198.51.106.3", fmt.Sprintf(`{"merchant_id":%q,"code":"FAILFARM503"}`, lavka.ID), "application/json")
+	require.Equal(t, http.StatusServiceUnavailable, w503.Code)
+	cookies503 := w503.Result().Cookies()
+	require.Len(t, cookies503, 1)
+	assert.Equal(t, guest.CookieName, cookies503[0].Name)
+	assert.NotEmpty(t, cookies503[0].Value)
+}

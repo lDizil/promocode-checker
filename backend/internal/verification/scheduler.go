@@ -94,8 +94,8 @@ func (s *RecheckScheduler) RunRecheckCycle(ctx context.Context) (RecheckCycleSta
 	if err != nil {
 		return RecheckCycleStats{}, err
 	}
-	availCaps, availSlugs := collectAvailableCapabilities(caps.Merchants)
-	if len(availSlugs) == 0 {
+	availCaps, webSlugs, appSlugs := collectAvailableCapabilities(caps.Merchants)
+	if len(webSlugs) == 0 && len(appSlugs) == 0 {
 		return RecheckCycleStats{}, nil
 	}
 
@@ -117,10 +117,11 @@ func (s *RecheckScheduler) RunRecheckCycle(ctx context.Context) (RecheckCycleSta
 	now := s.now().UTC()
 	limit := min(s.batchSize, headroom)
 	candidates, err := s.orchestrator.repo.ListOffersDueForRecheck(ctx, ListOffersDueForRecheckParams{
-		MerchantSlugs: availSlugs,
-		StaleBefore:   now.Add(-s.freshnessTTL),
-		Now:           now,
-		Limit:         limit,
+		WebSlugs:    webSlugs,
+		AppSlugs:    appSlugs,
+		StaleBefore: now.Add(-s.freshnessTTL),
+		Now:         now,
+		Limit:       limit,
 	})
 	if err != nil {
 		return RecheckCycleStats{}, err
@@ -161,10 +162,16 @@ func (s *RecheckScheduler) processCandidate(
 		stats.Skipped++
 		return
 	}
+	customerType, ctCompatible := pickScheduledCustomerType(cand.CustomerType, capItem.CustomerTypes)
+	if !ctCompatible {
+		stats.Skipped++
+		return
+	}
 
 	outcome, err := s.orchestrator.StartOfferCheck(ctx, StartOfferCheckInput{
 		OfferID:      cand.OfferID,
 		Platform:     platform,
+		CustomerType: customerType,
 		Priority:     farmclient.PriorityScheduled,
 		ForceRefresh: false,
 	})
@@ -194,21 +201,64 @@ func (s *RecheckScheduler) processCandidate(
 
 func collectAvailableCapabilities(
 	merchants []farmclient.MerchantCapability,
-) (bySlug map[string]farmclient.MerchantCapability, slugs []string) {
+) (bySlug map[string]farmclient.MerchantCapability, webSlugs, appSlugs []string) {
 	bySlug = make(map[string]farmclient.MerchantCapability, len(merchants))
-	slugs = make([]string, 0, len(merchants))
+	webSlugs = make([]string, 0, len(merchants))
+	appSlugs = make([]string, 0, len(merchants))
 	for i := range merchants {
 		m := merchants[i]
 		slug := strings.TrimSpace(m.MerchantSlug)
 		if !m.Available || slug == "" {
 			continue
 		}
-		if _, exists := bySlug[slug]; !exists {
-			slugs = append(slugs, slug)
-		}
 		bySlug[slug] = m
 	}
-	return bySlug, slugs
+	for slug := range bySlug {
+		supported := filterAllowedPlatforms(bySlug[slug].Platforms)
+		if len(supported) == 0 {
+			webSlugs = append(webSlugs, slug)
+			appSlugs = append(appSlugs, slug)
+			continue
+		}
+		if slices.Contains(supported, farmclient.PlatformWeb) || slices.Contains(supported, farmclient.PlatformMobileWeb) {
+			webSlugs = append(webSlugs, slug)
+		}
+		if slices.Contains(supported, farmclient.PlatformApp) {
+			appSlugs = append(appSlugs, slug)
+		}
+	}
+	slices.Sort(webSlugs)
+	slices.Sort(appSlugs)
+	return bySlug, webSlugs, appSlugs
+}
+
+func pickScheduledCustomerType(offerCustomerType string, capCustomerTypes []string) (string, bool) {
+	supported := filterAllowedCustomerTypes(capCustomerTypes)
+	if len(supported) == 0 {
+		return resolveCustomerType("", offerCustomerType), true
+	}
+
+	switch strings.TrimSpace(offerCustomerType) {
+	case "", "unknown", farmclient.CustomerTypeAll:
+		if slices.Contains(supported, farmclient.CustomerTypeAll) {
+			return farmclient.CustomerTypeAll, true
+		}
+		return supported[0], true
+	case farmclient.CustomerTypeNew, farmclient.CustomerTypeExisting:
+		target := strings.TrimSpace(offerCustomerType)
+		if slices.Contains(supported, target) {
+			return target, true
+		}
+		if slices.Contains(supported, farmclient.CustomerTypeAll) {
+			return farmclient.CustomerTypeAll, true
+		}
+		return "", false
+	default:
+		if slices.Contains(supported, farmclient.CustomerTypeAll) {
+			return farmclient.CustomerTypeAll, true
+		}
+		return supported[0], true
+	}
 }
 
 func pickScheduledPlatform(offerPlatform string, capPlatforms []string) (string, bool) {

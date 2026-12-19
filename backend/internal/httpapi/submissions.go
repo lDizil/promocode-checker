@@ -16,32 +16,12 @@ import (
 
 const errSubmissionsNotConfigured = "submissions service not configured"
 
-type submissionGuestContextKey struct{}
-
-type submissionGuestState struct {
-	sessionID *uuid.UUID
-	rawToken  string
-	lookedUp  bool
-}
-
 type rateLimitExceededError struct {
 	decision ratelimit.Decision
 }
 
 func (e *rateLimitExceededError) Error() string {
 	return "rate limit exceeded"
-}
-
-func withSubmissionGuestState(ctx context.Context, state submissionGuestState) context.Context {
-	return context.WithValue(ctx, submissionGuestContextKey{}, state)
-}
-
-func submissionGuestStateFromContext(ctx context.Context) (submissionGuestState, bool) {
-	if ctx == nil {
-		return submissionGuestState{}, false
-	}
-	state, ok := ctx.Value(submissionGuestContextKey{}).(submissionGuestState)
-	return state, ok && state.lookedUp
 }
 
 func submissionRateChecks(keys rateLimitKeys, sessionID *uuid.UUID) []ratelimit.Check {
@@ -64,13 +44,13 @@ func submissionRateChecks(keys rateLimitKeys, sessionID *uuid.UUID) []ratelimit.
 
 func (h *handler) enforceSubmissionLimits(w http.ResponseWriter, r *http.Request, keys rateLimitKeys) (*http.Request, bool) {
 	ctx := r.Context()
-	sessionID, rawToken, err := h.lookupSubmissionGuest(ctx)
+	sessionID, rawToken, _, err := h.lookupGuestSession(ctx)
 	if err != nil {
 		h.logFailure(ctx, oas.CreateSubmissionOperation, "guest session lookup failed", err)
 		_ = writeJSON(w, http.StatusInternalServerError, oas.Error{Error: errInternalServerMessage})
 		return r, false
 	}
-	nextReq := r.WithContext(withSubmissionGuestState(ctx, submissionGuestState{
+	nextReq := r.WithContext(withGuestLookupState(ctx, guestLookupState{
 		sessionID: sessionID,
 		rawToken:  rawToken,
 		lookedUp:  true,
@@ -124,7 +104,7 @@ func (h *handler) CreateSubmission(ctx context.Context, request *oas.SubmissionC
 		return nil, err
 	}
 
-	existingSessionID, matchedToken, err := h.resolveSubmissionGuest(ctx)
+	existingSessionID, matchedToken, err := h.resolveGuestSession(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -162,32 +142,6 @@ func (h *handler) CreateSubmission(ctx context.Context, request *oas.SubmissionC
 
 func submissionClientRateKeys(ctx context.Context) rateLimitKeys {
 	return clientRateLimitKeys(clientIPFromContext(ctx))
-}
-
-func (h *handler) resolveSubmissionGuest(ctx context.Context) (sessionID *uuid.UUID, matchedToken string, err error) {
-	if cached, ok := submissionGuestStateFromContext(ctx); ok {
-		return cached.sessionID, cached.rawToken, nil
-	}
-	return h.lookupSubmissionGuest(ctx)
-}
-
-func (h *handler) lookupSubmissionGuest(ctx context.Context) (sessionID *uuid.UUID, matchedToken string, err error) {
-	if h.guest == nil {
-		return nil, "", nil
-	}
-	cookieInput, _ := guest.CookieInputFromContext(ctx)
-	if cookieInput.State != guest.CookieValid {
-		return nil, "", nil
-	}
-	session, err := h.guest.Lookup(ctx, cookieInput.RawToken)
-	if errors.Is(err, guest.ErrSessionNotFound) {
-		return nil, "", nil
-	}
-	if err != nil {
-		return nil, "", err
-	}
-	id := session.ID
-	return &id, cookieInput.RawToken, nil
 }
 
 func (h *handler) buildCreateSubmissionCommand(

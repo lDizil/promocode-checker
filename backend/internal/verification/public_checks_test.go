@@ -286,6 +286,89 @@ func TestOrchestratorStartPublicCheckGuardsAndDefaults(t *testing.T) {
 		assert.False(t, view.IsInCatalog)
 		assert.Nil(t, view.OfferID)
 	})
+
+	t.Run("StartPublicCheck preserves CreatedGuestSessionID when farm submit fails", func(t *testing.T) {
+		createdGuestID := uuid.New()
+		offerID := uuid.New()
+		checkID := uuid.New()
+		repo := &fakeRepo{
+			getPublicMerchFn: func(_ context.Context, id uuid.UUID) (PublicMerchantInfo, error) {
+				return PublicMerchantInfo{
+					ID:                  id,
+					Name:                "Яндекс Лавка",
+					Slug:                &slug,
+					VerificationEnabled: true,
+				}, nil
+			},
+			reservePublicFn: func(_ context.Context, params ReservePublicCheckParams) (ReservePublicCheckResult, error) {
+				assert.Equal(t, MaxDailyGuestChecks, params.MaxGuestDaily)
+				return ReservePublicCheckResult{
+					Record: CheckRecord{
+						ID:                    checkID,
+						PromoCodeID:           offerID,
+						Method:                MethodCartTest,
+						Status:                StatusQueued,
+						RequestedPlatform:     &params.Platform,
+						RequestedCustomerType: &params.CustomerType,
+						Region:                &params.Region,
+						CreatedAt:             params.Now,
+					},
+					Target: OfferTarget{
+						OfferID:      offerID,
+						MerchantSlug: &slug,
+						Code:         &params.Code,
+					},
+					MerchantID:            merchantID,
+					MerchantName:          "Яндекс Лавка",
+					Code:                  params.Code,
+					CreatedGuestSessionID: &createdGuestID,
+				}, nil
+			},
+		}
+		farm := &fakeFarmClient{
+			enabled: true,
+			capabilities: func(context.Context) (farmclient.CapabilitiesResponse, error) {
+				return farmclient.CapabilitiesResponse{
+					Merchants: []farmclient.MerchantCapability{{MerchantSlug: slug, Platforms: []string{"web"}, Available: true}},
+				}, nil
+			},
+			submitCheck: func(context.Context, farmclient.SubmitCheckRequest) (farmclient.SubmitCheckResponse, error) {
+				return farmclient.SubmitCheckResponse{}, farmclient.ErrUnavailable
+			},
+		}
+
+		orch := NewOrchestrator(repo, farm, Config{Now: func() time.Time { return now }, Logger: slog.New(slog.DiscardHandler)})
+		view, err := orch.StartPublicCheck(t.Context(), StartPublicCheckInput{
+			MerchantID: merchantID,
+			Code:       "FAIL503",
+		})
+		require.ErrorIs(t, err, ErrAdapterUnavailable)
+		require.NotNil(t, view.CreatedGuestSessionID)
+		assert.Equal(t, createdGuestID, *view.CreatedGuestSessionID)
+		assert.Equal(t, 1, repo.submitFailCalls)
+	})
+}
+
+func TestSyncActiveChecksDrainsAbandonedUnattachedChecks(t *testing.T) {
+	now := time.Date(2026, 12, 19, 17, 0, 0, 0, time.UTC)
+	var capturedCutoff time.Time
+	repo := &fakeRepo{
+		drainAbandonedFn: func(_ context.Context, abandonedBefore, ts time.Time) (int64, error) {
+			capturedCutoff = abandonedBefore
+			assert.True(t, now.Equal(ts))
+			return 2, nil
+		},
+		listActiveFn: func(context.Context, int) ([]CheckRecord, error) {
+			return nil, nil
+		},
+	}
+	farm := &fakeFarmClient{enabled: true}
+	orch := NewOrchestrator(repo, farm, Config{Now: func() time.Time { return now }, Logger: slog.New(slog.DiscardHandler)})
+
+	stats, err := orch.SyncActiveChecks(t.Context(), 10)
+	require.NoError(t, err)
+	assert.Equal(t, int64(2), stats.Abandoned)
+	assert.True(t, now.Add(-DefaultAbandonedUnattachedAge).Equal(capturedCutoff))
 }
 
 func TestRecheckSchedulerRunRecheckCycle(t *testing.T) {
@@ -322,9 +405,10 @@ func TestRecheckSchedulerRunRecheckCycle(t *testing.T) {
 		assert.Equal(t, RecheckCycleStats{}, stats)
 	})
 
-	t.Run("respects headroom, skips incompatible app-only offer, submits scheduled checks", func(t *testing.T) {
+	t.Run("respects headroom, skips incompatible app-only and customer_type offers, submits scheduled checks", func(t *testing.T) {
 		offerWebID := uuid.New()
 		offerAppOnlyID := uuid.New()
+		offerBadCustomerTypeID := uuid.New()
 		offerCoalescedID := uuid.New()
 		offerErrID := uuid.New()
 		slug := "yandex-lavka"
@@ -344,7 +428,7 @@ func TestRecheckSchedulerRunRecheckCycle(t *testing.T) {
 			},
 			offerErrID: {
 				OfferID: offerErrID, MerchantID: &mID, MerchantSlug: &slug, OfferType: "promo_code",
-				Code: new("ERR300"), CustomerType: "all", Platform: "web", VerificationEnabled: true,
+				Code: new("ERR300"), CustomerType: "unknown", Platform: "web", VerificationEnabled: true,
 			},
 		}
 
@@ -355,8 +439,9 @@ func TestRecheckSchedulerRunRecheckCycle(t *testing.T) {
 				return []RecheckOfferCandidate{
 					{OfferID: offerWebID, MerchantSlug: slug, Platform: "both", CustomerType: "all"},
 					{OfferID: offerAppOnlyID, MerchantSlug: slug, Platform: "app", CustomerType: "all"},
+					{OfferID: offerBadCustomerTypeID, MerchantSlug: slug, Platform: "web", CustomerType: "existing"},
 					{OfferID: offerCoalescedID, MerchantSlug: slug, Platform: "web", CustomerType: "new"},
-					{OfferID: offerErrID, MerchantSlug: slug, Platform: "web", CustomerType: "all"},
+					{OfferID: offerErrID, MerchantSlug: slug, Platform: "web", CustomerType: "unknown"},
 				}, nil
 			},
 		}
@@ -371,13 +456,14 @@ func TestRecheckSchedulerRunRecheckCycle(t *testing.T) {
 			capabilities: func(context.Context) (farmclient.CapabilitiesResponse, error) {
 				return farmclient.CapabilitiesResponse{
 					Merchants: []farmclient.MerchantCapability{
-						{MerchantSlug: slug, Platforms: []string{"web", "mobile_web"}, Available: true},
+						{MerchantSlug: slug, Platforms: []string{"web", "mobile_web"}, CustomerTypes: []string{"new"}, Available: true},
 						{MerchantSlug: "kuper", Platforms: []string{"web"}, Available: false},
 					},
 				}, nil
 			},
 			submitCheck: func(_ context.Context, req farmclient.SubmitCheckRequest) (farmclient.SubmitCheckResponse, error) {
 				submittedPriorities = append(submittedPriorities, req.Priority)
+				assert.Equal(t, farmclient.CustomerTypeNew, req.CustomerType)
 				if req.Code == "ERR300" {
 					return farmclient.SubmitCheckResponse{}, errors.New("temporary farm failure")
 				}
@@ -396,10 +482,11 @@ func TestRecheckSchedulerRunRecheckCycle(t *testing.T) {
 
 		stats, err := sched.RunRecheckCycle(t.Context())
 		require.NoError(t, err)
-		assert.Equal(t, []string{slug}, capturedDueParams.MerchantSlugs)
+		assert.Equal(t, []string{slug}, capturedDueParams.WebSlugs)
+		assert.Empty(t, capturedDueParams.AppSlugs)
 		assert.Equal(t, 4, capturedDueParams.Limit, "limit must be min(batchSize, headroom)")
 		assert.True(t, now.Add(-24*time.Hour).Equal(capturedDueParams.StaleBefore))
-		assert.Equal(t, RecheckCycleStats{Checked: 1, Coalesced: 1, Skipped: 1, Errors: 1}, stats)
+		assert.Equal(t, RecheckCycleStats{Checked: 1, Coalesced: 1, Skipped: 2, Errors: 1}, stats)
 		assert.Equal(t, []string{farmclient.PriorityScheduled, farmclient.PriorityScheduled}, submittedPriorities)
 	})
 }

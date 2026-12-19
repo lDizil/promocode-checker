@@ -16,26 +16,6 @@ import (
 
 const publicPersonalCodeForbiddenMessage = "Персональные и одноразовые промокоды нельзя проверять автоматически"
 
-type publicCheckGuestContextKey struct{}
-
-type publicCheckGuestState struct {
-	sessionID *uuid.UUID
-	rawToken  string
-	lookedUp  bool
-}
-
-func withPublicCheckGuestState(ctx context.Context, state publicCheckGuestState) context.Context {
-	return context.WithValue(ctx, publicCheckGuestContextKey{}, state)
-}
-
-func publicCheckGuestStateFromContext(ctx context.Context) (publicCheckGuestState, bool) {
-	if ctx == nil {
-		return publicCheckGuestState{}, false
-	}
-	state, ok := ctx.Value(publicCheckGuestContextKey{}).(publicCheckGuestState)
-	return state, ok && state.lookedUp
-}
-
 func publicCheckPostRateChecks(keys rateLimitKeys, sessionID *uuid.UUID) []ratelimit.Check {
 	checks := make([]ratelimit.Check, 0, 5)
 	if sessionID != nil {
@@ -102,13 +82,13 @@ func (h *handler) enforcePublicCheckLimits(w http.ResponseWriter, r *http.Reques
 		return r, false
 	}
 	ctx := r.Context()
-	sessionID, rawToken, err := h.lookupSubmissionGuest(ctx)
+	sessionID, rawToken, _, err := h.lookupGuestSession(ctx)
 	if err != nil {
 		h.logFailure(ctx, oas.CreatePublicCheckOperation, "guest session lookup failed", err)
 		_ = writeJSON(w, http.StatusInternalServerError, oas.Error{Error: errInternalServerMessage})
 		return r, false
 	}
-	nextReq := r.WithContext(withPublicCheckGuestState(ctx, publicCheckGuestState{
+	nextReq := r.WithContext(withGuestLookupState(ctx, guestLookupState{
 		sessionID: sessionID,
 		rawToken:  rawToken,
 		lookedUp:  true,
@@ -121,13 +101,20 @@ func (h *handler) enforcePublicCheckStatusLimits(w http.ResponseWriter, r *http.
 		return false
 	}
 	ctx := r.Context()
-	sessionID, _, err := h.lookupSubmissionGuest(ctx)
+	sessionID, _, shouldClearCookie, err := h.lookupGuestSession(ctx)
 	if err != nil {
 		h.logFailure(ctx, oas.GetPublicCheckOperation, "guest session lookup failed", err)
 		_ = writeJSON(w, http.StatusInternalServerError, oas.Error{Error: errInternalServerMessage})
 		return false
 	}
-	return h.allowRequest(w, r, oas.GetPublicCheckOperation, publicCheckStatusRateChecks(keys, sessionID))
+	if !h.allowRequest(w, r, oas.GetPublicCheckOperation, publicCheckStatusRateChecks(keys, sessionID)) {
+		return false
+	}
+	// BR-810 §2.3: clear malformed, duplicate, or expired pc_guest cookies on read-only status polling.
+	if shouldClearCookie {
+		setGuestCookie(ctx, h.clearGuestCookie())
+	}
+	return true
 }
 
 func (h *handler) ListPublicCheckMerchants(ctx context.Context) (oas.ListPublicCheckMerchantsRes, error) {
@@ -155,7 +142,7 @@ func (h *handler) CreatePublicCheck(ctx context.Context, req *oas.CreatePublicCh
 		return nil, errors.New("guest session service not configured")
 	}
 
-	existingSessionID, matchedToken, err := h.resolvePublicCheckGuest(ctx)
+	existingSessionID, matchedToken, err := h.resolveGuestSession(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -167,6 +154,11 @@ func (h *handler) CreatePublicCheck(ctx context.Context, req *oas.CreatePublicCh
 	}
 
 	view, err := svc.StartPublicCheck(ctx, input)
+	// If a lazy guest session was already committed before farm submission failed, still emit
+	// pc_guest so the committed guest_sessions row is never orphaned.
+	if err != nil && existingSessionID == nil && view.CreatedGuestSessionID != nil && *view.CreatedGuestSessionID != uuid.Nil {
+		h.finalizePublicCheckGuest(ctx, existingSessionID, matchedToken, prepared, view.CreatedGuestSessionID)
+	}
 	if rlErr, isRL := errors.AsType[*rateLimitExceededError](err); isRL {
 		return tooManyRequestsOAS(rlErr.decision), nil
 	}
@@ -190,6 +182,9 @@ func (h *handler) CreatePublicCheck(ctx context.Context, req *oas.CreatePublicCh
 	return &res, nil
 }
 
+// GetPublicCheck polls check status strictly from Core DB using the random check UUID as a
+// capability token (per DATABASE.md), allowing coalesced checks to be polled read-only without
+// binding to a single guest session or exposing unrelated checks.
 func (h *handler) GetPublicCheck(ctx context.Context, params oas.GetPublicCheckParams) (oas.GetPublicCheckRes, error) {
 	svc, ok := h.requireVerification()
 	if !ok {
@@ -202,13 +197,6 @@ func (h *handler) GetPublicCheck(ctx context.Context, params oas.GetPublicCheckP
 	}
 	dto := publicCheckDTO(view)
 	return &dto, nil
-}
-
-func (h *handler) resolvePublicCheckGuest(ctx context.Context) (sessionID *uuid.UUID, matchedToken string, err error) {
-	if cached, ok := publicCheckGuestStateFromContext(ctx); ok {
-		return cached.sessionID, cached.rawToken, nil
-	}
-	return h.lookupSubmissionGuest(ctx)
 }
 
 func (h *handler) buildStartPublicCheckInput(
@@ -304,20 +292,35 @@ func (h *handler) finalizePublicCheckGuest(
 }
 
 func activeCheckLimitDecision(limitErr *verification.ActiveCheckLimitError) ratelimit.Decision {
-	policy := ratelimit.CheckGlobalActivePolicy
-	if limitErr.Scope == verification.ActiveCheckLimitScopeGuest {
-		policy = ratelimit.CheckGuestActivePolicy
-	}
 	retry := limitErr.RetryAfter
 	if retry < time.Second {
 		retry = verification.DefaultActiveCheckRetryAfter
 	}
-	return ratelimit.Decision{
-		Allowed:    false,
-		Policy:     policy,
-		Remaining:  0,
-		RetryAfter: retry,
-		ResetAfter: max(retry, policy.Window),
+	switch limitErr.Scope {
+	case verification.ActiveCheckLimitScopeDaily:
+		return ratelimit.Decision{
+			Allowed:    false,
+			Policy:     ratelimit.CheckSessionDailyPolicy,
+			Remaining:  0,
+			RetryAfter: retry,
+			ResetAfter: retry,
+		}
+	case verification.ActiveCheckLimitScopeGuest:
+		return ratelimit.Decision{
+			Allowed:    false,
+			Policy:     ratelimit.CheckGuestActivePolicy,
+			Remaining:  0,
+			RetryAfter: retry,
+			ResetAfter: max(retry, ratelimit.CheckGuestActivePolicy.Window),
+		}
+	default:
+		return ratelimit.Decision{
+			Allowed:    false,
+			Policy:     ratelimit.CheckGlobalActivePolicy,
+			Remaining:  0,
+			RetryAfter: retry,
+			ResetAfter: max(retry, ratelimit.CheckGlobalActivePolicy.Window),
+		}
 	}
 }
 

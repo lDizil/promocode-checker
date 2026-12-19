@@ -143,26 +143,42 @@ func (o *Orchestrator) StartOfferCheck(ctx context.Context, input StartOfferChec
 		return view, nil
 	}
 
-	submitReq := buildSubmitRequest(target, merchantSlug, idemKey, checkCtx, normalized.Priority, o.checkTimeout)
+	attached, err := o.submitAndAttachFarmCheck(ctx, reserved.Record.ID, target, merchantSlug, idemKey, checkCtx, normalized.Priority)
+	if err != nil {
+		return CheckOutcomeView{}, err
+	}
+	return recordToOutcomeView(attached), nil
+}
+
+func (o *Orchestrator) submitAndAttachFarmCheck(
+	ctx context.Context,
+	checkID uuid.UUID,
+	target OfferTarget,
+	merchantSlug string,
+	idemKey string,
+	checkCtx checkContext,
+	priority string,
+) (CheckRecord, error) {
+	submitReq := buildSubmitRequest(target, merchantSlug, idemKey, checkCtx, priority, o.checkTimeout)
 	submitResp, submitErr := o.farm.SubmitCheck(ctx, submitReq)
 	if submitErr != nil {
 		inconclusiveReason := farmclient.InconclusiveReasonInternalError
 		if errors.Is(submitErr, farmclient.ErrAdapterUnavailable) {
 			inconclusiveReason = farmclient.InconclusiveReasonShopUnavailable
 		}
-		o.drainUnattachedCheck(ctx, reserved.Record.ID, checkCtx, "farm_submit_failed", inconclusiveReason)
-		return CheckOutcomeView{}, mapFarmClientError(submitErr)
+		o.drainUnattachedCheck(ctx, checkID, checkCtx, "farm_submit_failed", inconclusiveReason)
+		return CheckRecord{}, mapFarmClientError(submitErr)
 	}
 
 	attachCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), detachedCleanupWindow)
 	defer cancel()
-	attached, err := o.repo.AttachFarmJobID(attachCtx, reserved.Record.ID, submitResp.JobID, o.now().UTC())
+	attached, err := o.repo.AttachFarmJobID(attachCtx, checkID, submitResp.JobID, o.now().UTC())
 	if err != nil {
-		o.cancelOrphanFarmJob(ctx, reserved.Record.ID, submitResp.JobID)
-		o.drainUnattachedCheck(ctx, reserved.Record.ID, checkCtx, "farm_attach_failed", farmclient.InconclusiveReasonInternalError)
-		return CheckOutcomeView{}, fmt.Errorf("attach farm job id: %w", err)
+		o.cancelOrphanFarmJob(ctx, checkID, submitResp.JobID)
+		o.drainUnattachedCheck(ctx, checkID, checkCtx, "farm_attach_failed", farmclient.InconclusiveReasonInternalError)
+		return CheckRecord{}, fmt.Errorf("attach farm job id: %w", err)
 	}
-	return recordToOutcomeView(attached), nil
+	return attached, nil
 }
 
 func (o *Orchestrator) GetCheck(ctx context.Context, checkID uuid.UUID, refresh bool) (CheckOutcomeView, error) {
@@ -251,12 +267,21 @@ func (o *Orchestrator) SyncActiveChecks(ctx context.Context, limit int) (SyncBat
 	if limit <= 0 {
 		limit = DefaultPollBatch
 	}
-	active, err := o.repo.ListActiveFarmChecks(ctx, limit)
-	if err != nil {
-		return SyncBatchStats{}, err
+
+	now := o.now().UTC()
+	drained, drainErr := o.repo.DrainAbandonedUnattachedChecks(ctx, now.Add(-DefaultAbandonedUnattachedAge), now)
+	if drainErr != nil {
+		o.logger.WarnContext(ctx, "drain abandoned unattached checks failed", "error_type", fmt.Sprintf("%T", drainErr))
+	} else if drained > 0 {
+		o.logger.WarnContext(ctx, "drained abandoned unattached checks", "drained_count", drained)
 	}
 
-	stats := SyncBatchStats{Checked: len(active)}
+	active, err := o.repo.ListActiveFarmChecks(ctx, limit)
+	if err != nil {
+		return SyncBatchStats{Abandoned: drained}, err
+	}
+
+	stats := SyncBatchStats{Checked: len(active), Abandoned: drained}
 	for i := range active {
 		if ctx.Err() != nil {
 			return stats, ctx.Err()

@@ -107,10 +107,15 @@ type Handler interface {
 	GetPromoCode(ctx context.Context, params GetPromoCodeParams) (GetPromoCodeRes, error)
 	// GetPublicCheck implements getPublicCheck operation.
 	//
-	// Публичный опрос статуса и результата проверки
-	// промокода по случайному UUID проверки. Чтение строго из
-	// Core DB без синхронного обращения к Checker Farm и без создания
-	// гостевой сессии.
+	// Публичный опрос статуса и результата автоматической
+	// проверки промокода по случайному capability-UUID (согласно
+	// DATABASE.md это позволяет опрашивать объединённые/coalesced
+	// проверки без раскрытия чужих списков и без привязки к
+	// сессии). Чтение строго из Core DB без синхронного
+	// обращения к Checker Farm и без создания гостевой сессии;
+	// некорректная, дублирующаяся или истёкшая cookie pc_guest
+	// очищается (Max-Age=0). Ручные проверки, скрытые, ожидающие
+	// (pending) и отклонённые офферы недоступны (404).
 	//
 	// GET /api/v1/checks/{id}
 	GetPublicCheck(ctx context.Context, params GetPublicCheckParams) (GetPublicCheckRes, error)

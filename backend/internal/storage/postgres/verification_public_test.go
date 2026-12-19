@@ -363,3 +363,249 @@ func TestCatalogRecheckSchedulerPostgres(t *testing.T) {
 	require.NoError(t, rows.Err())
 	assert.Equal(t, []uuid.UUID{nullOfferID, staleOfferID, crowdOfferID}, checkedIDs)
 }
+
+func TestPublicCheckVisibilityGuardsAndAbandonedDrainPostgres(t *testing.T) {
+	db := openCatalogTest(t)
+	farm := newMockFarmServer(t)
+
+	lavka, err := db.store.CreateAdminMerchant(db.ctx, catalog.CreateMerchantInput{
+		Name:                "Яндекс Лавка",
+		SiteURL:             "https://lavka.yandex.ru",
+		Visible:             true,
+		VerificationEnabled: true,
+	})
+	require.NoError(t, err)
+
+	// Seed offers: pending, rejected, hidden published, visible published (for manual check).
+	var pendingID, rejectedID uuid.UUID
+	require.NoError(t, db.tx.QueryRow(db.ctx, `
+		INSERT INTO promo_codes (merchant_id, offer_type, code, publication_status)
+		VALUES ($1, 'promo_code', 'PEND10', 'pending') RETURNING id
+	`, lavka.ID).Scan(&pendingID))
+	require.NoError(t, db.tx.QueryRow(db.ctx, `
+		INSERT INTO promo_codes (merchant_id, offer_type, code, publication_status)
+		VALUES ($1, 'promo_code', 'REJ10', 'rejected') RETURNING id
+	`, lavka.ID).Scan(&rejectedID))
+
+	hiddenPubID := db.offer(t, offerSeed{
+		merchantID: lavka.ID, offerType: "promo_code", title: "Hidden published", code: new("HIDPUB10"),
+		category: "food", benefitKind: "percent", benefitValue: new("10"), customerType: "all", lifecycle: "active",
+	})
+	db.exec(t, `INSERT INTO feature_flags (scope, scope_id, flag, enabled) VALUES ('promo_code', $1, 'visible', false)`, hiddenPubID)
+
+	visiblePubID := db.offer(t, offerSeed{
+		merchantID: lavka.ID, offerType: "promo_code", title: "Visible published", code: new("VISPUB10"),
+		category: "food", benefitKind: "percent", benefitValue: new("10"), customerType: "all", lifecycle: "active",
+	})
+
+	insertCheck := func(offerID uuid.UUID, method, status string) uuid.UUID {
+		t.Helper()
+		var id uuid.UUID
+		require.NoError(t, db.tx.QueryRow(db.ctx, `
+			INSERT INTO promo_checks (
+				promo_code_id, method, status, result,
+				merchant_slug, requested_platform, requested_customer_type, region,
+				started_at, finished_at
+			)
+			VALUES ($1, $2, $3, '{"context":{"platform":"web","customer_type":"all"}}'::jsonb, 'yandex-lavka', 'web', 'all', 'RU-MOW', now(), now())
+			RETURNING id
+		`, offerID, method, status).Scan(&id))
+		return id
+	}
+
+	pendingCheckID := insertCheck(pendingID, "cart_test", "applied")
+	rejectedCheckID := insertCheck(rejectedID, "cart_test", "applied")
+	hiddenCheckID := insertCheck(hiddenPubID, "cart_test", "applied")
+	manualCheckID := insertCheck(visiblePubID, "manual", "applied")
+
+	for name, id := range map[string]uuid.UUID{
+		"pending_offer":          pendingCheckID,
+		"rejected_offer":         rejectedCheckID,
+		"hidden_published_offer": hiddenCheckID,
+		"manual_check":           manualCheckID,
+	} {
+		_, getErr := db.store.GetPublicCheck(db.ctx, id)
+		require.ErrorIs(t, getErr, verification.ErrNotFound, "case %s must return ErrNotFound", name)
+	}
+
+	// Abandoned unattached check (farm_job_id IS NULL, created >60s ago) blocks guest active slot & coalescing
+	// until SyncActiveChecks drains it to inconclusive (farm_submit_abandoned).
+	now := time.Now().UTC()
+	sess, err := db.store.CreateGuestSession(db.ctx, testHash("abandoned-guest"), now, now.Add(time.Hour))
+	require.NoError(t, err)
+
+	orch := verification.NewOrchestrator(db.store, farm.client(t), verification.Config{
+		CheckTimeout: 90 * time.Second,
+		CacheTTL:     6 * time.Hour,
+		Logger:       slog.New(slog.DiscardHandler),
+	})
+
+	// 1st active check via orchestrator (attached to farm job).
+	_, err = orch.StartPublicCheck(db.ctx, verification.StartPublicCheckInput{
+		MerchantID:     lavka.ID,
+		Code:           "ALIVE10",
+		Platform:       farmclient.PlatformWeb,
+		GuestSessionID: &sess.ID,
+	})
+	require.NoError(t, err)
+
+	// 2nd active check is a crashed/abandoned unattached row (farm_job_id IS NULL, 2 minutes old).
+	var abandonedOfferID, abandonedCheckID uuid.UUID
+	require.NoError(t, db.tx.QueryRow(db.ctx, `
+		INSERT INTO promo_codes (merchant_id, offer_type, code, publication_status)
+		VALUES ($1, 'promo_code', 'STUCK10', 'check_only') RETURNING id
+	`, lavka.ID).Scan(&abandonedOfferID))
+	require.NoError(t, db.tx.QueryRow(db.ctx, `
+		INSERT INTO promo_checks (
+			promo_code_id, guest_session_id, method, status, farm_job_id,
+			merchant_slug, requested_platform, requested_customer_type, region, created_at, updated_at
+		)
+		VALUES ($1, $2, 'cart_test', 'queued', NULL, 'yandex-lavka', 'web', 'all', 'RU-MOW', $3, $3)
+		RETURNING id
+	`, abandonedOfferID, sess.ID, now.Add(-2*time.Minute)).Scan(&abandonedCheckID))
+
+	// Guest now has 2 active checks -> 3rd distinct check is blocked by active cap.
+	_, err = orch.StartPublicCheck(db.ctx, verification.StartPublicCheckInput{
+		MerchantID:     lavka.ID,
+		Code:           "BLOCKED10",
+		Platform:       farmclient.PlatformWeb,
+		GuestSessionID: &sess.ID,
+	})
+	var limitErr *verification.ActiveCheckLimitError
+	require.ErrorAs(t, err, &limitErr)
+	assert.Equal(t, verification.ActiveCheckLimitScopeGuest, limitErr.Scope)
+
+	// SyncActiveChecks drains abandoned unattached check!
+	syncStats, err := orch.SyncActiveChecks(db.ctx, 10)
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), syncStats.Abandoned)
+
+	var abandonedStatus, reasonCode string
+	require.NoError(t, db.tx.QueryRow(db.ctx, `
+		SELECT status, COALESCE(result->>'reason_code', '') FROM promo_checks WHERE id = $1
+	`, abandonedCheckID).Scan(&abandonedStatus, &reasonCode))
+	assert.Equal(t, verification.StatusInconclusive, abandonedStatus)
+	assert.Equal(t, "farm_submit_abandoned", reasonCode)
+
+	// Guest slot is now free AND coalescing on STUCK10 is unblocked (creates a fresh queued check).
+	unblocked, err := orch.StartPublicCheck(db.ctx, verification.StartPublicCheckInput{
+		MerchantID:     lavka.ID,
+		Code:           "STUCK10",
+		Platform:       farmclient.PlatformWeb,
+		GuestSessionID: &sess.ID,
+	})
+	require.NoError(t, err)
+	assert.False(t, unblocked.Coalesced)
+	assert.NotEqual(t, abandonedCheckID, unblocked.ID)
+	assert.Equal(t, verification.StatusQueued, unblocked.Status)
+}
+
+func TestPublicCheckDailyQuotaPersistencePostgres(t *testing.T) {
+	db := openCatalogTest(t)
+	farm := newMockFarmServer(t)
+
+	lavka, err := db.store.CreateAdminMerchant(db.ctx, catalog.CreateMerchantInput{
+		Name:                "Яндекс Лавка",
+		SiteURL:             "https://lavka.yandex.ru",
+		Visible:             true,
+		VerificationEnabled: true,
+	})
+	require.NoError(t, err)
+
+	now := time.Now().UTC()
+	sess, err := db.store.CreateGuestSession(db.ctx, testHash("daily-quota-guest"), now, now.Add(48*time.Hour))
+	require.NoError(t, err)
+
+	// Insert 1 old check (>24h ago, must NOT count) and 15 checks within 24h (all completed, 0 active).
+	var dummyOfferID uuid.UUID
+	require.NoError(t, db.tx.QueryRow(db.ctx, `
+		INSERT INTO promo_codes (merchant_id, offer_type, code, publication_status)
+		VALUES ($1, 'promo_code', 'HISTBASE', 'check_only') RETURNING id
+	`, lavka.ID).Scan(&dummyOfferID))
+
+	db.exec(t, `
+		INSERT INTO promo_checks (promo_code_id, guest_session_id, method, status, result, created_at, finished_at, updated_at)
+		VALUES ($1, $2, 'cart_test', 'inconclusive', '{"context":{"platform":"web","customer_type":"all"},"inconclusive_reason":"timeout"}'::jsonb, $3, $3, $3)
+	`, dummyOfferID, sess.ID, now.Add(-25*time.Hour))
+
+	oldestRecent := now.Add(-2 * time.Hour)
+	for i := range int(verification.MaxDailyGuestChecks) {
+		ts := oldestRecent.Add(time.Duration(i) * time.Minute)
+		db.exec(t, `
+			INSERT INTO promo_checks (promo_code_id, guest_session_id, method, status, result, created_at, finished_at, updated_at)
+			VALUES ($1, $2, 'cart_test', 'inconclusive', '{"context":{"platform":"web","customer_type":"all"},"inconclusive_reason":"timeout"}'::jsonb, $3, $3, $3)
+		`, dummyOfferID, sess.ID, ts)
+	}
+
+	orch := verification.NewOrchestrator(db.store, farm.client(t), verification.Config{
+		CheckTimeout: 90 * time.Second,
+		CacheTTL:     6 * time.Hour,
+		Now:          func() time.Time { return now },
+		Logger:       slog.New(slog.DiscardHandler),
+	})
+
+	_, err = orch.StartPublicCheck(db.ctx, verification.StartPublicCheckInput{
+		MerchantID:     lavka.ID,
+		Code:           "DAILY16TH",
+		Platform:       farmclient.PlatformWeb,
+		GuestSessionID: &sess.ID,
+	})
+	var limitErr *verification.ActiveCheckLimitError
+	require.ErrorAs(t, err, &limitErr)
+	assert.Equal(t, verification.ActiveCheckLimitScopeDaily, limitErr.Scope)
+	assert.Equal(t, verification.MaxDailyGuestChecks, limitErr.Limit)
+	assert.GreaterOrEqual(t, limitErr.RetryAfter, 21*time.Hour)
+	assert.LessOrEqual(t, limitErr.RetryAfter, 22*time.Hour+time.Minute)
+	assert.Zero(t, farm.submitCount.Load())
+}
+
+func TestCatalogRecheckSchedulerNoStarvationOnAppOnlyOffersPostgres(t *testing.T) {
+	db := openCatalogTest(t)
+	farm := newMockFarmServer(t)
+
+	lavka, err := db.store.CreateAdminMerchant(db.ctx, catalog.CreateMerchantInput{
+		Name:                "Яндекс Лавка",
+		SiteURL:             "https://lavka.yandex.ru",
+		Visible:             true,
+		VerificationEnabled: true,
+	})
+	require.NoError(t, err)
+
+	// Seed 5 app-only published offers with last_checked_at IS NULL (highest ORDER BY priority if unfiltered!).
+	for i := range 5 {
+		appID := db.offer(t, offerSeed{
+			merchantID: lavka.ID, offerType: "promo_code", title: "App only " + strconv.Itoa(i), code: new("APPONLY" + strconv.Itoa(i)),
+			category: "food", benefitKind: "percent", benefitValue: new("10"), customerType: "all", lifecycle: "active",
+		})
+		db.exec(t, `UPDATE promo_codes SET platform = 'app', last_checked_at = NULL WHERE id = $1`, appID)
+	}
+
+	// Seed 2 stale web published offers (last_checked_at > 24h ago).
+	web1 := db.offer(t, offerSeed{
+		merchantID: lavka.ID, offerType: "promo_code", title: "Stale web 1", code: new("WEBSTALE1"),
+		category: "food", benefitKind: "percent", benefitValue: new("10"), customerType: "all", lifecycle: "active",
+	})
+	web2 := db.offer(t, offerSeed{
+		merchantID: lavka.ID, offerType: "promo_code", title: "Stale web 2", code: new("WEBSTALE2"),
+		category: "food", benefitKind: "percent", benefitValue: new("15"), customerType: "new", lifecycle: "active",
+	})
+	db.exec(t, `UPDATE promo_codes SET platform = 'web', last_checked_at = now() - interval '30 hours', terms_updated_at = now() - interval '48 hours' WHERE id IN ($1, $2)`, web1, web2)
+
+	orch := verification.NewOrchestrator(db.store, farm.client(t), verification.Config{
+		CheckTimeout: 90 * time.Second,
+		CacheTTL:     6 * time.Hour,
+		Logger:       slog.New(slog.DiscardHandler),
+	})
+	sched := verification.NewRecheckScheduler(orch, verification.RecheckConfig{
+		FreshnessTTL:    24 * time.Hour,
+		BatchSize:       2, // Strictly smaller than the 5 app-only offers!
+		MaxActiveGlobal: 10,
+		Logger:          slog.New(slog.DiscardHandler),
+	})
+
+	// Both stale web offers MUST be picked up on the very first cycle with zero starvation!
+	stats, err := sched.RunRecheckCycle(db.ctx)
+	require.NoError(t, err)
+	assert.Equal(t, verification.RecheckCycleStats{Checked: 2}, stats)
+	assert.Equal(t, int32(2), farm.submitCount.Load())
+}

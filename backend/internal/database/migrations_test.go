@@ -873,6 +873,7 @@ func assertPublicChecksAndSchedulerSchema(t *testing.T, db *sql.DB, wantPresent 
 		WHERE schemaname = current_schema()
 		  AND indexname IN (
 			'promo_checks_guest_active_idx',
+			'promo_checks_guest_daily_idx',
 			'promo_codes_merchant_upper_code_idx',
 			'promo_codes_recheck_due_idx'
 		  )
@@ -882,7 +883,7 @@ func assertPublicChecksAndSchedulerSchema(t *testing.T, db *sql.DB, wantPresent 
 
 	wantIdxs := 0
 	if wantPresent {
-		wantIdxs = 3
+		wantIdxs = 4
 	}
 	if idxCount != wantIdxs {
 		t.Fatalf("migration 000010 schema mismatch (wantPresent=%v): indexes=%d, want %d", wantPresent, idxCount, wantIdxs)

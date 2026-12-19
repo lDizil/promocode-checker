@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/lDizil/promocode-checker/backend/internal/guest"
 	"github.com/lDizil/promocode-checker/backend/internal/httpapi/oas"
 	"github.com/lDizil/promocode-checker/backend/internal/ratelimit"
@@ -18,7 +20,26 @@ import (
 type (
 	clientIPContextKey     struct{}
 	cookieSetterContextKey struct{}
+	guestLookupContextKey  struct{}
 )
+
+type guestLookupState struct {
+	sessionID *uuid.UUID
+	rawToken  string
+	lookedUp  bool
+}
+
+func withGuestLookupState(ctx context.Context, state guestLookupState) context.Context {
+	return context.WithValue(ctx, guestLookupContextKey{}, state)
+}
+
+func guestLookupStateFromContext(ctx context.Context) (guestLookupState, bool) {
+	if ctx == nil {
+		return guestLookupState{}, false
+	}
+	state, ok := ctx.Value(guestLookupContextKey{}).(guestLookupState)
+	return state, ok && state.lookedUp
+}
 
 type statusResponseWriter struct {
 	http.ResponseWriter
@@ -120,6 +141,42 @@ func (h *handler) newGuestCookie(rawToken string, maxAge int) *http.Cookie {
 		HttpOnly: true,
 		Secure:   h.guestCookie.Secure,
 		SameSite: http.SameSiteLaxMode,
+	}
+}
+
+func (h *handler) clearGuestCookie() *http.Cookie {
+	// MaxAge < 0 causes net/http to emit Max-Age=0, deleting the cookie immediately.
+	return h.newGuestCookie("", -1)
+}
+
+func (h *handler) resolveGuestSession(ctx context.Context) (sessionID *uuid.UUID, matchedToken string, err error) {
+	if cached, ok := guestLookupStateFromContext(ctx); ok {
+		return cached.sessionID, cached.rawToken, nil
+	}
+	sessionID, matchedToken, _, err = h.lookupGuestSession(ctx)
+	return sessionID, matchedToken, err
+}
+
+func (h *handler) lookupGuestSession(ctx context.Context) (sessionID *uuid.UUID, matchedToken string, shouldClear bool, err error) {
+	cookieInput, _ := guest.CookieInputFromContext(ctx)
+	switch cookieInput.State {
+	case guest.CookieMalformed, guest.CookieDuplicate:
+		return nil, "", true, nil
+	case guest.CookieValid:
+		if h.guest == nil {
+			return nil, "", false, nil
+		}
+		session, lookupErr := h.guest.Lookup(ctx, cookieInput.RawToken)
+		if errors.Is(lookupErr, guest.ErrSessionNotFound) {
+			return nil, "", true, nil
+		}
+		if lookupErr != nil {
+			return nil, "", false, lookupErr
+		}
+		id := session.ID
+		return &id, cookieInput.RawToken, false, nil
+	default:
+		return nil, "", false, nil
 	}
 }
 

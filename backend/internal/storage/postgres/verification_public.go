@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -170,14 +171,23 @@ func (s *CatalogStore) ListOffersDueForRecheck(
 	ctx context.Context,
 	params verification.ListOffersDueForRecheckParams,
 ) ([]verification.RecheckOfferCandidate, error) {
-	if len(params.MerchantSlugs) == 0 || params.Limit <= 0 {
+	if (len(params.WebSlugs) == 0 && len(params.AppSlugs) == 0) || params.Limit <= 0 {
 		return []verification.RecheckOfferCandidate{}, nil
 	}
+	webSlugs := params.WebSlugs
+	if webSlugs == nil {
+		webSlugs = []string{}
+	}
+	appSlugs := params.AppSlugs
+	if appSlugs == nil {
+		appSlugs = []string{}
+	}
 	rows, err := s.queries.ListOffersDueForRecheck(ctx, catalogsql.ListOffersDueForRecheckParams{
-		Now:           params.Now.UTC(),
-		MerchantSlugs: params.MerchantSlugs,
-		StaleBefore:   params.StaleBefore.UTC(),
-		PageSize:      int64(params.Limit),
+		Now:         params.Now.UTC(),
+		WebSlugs:    webSlugs,
+		AppSlugs:    appSlugs,
+		StaleBefore: params.StaleBefore.UTC(),
+		PageSize:    int64(params.Limit),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("list offers due for recheck: %w", err)
@@ -351,21 +361,8 @@ func checkActiveCheckLimitsTx(
 	q *catalogsql.Queries,
 	params verification.ReservePublicCheckParams,
 ) error {
-	if params.GuestSessionID != nil && params.MaxGuestActive > 0 {
-		if err := q.AcquirePublicCheckGuestLock(ctx, params.GuestSessionID.String()); err != nil {
-			return fmt.Errorf("acquire public check guest lock: %w", err)
-		}
-		guestActive, err := q.CountActiveChecksByGuest(ctx, params.GuestSessionID)
-		if err != nil {
-			return fmt.Errorf("count active checks for guest: %w", err)
-		}
-		if guestActive >= params.MaxGuestActive {
-			return &verification.ActiveCheckLimitError{
-				Scope:      verification.ActiveCheckLimitScopeGuest,
-				Limit:      params.MaxGuestActive,
-				RetryAfter: verification.DefaultActiveCheckRetryAfter,
-			}
-		}
+	if err := checkGuestCheckLimitsTx(ctx, q, params); err != nil {
+		return err
 	}
 
 	if params.MaxGlobalActive > 0 {
@@ -381,6 +378,51 @@ func checkActiveCheckLimitsTx(
 				Scope:      verification.ActiveCheckLimitScopeGlobal,
 				Limit:      params.MaxGlobalActive,
 				RetryAfter: verification.DefaultActiveCheckRetryAfter,
+			}
+		}
+	}
+	return nil
+}
+
+func checkGuestCheckLimitsTx(
+	ctx context.Context,
+	q *catalogsql.Queries,
+	params verification.ReservePublicCheckParams,
+) error {
+	if params.GuestSessionID == nil || (params.MaxGuestActive <= 0 && params.MaxGuestDaily <= 0) {
+		return nil
+	}
+	if err := q.AcquirePublicCheckGuestLock(ctx, params.GuestSessionID.String()); err != nil {
+		return fmt.Errorf("acquire public check guest lock: %w", err)
+	}
+	if params.MaxGuestActive > 0 {
+		guestActive, err := q.CountActiveChecksByGuest(ctx, params.GuestSessionID)
+		if err != nil {
+			return fmt.Errorf("count active checks for guest: %w", err)
+		}
+		if guestActive >= params.MaxGuestActive {
+			return &verification.ActiveCheckLimitError{
+				Scope:      verification.ActiveCheckLimitScopeGuest,
+				Limit:      params.MaxGuestActive,
+				RetryAfter: verification.DefaultActiveCheckRetryAfter,
+			}
+		}
+	}
+	if params.MaxGuestDaily > 0 {
+		cutoff := params.Now.UTC().Add(-24 * time.Hour)
+		usage, err := q.GetGuestCheckDailyUsage(ctx, catalogsql.GetGuestCheckDailyUsageParams{
+			GuestSessionID: params.GuestSessionID,
+			Cutoff:         cutoff,
+		})
+		if err != nil {
+			return fmt.Errorf("check guest daily check usage: %w", err)
+		}
+		if usage.Total >= params.MaxGuestDaily {
+			retryAfter := max(time.Second, usage.OldestCreatedAt.UTC().Add(24*time.Hour).Sub(params.Now.UTC()))
+			return &verification.ActiveCheckLimitError{
+				Scope:      verification.ActiveCheckLimitScopeDaily,
+				Limit:      params.MaxGuestDaily,
+				RetryAfter: retryAfter,
 			}
 		}
 	}

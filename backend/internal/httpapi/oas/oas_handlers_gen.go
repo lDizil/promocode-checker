@@ -1877,10 +1877,15 @@ func (s *Server) handleGetPromoCodeRequest(args [1]string, argsEscaped bool, w h
 
 // handleGetPublicCheckRequest handles getPublicCheck operation.
 //
-// Публичный опрос статуса и результата проверки
-// промокода по случайному UUID проверки. Чтение строго из
-// Core DB без синхронного обращения к Checker Farm и без создания
-// гостевой сессии.
+// Публичный опрос статуса и результата автоматической
+// проверки промокода по случайному capability-UUID (согласно
+// DATABASE.md это позволяет опрашивать объединённые/coalesced
+// проверки без раскрытия чужих списков и без привязки к
+// сессии). Чтение строго из Core DB без синхронного
+// обращения к Checker Farm и без создания гостевой сессии;
+// некорректная, дублирующаяся или истёкшая cookie pc_guest
+// очищается (Max-Age=0). Ручные проверки, скрытые, ожидающие
+// (pending) и отклонённые офферы недоступны (404).
 //
 // GET /api/v1/checks/{id}
 func (s *Server) handleGetPublicCheckRequest(args [1]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {

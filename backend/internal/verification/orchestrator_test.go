@@ -55,6 +55,7 @@ type fakeRepo struct {
 	cancelQueuedFn    func(ctx context.Context, checkID uuid.UUID, resultJSON json.RawMessage, now time.Time) (CheckRecord, error)
 	finalizeFn        func(ctx context.Context, params FinalizeCheckParams) (CheckRecord, error)
 	listActiveFn      func(ctx context.Context, limit int) ([]CheckRecord, error)
+	drainAbandonedFn  func(ctx context.Context, abandonedBefore, now time.Time) (int64, error)
 	listPublicMerchFn func(ctx context.Context, slugs []string) ([]PublicMerchantInfo, error)
 	getPublicMerchFn  func(ctx context.Context, merchantID uuid.UUID) (PublicMerchantInfo, error)
 	reservePublicFn   func(ctx context.Context, params ReservePublicCheckParams) (ReservePublicCheckResult, error)
@@ -149,6 +150,13 @@ func (r *fakeRepo) FinalizeCheck(ctx context.Context, params FinalizeCheckParams
 
 func (r *fakeRepo) ListActiveFarmChecks(ctx context.Context, limit int) ([]CheckRecord, error) {
 	return r.listActiveFn(ctx, limit)
+}
+
+func (r *fakeRepo) DrainAbandonedUnattachedChecks(ctx context.Context, abandonedBefore, now time.Time) (int64, error) {
+	if r.drainAbandonedFn != nil {
+		return r.drainAbandonedFn(ctx, abandonedBefore, now)
+	}
+	return 0, nil
 }
 
 func (r *fakeRepo) ListPublicMerchantsBySlugs(ctx context.Context, slugs []string) ([]PublicMerchantInfo, error) {

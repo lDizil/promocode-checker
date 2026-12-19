@@ -25,6 +25,10 @@ func (s *pollRepoStub) ListActiveFarmChecks(context.Context, int) ([]verificatio
 	return nil, nil
 }
 
+func (s *pollRepoStub) DrainAbandonedUnattachedChecks(context.Context, time.Time, time.Time) (int64, error) {
+	return 0, nil
+}
+
 func (s *pollRepoStub) GetCheck(context.Context, uuid.UUID) (verification.CheckRecord, error) {
 	return verification.CheckRecord{}, verification.ErrNotFound
 }

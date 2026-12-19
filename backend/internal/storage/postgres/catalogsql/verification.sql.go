@@ -13,7 +13,7 @@ import (
 )
 
 const acquireGlobalActiveChecksLock = `-- name: AcquireGlobalActiveChecksLock :exec
-SELECT pg_advisory_xact_lock(hashtext('promo_checks_active_cap'))
+SELECT pg_advisory_xact_lock(82703, 1)
 `
 
 func (q *Queries) AcquireGlobalActiveChecksLock(ctx context.Context) error {
@@ -23,7 +23,8 @@ func (q *Queries) AcquireGlobalActiveChecksLock(ctx context.Context) error {
 
 const acquirePublicCheckGuestLock = `-- name: AcquirePublicCheckGuestLock :exec
 SELECT pg_advisory_xact_lock(
-    hashtext('public_check_guest:' || $1::text)
+    82702,
+    hashtext($1::text)
 )
 `
 
@@ -34,7 +35,8 @@ func (q *Queries) AcquirePublicCheckGuestLock(ctx context.Context, guestSessionI
 
 const acquirePublicCheckOfferLock = `-- name: AcquirePublicCheckOfferLock :exec
 SELECT pg_advisory_xact_lock(
-    hashtext('public_check_offer:' || $1::text || ':' || upper(btrim($2::text)))
+    82701,
+    hashtext($1::text || ':' || upper(btrim($2::text)))
 )
 `
 
@@ -115,6 +117,38 @@ func (q *Queries) CountActiveChecksGlobal(ctx context.Context) (int64, error) {
 	var total int64
 	err := row.Scan(&total)
 	return total, err
+}
+
+const drainAbandonedUnattachedChecks = `-- name: DrainAbandonedUnattachedChecks :execrows
+UPDATE promo_checks
+SET status = 'inconclusive',
+    result = jsonb_build_object(
+        'context', jsonb_build_object(
+            'customer_type', COALESCE(requested_customer_type, 'all'),
+            'platform', COALESCE(requested_platform, 'web'),
+            'region', COALESCE(region, 'RU-MOW')
+        ),
+        'inconclusive_reason', 'internal_error',
+        'reason_code', 'farm_submit_abandoned'
+    ),
+    finished_at = $1::timestamptz,
+    updated_at = $1::timestamptz
+WHERE status = 'queued'
+  AND farm_job_id IS NULL
+  AND created_at < $2::timestamptz
+`
+
+type DrainAbandonedUnattachedChecksParams struct {
+	Now             time.Time
+	AbandonedBefore time.Time
+}
+
+func (q *Queries) DrainAbandonedUnattachedChecks(ctx context.Context, arg DrainAbandonedUnattachedChecksParams) (int64, error) {
+	result, err := q.db.Exec(ctx, drainAbandonedUnattachedChecks, arg.Now, arg.AbandonedBefore)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const drainQueuedCheckInconclusive = `-- name: DrainQueuedCheckInconclusive :one
@@ -313,6 +347,31 @@ func (q *Queries) FindExistingCheckOfferForMerchantCode(ctx context.Context, arg
 	return i, err
 }
 
+const getGuestCheckDailyUsage = `-- name: GetGuestCheckDailyUsage :one
+SELECT count(*)::bigint AS total,
+       COALESCE(min(created_at), clock_timestamp())::timestamptz AS oldest_created_at
+FROM promo_checks
+WHERE guest_session_id = $1
+  AND created_at >= $2::timestamptz
+`
+
+type GetGuestCheckDailyUsageParams struct {
+	GuestSessionID *uuid.UUID
+	Cutoff         time.Time
+}
+
+type GetGuestCheckDailyUsageRow struct {
+	Total           int64
+	OldestCreatedAt time.Time
+}
+
+func (q *Queries) GetGuestCheckDailyUsage(ctx context.Context, arg GetGuestCheckDailyUsageParams) (GetGuestCheckDailyUsageRow, error) {
+	row := q.db.QueryRow(ctx, getGuestCheckDailyUsage, arg.GuestSessionID, arg.Cutoff)
+	var i GetGuestCheckDailyUsageRow
+	err := row.Scan(&i.Total, &i.OldestCreatedAt)
+	return i, err
+}
+
 const getOfferVerificationTarget = `-- name: GetOfferVerificationTarget :one
 SELECT p.id, p.merchant_id, m.slug AS merchant_slug,
        p.offer_type, p.code, p.category, p.customer_type, p.platform,
@@ -417,12 +476,7 @@ SELECT pc.id,
        m.id AS merchant_id,
        m.name AS merchant_name,
        COALESCE(p.code, '')::text AS code,
-       (p.publication_status = 'published' AND NOT EXISTS (
-           SELECT 1
-           FROM feature_flags AS f
-           WHERE f.flag = 'visible' AND NOT f.enabled
-             AND f.scope = 'promo_code' AND f.scope_id = p.id
-       ))::boolean AS is_in_catalog,
+       (p.publication_status = 'published')::boolean AS is_in_catalog,
        pc.method,
        pc.status,
        pc.result,
@@ -437,10 +491,21 @@ FROM promo_checks AS pc
 JOIN promo_codes AS p ON p.id = pc.promo_code_id
 JOIN public_merchants AS m ON m.id = p.merchant_id
 WHERE pc.id = $1
+  AND pc.method IN ('cart_test', 'api')
+  AND p.publication_status IN ('published', 'check_only')
   AND p.offer_type = 'promo_code'
   AND p.code IS NOT NULL
   AND NOT p.is_personal
   AND NOT p.is_one_time
+  AND (
+      p.publication_status = 'check_only'
+      OR NOT EXISTS (
+          SELECT 1
+          FROM feature_flags AS f
+          WHERE f.flag = 'visible' AND NOT f.enabled
+            AND f.scope = 'promo_code' AND f.scope_id = p.id
+      )
+  )
 `
 
 type GetPublicCheckByIDRow struct {
@@ -752,7 +817,10 @@ WHERE p.publication_status = 'published'
   AND (p.valid_until IS NULL OR p.valid_until >= $1::timestamptz)
   AND pm.verification_enabled
   AND m.slug IS NOT NULL
-  AND m.slug = ANY($2::text[])
+  AND (
+      (m.slug = ANY($2::text[]) AND p.platform IN ('unknown', 'both', 'web'))
+      OR (m.slug = ANY($3::text[]) AND p.platform IN ('unknown', 'both', 'app'))
+  )
   AND NOT EXISTS (
       SELECT 1
       FROM feature_flags AS f
@@ -767,7 +835,7 @@ WHERE p.publication_status = 'published'
   )
   AND (
       p.last_checked_at IS NULL
-      OR p.last_checked_at < $3::timestamptz
+      OR p.last_checked_at < $4::timestamptz
       OR p.last_checked_at < p.terms_updated_at
       OR (
           p.verification_method = 'crowd'
@@ -778,7 +846,7 @@ WHERE p.publication_status = 'published'
                 AND pc.method IN ('cart_test', 'api')
                 AND pc.status IN ('applied', 'rejected')
                 AND pc.started_at >= p.terms_updated_at
-                AND pc.finished_at >= $3::timestamptz
+                AND pc.finished_at >= $4::timestamptz
           )
       )
   )
@@ -791,14 +859,15 @@ WHERE p.publication_status = 'published'
 ORDER BY p.last_checked_at ASC NULLS FIRST,
          p.verification_score DESC NULLS LAST,
          p.id ASC
-LIMIT $4::bigint
+LIMIT $5::bigint
 `
 
 type ListOffersDueForRecheckParams struct {
-	Now           time.Time
-	MerchantSlugs []string
-	StaleBefore   time.Time
-	PageSize      int64
+	Now         time.Time
+	WebSlugs    []string
+	AppSlugs    []string
+	StaleBefore time.Time
+	PageSize    int64
 }
 
 type ListOffersDueForRecheckRow struct {
@@ -811,7 +880,8 @@ type ListOffersDueForRecheckRow struct {
 func (q *Queries) ListOffersDueForRecheck(ctx context.Context, arg ListOffersDueForRecheckParams) ([]ListOffersDueForRecheckRow, error) {
 	rows, err := q.db.Query(ctx, listOffersDueForRecheck,
 		arg.Now,
-		arg.MerchantSlugs,
+		arg.WebSlugs,
+		arg.AppSlugs,
 		arg.StaleBefore,
 		arg.PageSize,
 	)

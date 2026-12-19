@@ -204,6 +204,24 @@ WHERE status IN ('queued', 'running')
 ORDER BY updated_at ASC, id ASC
 LIMIT sqlc.arg(page_size)::bigint;
 
+-- name: DrainAbandonedUnattachedChecks :execrows
+UPDATE promo_checks
+SET status = 'inconclusive',
+    result = jsonb_build_object(
+        'context', jsonb_build_object(
+            'customer_type', COALESCE(requested_customer_type, 'all'),
+            'platform', COALESCE(requested_platform, 'web'),
+            'region', COALESCE(region, 'RU-MOW')
+        ),
+        'inconclusive_reason', 'internal_error',
+        'reason_code', 'farm_submit_abandoned'
+    ),
+    finished_at = sqlc.arg(now)::timestamptz,
+    updated_at = sqlc.arg(now)::timestamptz
+WHERE status = 'queued'
+  AND farm_job_id IS NULL
+  AND created_at < sqlc.arg(abandoned_before)::timestamptz;
+
 -- name: ListPublicMerchantsBySlugs :many
 SELECT pm.id,
        pm.name,
@@ -230,16 +248,18 @@ WHERE pm.id = sqlc.arg(id);
 
 -- name: AcquirePublicCheckOfferLock :exec
 SELECT pg_advisory_xact_lock(
-    hashtext('public_check_offer:' || sqlc.arg(merchant_id)::text || ':' || upper(btrim(sqlc.arg(code)::text)))
+    82701,
+    hashtext(sqlc.arg(merchant_id)::text || ':' || upper(btrim(sqlc.arg(code)::text)))
 );
 
 -- name: AcquirePublicCheckGuestLock :exec
 SELECT pg_advisory_xact_lock(
-    hashtext('public_check_guest:' || sqlc.arg(guest_session_id)::text)
+    82702,
+    hashtext(sqlc.arg(guest_session_id)::text)
 );
 
 -- name: AcquireGlobalActiveChecksLock :exec
-SELECT pg_advisory_xact_lock(hashtext('promo_checks_active_cap'));
+SELECT pg_advisory_xact_lock(82703, 1);
 
 -- name: HasPersonalOrOneTimeCodeForMerchant :one
 SELECT EXISTS (
@@ -311,6 +331,13 @@ FROM promo_checks
 WHERE guest_session_id = sqlc.arg(guest_session_id)
   AND status IN ('queued', 'running');
 
+-- name: GetGuestCheckDailyUsage :one
+SELECT count(*)::bigint AS total,
+       COALESCE(min(created_at), clock_timestamp())::timestamptz AS oldest_created_at
+FROM promo_checks
+WHERE guest_session_id = sqlc.arg(guest_session_id)
+  AND created_at >= sqlc.arg(cutoff)::timestamptz;
+
 -- name: CountActiveChecksGlobal :one
 SELECT count(*)::bigint AS total
 FROM promo_checks
@@ -322,12 +349,7 @@ SELECT pc.id,
        m.id AS merchant_id,
        m.name AS merchant_name,
        COALESCE(p.code, '')::text AS code,
-       (p.publication_status = 'published' AND NOT EXISTS (
-           SELECT 1
-           FROM feature_flags AS f
-           WHERE f.flag = 'visible' AND NOT f.enabled
-             AND f.scope = 'promo_code' AND f.scope_id = p.id
-       ))::boolean AS is_in_catalog,
+       (p.publication_status = 'published')::boolean AS is_in_catalog,
        pc.method,
        pc.status,
        pc.result,
@@ -342,10 +364,21 @@ FROM promo_checks AS pc
 JOIN promo_codes AS p ON p.id = pc.promo_code_id
 JOIN public_merchants AS m ON m.id = p.merchant_id
 WHERE pc.id = sqlc.arg(id)
+  AND pc.method IN ('cart_test', 'api')
+  AND p.publication_status IN ('published', 'check_only')
   AND p.offer_type = 'promo_code'
   AND p.code IS NOT NULL
   AND NOT p.is_personal
-  AND NOT p.is_one_time;
+  AND NOT p.is_one_time
+  AND (
+      p.publication_status = 'check_only'
+      OR NOT EXISTS (
+          SELECT 1
+          FROM feature_flags AS f
+          WHERE f.flag = 'visible' AND NOT f.enabled
+            AND f.scope = 'promo_code' AND f.scope_id = p.id
+      )
+  );
 
 -- name: ListOffersDueForRecheck :many
 SELECT p.id,
@@ -365,7 +398,10 @@ WHERE p.publication_status = 'published'
   AND (p.valid_until IS NULL OR p.valid_until >= sqlc.arg(now)::timestamptz)
   AND pm.verification_enabled
   AND m.slug IS NOT NULL
-  AND m.slug = ANY(sqlc.arg(merchant_slugs)::text[])
+  AND (
+      (m.slug = ANY(sqlc.arg(web_slugs)::text[]) AND p.platform IN ('unknown', 'both', 'web'))
+      OR (m.slug = ANY(sqlc.arg(app_slugs)::text[]) AND p.platform IN ('unknown', 'both', 'app'))
+  )
   AND NOT EXISTS (
       SELECT 1
       FROM feature_flags AS f

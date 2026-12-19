@@ -244,6 +244,7 @@ func (o *Orchestrator) StartPublicCheck(ctx context.Context, input StartPublicCh
 		NewCheckID:        newCheckID,
 		IdempotencyKey:    idemKey,
 		MaxGuestActive:    MaxGuestActiveChecks,
+		MaxGuestDaily:     MaxDailyGuestChecks,
 		MaxGlobalActive:   MaxGlobalActiveChecks,
 		GuestSessionID:    normalized.GuestSessionID,
 		NewGuestSession:   normalized.NewGuestSession,
@@ -256,34 +257,18 @@ func (o *Orchestrator) StartPublicCheck(ctx context.Context, input StartPublicCh
 		return publicCheckViewFromReserve(reserved, reserved.Record), nil
 	}
 
-	return o.submitAndAttachPublicCheck(ctx, reserved, merchantSlug, idemKey, checkCtx)
-}
-
-func (o *Orchestrator) submitAndAttachPublicCheck(
-	ctx context.Context,
-	reserved ReservePublicCheckResult,
-	merchantSlug string,
-	idemKey string,
-	checkCtx checkContext,
-) (PublicCheckView, error) {
-	submitReq := buildSubmitRequest(reserved.Target, merchantSlug, idemKey, checkCtx, farmclient.PriorityUserRequest, o.checkTimeout)
-	submitResp, submitErr := o.farm.SubmitCheck(ctx, submitReq)
-	if submitErr != nil {
-		inconclusiveReason := farmclient.InconclusiveReasonInternalError
-		if errors.Is(submitErr, farmclient.ErrAdapterUnavailable) {
-			inconclusiveReason = farmclient.InconclusiveReasonShopUnavailable
-		}
-		o.drainUnattachedCheck(ctx, reserved.Record.ID, checkCtx, "farm_submit_failed", inconclusiveReason)
-		return PublicCheckView{}, mapFarmClientError(submitErr)
-	}
-
-	attachCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), detachedCleanupWindow)
-	defer cancel()
-	attached, err := o.repo.AttachFarmJobID(attachCtx, reserved.Record.ID, submitResp.JobID, o.now().UTC())
+	attached, err := o.submitAndAttachFarmCheck(
+		ctx,
+		reserved.Record.ID,
+		reserved.Target,
+		merchantSlug,
+		idemKey,
+		checkCtx,
+		farmclient.PriorityUserRequest,
+	)
 	if err != nil {
-		o.cancelOrphanFarmJob(ctx, reserved.Record.ID, submitResp.JobID)
-		o.drainUnattachedCheck(ctx, reserved.Record.ID, checkCtx, "farm_attach_failed", farmclient.InconclusiveReasonInternalError)
-		return PublicCheckView{}, fmt.Errorf("attach farm job id: %w", err)
+		// Preserve CreatedGuestSessionID so HTTP still sets pc_guest for an already-committed lazy session.
+		return PublicCheckView{CreatedGuestSessionID: reserved.CreatedGuestSessionID}, err
 	}
 	return publicCheckViewFromReserve(reserved, attached), nil
 }

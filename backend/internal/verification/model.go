@@ -26,7 +26,9 @@ const (
 	DefaultCheckTimeout           = 90 * time.Second
 	DefaultCacheTTL               = 6 * time.Hour
 	DefaultPollBatch              = 25
+	DefaultAbandonedUnattachedAge = 60 * time.Second
 	MaxGuestActiveChecks          = int64(2)
+	MaxDailyGuestChecks           = int64(15)
 	MaxGlobalActiveChecks         = int64(100)
 	DefaultActiveCheckRetryAfter  = 15 * time.Second
 	DefaultRecheckFreshnessTTL    = 24 * time.Hour
@@ -34,6 +36,7 @@ const (
 	DefaultRecheckMaxActiveGlobal = 20
 
 	ActiveCheckLimitScopeGuest  = "guest"
+	ActiveCheckLimitScopeDaily  = "guest_daily"
 	ActiveCheckLimitScopeGlobal = "global"
 )
 
@@ -121,9 +124,10 @@ type CheckOutcomeView struct {
 }
 
 type SyncBatchStats struct {
-	Checked int
-	Synced  int
-	Failed  int
+	Checked   int
+	Synced    int
+	Failed    int
+	Abandoned int64
 }
 
 // OfferTarget holds the offer and merchant state needed to validate and build a farm check.
@@ -291,6 +295,7 @@ type ReservePublicCheckParams struct {
 	NewCheckID        uuid.UUID
 	IdempotencyKey    string
 	MaxGuestActive    int64
+	MaxGuestDaily     int64
 	MaxGlobalActive   int64
 	GuestSessionID    *uuid.UUID
 	NewGuestSession   *NewGuestSessionParams
@@ -317,10 +322,11 @@ type RecheckOfferCandidate struct {
 }
 
 type ListOffersDueForRecheckParams struct {
-	MerchantSlugs []string
-	StaleBefore   time.Time
-	Now           time.Time
-	Limit         int
+	WebSlugs    []string
+	AppSlugs    []string
+	StaleBefore time.Time
+	Now         time.Time
+	Limit       int
 }
 
 type Repository interface {
@@ -334,6 +340,7 @@ type Repository interface {
 	CancelQueuedCheck(ctx context.Context, checkID uuid.UUID, resultJSON json.RawMessage, now time.Time) (CheckRecord, error)
 	FinalizeCheck(ctx context.Context, params FinalizeCheckParams) (CheckRecord, error)
 	ListActiveFarmChecks(ctx context.Context, limit int) ([]CheckRecord, error)
+	DrainAbandonedUnattachedChecks(ctx context.Context, abandonedBefore, now time.Time) (int64, error)
 	ListPublicMerchantsBySlugs(ctx context.Context, slugs []string) ([]PublicMerchantInfo, error)
 	GetPublicCheckMerchant(ctx context.Context, merchantID uuid.UUID) (PublicMerchantInfo, error)
 	ReserveOrReusePublicCheck(ctx context.Context, params ReservePublicCheckParams) (ReservePublicCheckResult, error)

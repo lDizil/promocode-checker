@@ -304,6 +304,17 @@ func (s *CatalogStore) ListActiveFarmChecks(ctx context.Context, limit int) ([]v
 	return out, nil
 }
 
+func (s *CatalogStore) DrainAbandonedUnattachedChecks(ctx context.Context, abandonedBefore, now time.Time) (int64, error) {
+	drained, err := s.queries.DrainAbandonedUnattachedChecks(ctx, catalogsql.DrainAbandonedUnattachedChecksParams{
+		AbandonedBefore: abandonedBefore.UTC(),
+		Now:             now.UTC(),
+	})
+	if err != nil {
+		return 0, fmt.Errorf("drain abandoned unattached checks: %w", err)
+	}
+	return drained, nil
+}
+
 func applyDecisiveCartTestToOfferTx(
 	ctx context.Context,
 	q *catalogsql.Queries,
