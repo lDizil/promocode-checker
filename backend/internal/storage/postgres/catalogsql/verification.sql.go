@@ -12,6 +12,44 @@ import (
 	"github.com/google/uuid"
 )
 
+const acquireGlobalActiveChecksLock = `-- name: AcquireGlobalActiveChecksLock :exec
+SELECT pg_advisory_xact_lock(82703, 1)
+`
+
+func (q *Queries) AcquireGlobalActiveChecksLock(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, acquireGlobalActiveChecksLock)
+	return err
+}
+
+const acquirePublicCheckGuestLock = `-- name: AcquirePublicCheckGuestLock :exec
+SELECT pg_advisory_xact_lock(
+    82702,
+    hashtext($1::text)
+)
+`
+
+func (q *Queries) AcquirePublicCheckGuestLock(ctx context.Context, guestSessionID string) error {
+	_, err := q.db.Exec(ctx, acquirePublicCheckGuestLock, guestSessionID)
+	return err
+}
+
+const acquirePublicCheckOfferLock = `-- name: AcquirePublicCheckOfferLock :exec
+SELECT pg_advisory_xact_lock(
+    82701,
+    hashtext($1::text || ':' || upper(btrim($2::text)))
+)
+`
+
+type AcquirePublicCheckOfferLockParams struct {
+	MerchantID string
+	Code       string
+}
+
+func (q *Queries) AcquirePublicCheckOfferLock(ctx context.Context, arg AcquirePublicCheckOfferLockParams) error {
+	_, err := q.db.Exec(ctx, acquirePublicCheckOfferLock, arg.MerchantID, arg.Code)
+	return err
+}
+
 const attachFarmJobID = `-- name: AttachFarmJobID :one
 UPDATE promo_checks
 SET farm_job_id = $1::text,
@@ -52,6 +90,65 @@ func (q *Queries) AttachFarmJobID(ctx context.Context, arg AttachFarmJobIDParams
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const countActiveChecksByGuest = `-- name: CountActiveChecksByGuest :one
+SELECT count(*)::bigint AS total
+FROM promo_checks
+WHERE guest_session_id = $1
+  AND status IN ('queued', 'running')
+`
+
+func (q *Queries) CountActiveChecksByGuest(ctx context.Context, guestSessionID *uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countActiveChecksByGuest, guestSessionID)
+	var total int64
+	err := row.Scan(&total)
+	return total, err
+}
+
+const countActiveChecksGlobal = `-- name: CountActiveChecksGlobal :one
+SELECT count(*)::bigint AS total
+FROM promo_checks
+WHERE status IN ('queued', 'running')
+`
+
+func (q *Queries) CountActiveChecksGlobal(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, countActiveChecksGlobal)
+	var total int64
+	err := row.Scan(&total)
+	return total, err
+}
+
+const drainAbandonedUnattachedChecks = `-- name: DrainAbandonedUnattachedChecks :execrows
+UPDATE promo_checks
+SET status = 'inconclusive',
+    result = jsonb_build_object(
+        'context', jsonb_build_object(
+            'customer_type', COALESCE(requested_customer_type, 'all'),
+            'platform', COALESCE(requested_platform, 'web'),
+            'region', COALESCE(region, 'RU-MOW')
+        ),
+        'inconclusive_reason', 'internal_error',
+        'reason_code', 'farm_submit_abandoned'
+    ),
+    finished_at = $1::timestamptz,
+    updated_at = $1::timestamptz
+WHERE status = 'queued'
+  AND farm_job_id IS NULL
+  AND created_at < $2::timestamptz
+`
+
+type DrainAbandonedUnattachedChecksParams struct {
+	Now             time.Time
+	AbandonedBefore time.Time
+}
+
+func (q *Queries) DrainAbandonedUnattachedChecks(ctx context.Context, arg DrainAbandonedUnattachedChecksParams) (int64, error) {
+	result, err := q.db.Exec(ctx, drainAbandonedUnattachedChecks, arg.Now, arg.AbandonedBefore)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const drainQueuedCheckInconclusive = `-- name: DrainQueuedCheckInconclusive :one
@@ -204,6 +301,77 @@ func (q *Queries) FindCachedDecisiveCheck(ctx context.Context, arg FindCachedDec
 	return i, err
 }
 
+const findExistingCheckOfferForMerchantCode = `-- name: FindExistingCheckOfferForMerchantCode :one
+SELECT p.id,
+       p.publication_status,
+       (p.publication_status = 'published' AND NOT EXISTS (
+           SELECT 1
+           FROM feature_flags AS f
+           WHERE f.flag = 'visible' AND NOT f.enabled
+             AND f.scope = 'promo_code' AND f.scope_id = p.id
+       ))::boolean AS is_in_catalog
+FROM promo_codes AS p
+WHERE p.merchant_id = $1
+  AND p.offer_type = 'promo_code'
+  AND p.code IS NOT NULL
+  AND upper(btrim(p.code)) = upper(btrim($2::text))
+  AND p.publication_status IN ('published', 'check_only')
+  AND NOT p.is_personal
+  AND NOT p.is_one_time
+ORDER BY
+    CASE
+        WHEN p.publication_status = 'published' AND p.lifecycle IN ('active', 'changed') THEN 0
+        WHEN p.publication_status = 'published' THEN 1
+        ELSE 2
+    END ASC,
+    p.verification_score DESC NULLS LAST,
+    p.id ASC
+LIMIT 1
+`
+
+type FindExistingCheckOfferForMerchantCodeParams struct {
+	MerchantID *uuid.UUID
+	Code       string
+}
+
+type FindExistingCheckOfferForMerchantCodeRow struct {
+	ID                uuid.UUID
+	PublicationStatus string
+	IsInCatalog       bool
+}
+
+func (q *Queries) FindExistingCheckOfferForMerchantCode(ctx context.Context, arg FindExistingCheckOfferForMerchantCodeParams) (FindExistingCheckOfferForMerchantCodeRow, error) {
+	row := q.db.QueryRow(ctx, findExistingCheckOfferForMerchantCode, arg.MerchantID, arg.Code)
+	var i FindExistingCheckOfferForMerchantCodeRow
+	err := row.Scan(&i.ID, &i.PublicationStatus, &i.IsInCatalog)
+	return i, err
+}
+
+const getGuestCheckDailyUsage = `-- name: GetGuestCheckDailyUsage :one
+SELECT count(*)::bigint AS total,
+       COALESCE(min(created_at), clock_timestamp())::timestamptz AS oldest_created_at
+FROM promo_checks
+WHERE guest_session_id = $1
+  AND created_at >= $2::timestamptz
+`
+
+type GetGuestCheckDailyUsageParams struct {
+	GuestSessionID *uuid.UUID
+	Cutoff         time.Time
+}
+
+type GetGuestCheckDailyUsageRow struct {
+	Total           int64
+	OldestCreatedAt time.Time
+}
+
+func (q *Queries) GetGuestCheckDailyUsage(ctx context.Context, arg GetGuestCheckDailyUsageParams) (GetGuestCheckDailyUsageRow, error) {
+	row := q.db.QueryRow(ctx, getGuestCheckDailyUsage, arg.GuestSessionID, arg.Cutoff)
+	var i GetGuestCheckDailyUsageRow
+	err := row.Scan(&i.Total, &i.OldestCreatedAt)
+	return i, err
+}
+
 const getOfferVerificationTarget = `-- name: GetOfferVerificationTarget :one
 SELECT p.id, p.merchant_id, m.slug AS merchant_slug,
        p.offer_type, p.code, p.category, p.customer_type, p.platform,
@@ -302,10 +470,204 @@ func (q *Queries) GetPromoCheckByID(ctx context.Context, id uuid.UUID) (PromoChe
 	return i, err
 }
 
+const getPublicCheckByID = `-- name: GetPublicCheckByID :one
+SELECT pc.id,
+       pc.promo_code_id,
+       m.id AS merchant_id,
+       m.name AS merchant_name,
+       COALESCE(p.code, '')::text AS code,
+       (p.publication_status = 'published')::boolean AS is_in_catalog,
+       pc.method,
+       pc.status,
+       pc.result,
+       pc.merchant_slug,
+       pc.requested_platform,
+       pc.requested_customer_type,
+       pc.region,
+       pc.created_at,
+       pc.started_at,
+       pc.finished_at
+FROM promo_checks AS pc
+JOIN promo_codes AS p ON p.id = pc.promo_code_id
+JOIN public_merchants AS m ON m.id = p.merchant_id
+WHERE pc.id = $1
+  AND pc.method IN ('cart_test', 'api')
+  AND p.publication_status IN ('published', 'check_only')
+  AND p.offer_type = 'promo_code'
+  AND p.code IS NOT NULL
+  AND NOT p.is_personal
+  AND NOT p.is_one_time
+  AND (
+      p.publication_status = 'check_only'
+      OR NOT EXISTS (
+          SELECT 1
+          FROM feature_flags AS f
+          WHERE f.flag = 'visible' AND NOT f.enabled
+            AND f.scope = 'promo_code' AND f.scope_id = p.id
+      )
+  )
+`
+
+type GetPublicCheckByIDRow struct {
+	ID                    uuid.UUID
+	PromoCodeID           uuid.UUID
+	MerchantID            uuid.UUID
+	MerchantName          string
+	Code                  string
+	IsInCatalog           bool
+	Method                string
+	Status                string
+	Result                []byte
+	MerchantSlug          *string
+	RequestedPlatform     *string
+	RequestedCustomerType *string
+	Region                *string
+	CreatedAt             time.Time
+	StartedAt             *time.Time
+	FinishedAt            *time.Time
+}
+
+func (q *Queries) GetPublicCheckByID(ctx context.Context, id uuid.UUID) (GetPublicCheckByIDRow, error) {
+	row := q.db.QueryRow(ctx, getPublicCheckByID, id)
+	var i GetPublicCheckByIDRow
+	err := row.Scan(
+		&i.ID,
+		&i.PromoCodeID,
+		&i.MerchantID,
+		&i.MerchantName,
+		&i.Code,
+		&i.IsInCatalog,
+		&i.Method,
+		&i.Status,
+		&i.Result,
+		&i.MerchantSlug,
+		&i.RequestedPlatform,
+		&i.RequestedCustomerType,
+		&i.Region,
+		&i.CreatedAt,
+		&i.StartedAt,
+		&i.FinishedAt,
+	)
+	return i, err
+}
+
+const getPublicCheckMerchantByID = `-- name: GetPublicCheckMerchantByID :one
+SELECT pm.id,
+       pm.name,
+       m.slug,
+       pm.site_url,
+       m.logo_url,
+       pm.verification_enabled
+FROM public_merchants AS pm
+JOIN merchants AS m ON m.id = pm.id
+WHERE pm.id = $1
+`
+
+type GetPublicCheckMerchantByIDRow struct {
+	ID                  uuid.UUID
+	Name                string
+	Slug                *string
+	SiteURL             string
+	LogoURL             *string
+	VerificationEnabled bool
+}
+
+func (q *Queries) GetPublicCheckMerchantByID(ctx context.Context, id uuid.UUID) (GetPublicCheckMerchantByIDRow, error) {
+	row := q.db.QueryRow(ctx, getPublicCheckMerchantByID, id)
+	var i GetPublicCheckMerchantByIDRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Slug,
+		&i.SiteURL,
+		&i.LogoURL,
+		&i.VerificationEnabled,
+	)
+	return i, err
+}
+
+const hasPersonalOrOneTimeCodeForMerchant = `-- name: HasPersonalOrOneTimeCodeForMerchant :one
+SELECT EXISTS (
+    SELECT 1
+    FROM promo_codes
+    WHERE merchant_id = $1
+      AND code IS NOT NULL
+      AND upper(btrim(code)) = upper(btrim($2::text))
+      AND (is_personal OR is_one_time)
+)::boolean AS has_personal
+`
+
+type HasPersonalOrOneTimeCodeForMerchantParams struct {
+	MerchantID *uuid.UUID
+	Code       string
+}
+
+func (q *Queries) HasPersonalOrOneTimeCodeForMerchant(ctx context.Context, arg HasPersonalOrOneTimeCodeForMerchantParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasPersonalOrOneTimeCodeForMerchant, arg.MerchantID, arg.Code)
+	var has_personal bool
+	err := row.Scan(&has_personal)
+	return has_personal, err
+}
+
+const insertCheckOnlyOffer = `-- name: InsertCheckOnlyOffer :one
+INSERT INTO promo_codes (
+    merchant_id,
+    offer_type,
+    code,
+    customer_type,
+    platform,
+    is_personal,
+    is_one_time,
+    lifecycle,
+    publication_status,
+    submitted_by_guest_session_id
+)
+VALUES (
+    $1,
+    'promo_code',
+    $2::text,
+    $3::text,
+    $4::text,
+    false,
+    false,
+    'active',
+    'check_only',
+    $5
+)
+RETURNING id, terms_updated_at
+`
+
+type InsertCheckOnlyOfferParams struct {
+	MerchantID                *uuid.UUID
+	Code                      string
+	CustomerType              string
+	Platform                  string
+	SubmittedByGuestSessionID *uuid.UUID
+}
+
+type InsertCheckOnlyOfferRow struct {
+	ID             uuid.UUID
+	TermsUpdatedAt time.Time
+}
+
+func (q *Queries) InsertCheckOnlyOffer(ctx context.Context, arg InsertCheckOnlyOfferParams) (InsertCheckOnlyOfferRow, error) {
+	row := q.db.QueryRow(ctx, insertCheckOnlyOffer,
+		arg.MerchantID,
+		arg.Code,
+		arg.CustomerType,
+		arg.Platform,
+		arg.SubmittedByGuestSessionID,
+	)
+	var i InsertCheckOnlyOfferRow
+	err := row.Scan(&i.ID, &i.TermsUpdatedAt)
+	return i, err
+}
+
 const insertQueuedFarmCheck = `-- name: InsertQueuedFarmCheck :one
 INSERT INTO promo_checks (
     id,
     promo_code_id,
+    guest_session_id,
     method,
     status,
     idempotency_key,
@@ -320,16 +682,17 @@ INSERT INTO promo_checks (
 VALUES (
     $1,
     $2,
+    $3,
     'cart_test',
     'queued',
-    $3::text,
     $4::text,
     $5::text,
     $6::text,
     $7::text,
     $8::text,
-    $9::timestamptz,
-    $9::timestamptz
+    $9::text,
+    $10::timestamptz,
+    $10::timestamptz
 )
 RETURNING id, promo_code_id, method, status, result, created_at, started_at, finished_at,
           guest_session_id, farm_job_id, idempotency_key, merchant_slug,
@@ -339,6 +702,7 @@ RETURNING id, promo_code_id, method, status, result, created_at, started_at, fin
 type InsertQueuedFarmCheckParams struct {
 	ID                    uuid.UUID
 	PromoCodeID           uuid.UUID
+	GuestSessionID        *uuid.UUID
 	IdempotencyKey        string
 	MerchantSlug          string
 	RequestedPlatform     string
@@ -352,6 +716,7 @@ func (q *Queries) InsertQueuedFarmCheck(ctx context.Context, arg InsertQueuedFar
 	row := q.db.QueryRow(ctx, insertQueuedFarmCheck,
 		arg.ID,
 		arg.PromoCodeID,
+		arg.GuestSessionID,
 		arg.IdempotencyKey,
 		arg.MerchantSlug,
 		arg.RequestedPlatform,
@@ -423,6 +788,165 @@ func (q *Queries) ListActiveFarmChecks(ctx context.Context, pageSize int64) ([]P
 			&i.Priority,
 			&i.ExpiresAt,
 			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOffersDueForRecheck = `-- name: ListOffersDueForRecheck :many
+SELECT p.id,
+       COALESCE(m.slug, '')::text AS merchant_slug,
+       p.platform,
+       p.customer_type
+FROM promo_codes AS p
+JOIN public_merchants AS pm ON pm.id = p.merchant_id
+JOIN merchants AS m ON m.id = pm.id
+WHERE p.publication_status = 'published'
+  AND p.offer_type = 'promo_code'
+  AND p.code IS NOT NULL
+  AND p.lifecycle IN ('active', 'changed')
+  AND NOT p.is_personal
+  AND NOT p.is_one_time
+  AND (p.valid_from IS NULL OR p.valid_from <= $1::timestamptz)
+  AND (p.valid_until IS NULL OR p.valid_until >= $1::timestamptz)
+  AND pm.verification_enabled
+  AND m.slug IS NOT NULL
+  AND (
+      (m.slug = ANY($2::text[]) AND p.platform IN ('unknown', 'both', 'web'))
+      OR (m.slug = ANY($3::text[]) AND p.platform IN ('unknown', 'both', 'app'))
+  )
+  AND NOT EXISTS (
+      SELECT 1
+      FROM feature_flags AS f
+      WHERE f.flag = 'visible' AND NOT f.enabled
+        AND f.scope = 'promo_code' AND f.scope_id = p.id
+  )
+  AND NOT EXISTS (
+      SELECT 1
+      FROM feature_flags AS f
+      WHERE f.flag = 'auto_check' AND NOT f.enabled
+        AND f.scope = 'promo_code' AND f.scope_id = p.id
+  )
+  AND (
+      p.last_checked_at IS NULL
+      OR p.last_checked_at < $4::timestamptz
+      OR p.last_checked_at < p.terms_updated_at
+      OR (
+          p.verification_method = 'crowd'
+          AND NOT EXISTS (
+              SELECT 1
+              FROM promo_checks AS pc
+              WHERE pc.promo_code_id = p.id
+                AND pc.method IN ('cart_test', 'api')
+                AND pc.status IN ('applied', 'rejected')
+                AND pc.started_at >= p.terms_updated_at
+                AND pc.finished_at >= $4::timestamptz
+          )
+      )
+  )
+  AND NOT EXISTS (
+      SELECT 1
+      FROM promo_checks AS pc
+      WHERE pc.promo_code_id = p.id
+        AND pc.status IN ('queued', 'running')
+  )
+ORDER BY p.last_checked_at ASC NULLS FIRST,
+         p.verification_score DESC NULLS LAST,
+         p.id ASC
+LIMIT $5::bigint
+`
+
+type ListOffersDueForRecheckParams struct {
+	Now         time.Time
+	WebSlugs    []string
+	AppSlugs    []string
+	StaleBefore time.Time
+	PageSize    int64
+}
+
+type ListOffersDueForRecheckRow struct {
+	ID           uuid.UUID
+	MerchantSlug string
+	Platform     string
+	CustomerType string
+}
+
+func (q *Queries) ListOffersDueForRecheck(ctx context.Context, arg ListOffersDueForRecheckParams) ([]ListOffersDueForRecheckRow, error) {
+	rows, err := q.db.Query(ctx, listOffersDueForRecheck,
+		arg.Now,
+		arg.WebSlugs,
+		arg.AppSlugs,
+		arg.StaleBefore,
+		arg.PageSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListOffersDueForRecheckRow
+	for rows.Next() {
+		var i ListOffersDueForRecheckRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.MerchantSlug,
+			&i.Platform,
+			&i.CustomerType,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPublicMerchantsBySlugs = `-- name: ListPublicMerchantsBySlugs :many
+SELECT pm.id,
+       pm.name,
+       COALESCE(m.slug, '')::text AS slug,
+       pm.site_url,
+       m.logo_url,
+       pm.verification_enabled
+FROM public_merchants AS pm
+JOIN merchants AS m ON m.id = pm.id
+WHERE m.slug IS NOT NULL
+  AND m.slug = ANY($1::text[])
+ORDER BY m.featured DESC, pm.name ASC, pm.id ASC
+`
+
+type ListPublicMerchantsBySlugsRow struct {
+	ID                  uuid.UUID
+	Name                string
+	Slug                string
+	SiteURL             string
+	LogoURL             *string
+	VerificationEnabled bool
+}
+
+func (q *Queries) ListPublicMerchantsBySlugs(ctx context.Context, slugs []string) ([]ListPublicMerchantsBySlugsRow, error) {
+	rows, err := q.db.Query(ctx, listPublicMerchantsBySlugs, slugs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPublicMerchantsBySlugsRow
+	for rows.Next() {
+		var i ListPublicMerchantsBySlugsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Slug,
+			&i.SiteURL,
+			&i.LogoURL,
+			&i.VerificationEnabled,
 		); err != nil {
 			return nil, err
 		}

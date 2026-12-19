@@ -30,12 +30,17 @@ type CoreService struct {
 }
 
 type FarmConfig struct {
-	BaseURL        string
-	ServiceToken   string
-	RequestTimeout time.Duration
-	CheckTimeout   time.Duration
-	CacheTTL       time.Duration
-	PollInterval   time.Duration
+	BaseURL                string
+	ServiceToken           string
+	RequestTimeout         time.Duration
+	CheckTimeout           time.Duration
+	CacheTTL               time.Duration
+	PollInterval           time.Duration
+	RecheckEnabled         bool
+	RecheckInterval        time.Duration
+	RecheckFreshnessTTL    time.Duration
+	RecheckBatchSize       int
+	RecheckMaxActiveGlobal int
 }
 
 type HTTP struct {
@@ -308,14 +313,61 @@ func loadFarmConfig(env *viper.Viper) (FarmConfig, error) {
 	if err != nil {
 		return FarmConfig{}, err
 	}
+	recheckCfg, err := loadRecheckConfig(env)
+	if err != nil {
+		return FarmConfig{}, err
+	}
 
 	return FarmConfig{
-		BaseURL:        baseURL,
-		ServiceToken:   serviceToken,
-		RequestTimeout: reqTimeout,
-		CheckTimeout:   checkTimeout,
-		CacheTTL:       cacheTTL,
-		PollInterval:   pollInterval,
+		BaseURL:                baseURL,
+		ServiceToken:           serviceToken,
+		RequestTimeout:         reqTimeout,
+		CheckTimeout:           checkTimeout,
+		CacheTTL:               cacheTTL,
+		PollInterval:           pollInterval,
+		RecheckEnabled:         recheckCfg.enabled,
+		RecheckInterval:        recheckCfg.interval,
+		RecheckFreshnessTTL:    recheckCfg.freshnessTTL,
+		RecheckBatchSize:       recheckCfg.batchSize,
+		RecheckMaxActiveGlobal: recheckCfg.maxActiveGlobal,
+	}, nil
+}
+
+type recheckConfig struct {
+	enabled         bool
+	interval        time.Duration
+	freshnessTTL    time.Duration
+	batchSize       int
+	maxActiveGlobal int
+}
+
+func loadRecheckConfig(env *viper.Viper) (recheckConfig, error) {
+	enabled, err := strictBool(env, "recheck_enabled", "PROMOCODE_RECHECK_ENABLED")
+	if err != nil {
+		return recheckConfig{}, err
+	}
+	interval, err := duration(env, "recheck_interval", "PROMOCODE_RECHECK_INTERVAL")
+	if err != nil {
+		return recheckConfig{}, err
+	}
+	freshnessTTL, err := duration(env, "recheck_freshness_ttl", "PROMOCODE_RECHECK_FRESHNESS_TTL")
+	if err != nil {
+		return recheckConfig{}, err
+	}
+	batchSize, err := strconv.ParseInt(strings.TrimSpace(env.GetString("recheck_batch_size")), 10, 64)
+	if err != nil || batchSize < 1 || batchSize > 50 {
+		return recheckConfig{}, errors.New("PROMOCODE_RECHECK_BATCH_SIZE must be between 1 and 50")
+	}
+	maxActiveGlobal, err := strconv.ParseInt(strings.TrimSpace(env.GetString("recheck_max_active_global")), 10, 64)
+	if err != nil || maxActiveGlobal < 1 || maxActiveGlobal > 100 {
+		return recheckConfig{}, errors.New("PROMOCODE_RECHECK_MAX_ACTIVE_GLOBAL must be between 1 and 100")
+	}
+	return recheckConfig{
+		enabled:         enabled,
+		interval:        interval,
+		freshnessTTL:    freshnessTTL,
+		batchSize:       int(batchSize),
+		maxActiveGlobal: int(maxActiveGlobal),
 	}, nil
 }
 
@@ -435,6 +487,11 @@ func read() (*viper.Viper, error) {
 	env.SetDefault("farm_check_timeout", "90s")
 	env.SetDefault("verification_cache_ttl", "6h")
 	env.SetDefault("verification_poll_interval", "5s")
+	env.SetDefault("recheck_enabled", "false")
+	env.SetDefault("recheck_interval", "15m")
+	env.SetDefault("recheck_freshness_ttl", "24h")
+	env.SetDefault("recheck_batch_size", "5")
+	env.SetDefault("recheck_max_active_global", "20")
 	env.SetConfigFile(path)
 	env.SetConfigType("yaml")
 	env.SetEnvPrefix("PROMOCODE")

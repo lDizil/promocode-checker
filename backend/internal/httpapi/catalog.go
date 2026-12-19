@@ -181,7 +181,9 @@ func invalidBodyMessage(err error) string {
 		case "kind":
 			fields = append(fields, "benefit.kind")
 		case "customer_type", "platform":
-			if opName == oas.StartAdminOfferFarmCheckOperation || opName == oas.RecordManualOfferCheckOperation {
+			if opName == oas.StartAdminOfferFarmCheckOperation ||
+				opName == oas.RecordManualOfferCheckOperation ||
+				opName == oas.CreatePublicCheckOperation {
 				fields = append(fields, field.Name)
 			} else {
 				fields = append(fields, "conditions."+field.Name)
@@ -262,7 +264,7 @@ func invalidIDParamMessage(op string) string {
 		oas.StartAdminOfferFarmCheckOperation,
 		oas.SubmitOfferFeedbackOperation:
 		return "offer ID must be a UUID"
-	case oas.GetAdminCheckOperation, oas.CancelAdminCheckOperation:
+	case oas.GetAdminCheckOperation, oas.CancelAdminCheckOperation, oas.GetPublicCheckOperation:
 		return "check ID must be a UUID"
 	case oas.GetAdminSubmissionOperation,
 		oas.PublishAdminSubmissionOperation,

@@ -33,10 +33,13 @@ const (
 )
 
 type verificationStub struct {
-	capabilities    func(ctx context.Context) (verification.CapabilitiesView, error)
-	startOfferCheck func(ctx context.Context, input verification.StartOfferCheckInput) (verification.CheckOutcomeView, error)
-	getCheck        func(ctx context.Context, checkID uuid.UUID, refresh bool) (verification.CheckOutcomeView, error)
-	cancelCheck     func(ctx context.Context, checkID uuid.UUID) (verification.CheckOutcomeView, error)
+	listPublicCheckMerchants func(ctx context.Context) (verification.PublicCheckMerchantsView, error)
+	startPublicCheck         func(ctx context.Context, input verification.StartPublicCheckInput) (verification.PublicCheckView, error)
+	getPublicCheck           func(ctx context.Context, checkID uuid.UUID) (verification.PublicCheckView, error)
+	capabilities             func(ctx context.Context) (verification.CapabilitiesView, error)
+	startOfferCheck          func(ctx context.Context, input verification.StartOfferCheckInput) (verification.CheckOutcomeView, error)
+	getCheck                 func(ctx context.Context, checkID uuid.UUID, refresh bool) (verification.CheckOutcomeView, error)
+	cancelCheck              func(ctx context.Context, checkID uuid.UUID) (verification.CheckOutcomeView, error)
 }
 
 func (s verificationStub) Capabilities(ctx context.Context) (verification.CapabilitiesView, error) {
@@ -53,6 +56,27 @@ func (s verificationStub) GetCheck(ctx context.Context, checkID uuid.UUID, refre
 
 func (s verificationStub) CancelCheck(ctx context.Context, checkID uuid.UUID) (verification.CheckOutcomeView, error) {
 	return s.cancelCheck(ctx, checkID)
+}
+
+func (s verificationStub) ListPublicCheckMerchants(ctx context.Context) (verification.PublicCheckMerchantsView, error) {
+	if s.listPublicCheckMerchants != nil {
+		return s.listPublicCheckMerchants(ctx)
+	}
+	return verification.PublicCheckMerchantsView{Enabled: false, Items: []verification.PublicCheckMerchantView{}}, nil
+}
+
+func (s verificationStub) StartPublicCheck(ctx context.Context, input verification.StartPublicCheckInput) (verification.PublicCheckView, error) {
+	if s.startPublicCheck != nil {
+		return s.startPublicCheck(ctx, input)
+	}
+	return verification.PublicCheckView{}, nil
+}
+
+func (s verificationStub) GetPublicCheck(ctx context.Context, checkID uuid.UUID) (verification.PublicCheckView, error) {
+	if s.getPublicCheck != nil {
+		return s.getPublicCheck(ctx, checkID)
+	}
+	return verification.PublicCheckView{}, verification.ErrNotFound
 }
 
 func newVerificationTestHandler(t *testing.T, stub Verification, adminCatalog AdminCatalog) (http.Handler, jwtTestTokens) {

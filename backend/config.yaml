@@ -18,6 +18,11 @@ farm_request_timeout: 10s
 farm_check_timeout: 90s
 verification_cache_ttl: 6h
 verification_poll_interval: 5s
+recheck_enabled: false
+recheck_interval: 15m
+recheck_freshness_ttl: 24h
+recheck_batch_size: 5
+recheck_max_active_global: 20
 
 ingest:
   interval: "0s"

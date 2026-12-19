@@ -1924,6 +1924,111 @@ func (s *CreateOfferRequest) SetAdMarking(val OptNilAdMarking) {
 	s.AdMarking = val
 }
 
+type CreatePublicCheckAccepted PublicCheckResponse
+
+func (*CreatePublicCheckAccepted) createPublicCheckRes() {}
+
+type CreatePublicCheckBadRequest Error
+
+func (*CreatePublicCheckBadRequest) createPublicCheckRes() {}
+
+type CreatePublicCheckConflict Error
+
+func (*CreatePublicCheckConflict) createPublicCheckRes() {}
+
+type CreatePublicCheckForbidden Error
+
+func (*CreatePublicCheckForbidden) createPublicCheckRes() {}
+
+type CreatePublicCheckInternalServerError Error
+
+func (*CreatePublicCheckInternalServerError) createPublicCheckRes() {}
+
+type CreatePublicCheckNotFound Error
+
+func (*CreatePublicCheckNotFound) createPublicCheckRes() {}
+
+type CreatePublicCheckOK PublicCheckResponse
+
+func (*CreatePublicCheckOK) createPublicCheckRes() {}
+
+// Ref: #/components/schemas/CreatePublicCheckRequest
+type CreatePublicCheckRequest struct {
+	MerchantID uuid.UUID `json:"merchant_id"`
+	// Промокод (2..64 символа после обрезки пробелов: ASCII-буквы,
+	// цифры, дефис или подчёркивание).
+	Code         string              `json:"code"`
+	Platform     OptFarmPlatform     `json:"platform"`
+	CustomerType OptFarmCustomerType `json:"customer_type"`
+	Region       OptString           `json:"region"`
+}
+
+// GetMerchantID returns the value of MerchantID.
+func (s *CreatePublicCheckRequest) GetMerchantID() uuid.UUID {
+	return s.MerchantID
+}
+
+// GetCode returns the value of Code.
+func (s *CreatePublicCheckRequest) GetCode() string {
+	return s.Code
+}
+
+// GetPlatform returns the value of Platform.
+func (s *CreatePublicCheckRequest) GetPlatform() OptFarmPlatform {
+	return s.Platform
+}
+
+// GetCustomerType returns the value of CustomerType.
+func (s *CreatePublicCheckRequest) GetCustomerType() OptFarmCustomerType {
+	return s.CustomerType
+}
+
+// GetRegion returns the value of Region.
+func (s *CreatePublicCheckRequest) GetRegion() OptString {
+	return s.Region
+}
+
+// SetMerchantID sets the value of MerchantID.
+func (s *CreatePublicCheckRequest) SetMerchantID(val uuid.UUID) {
+	s.MerchantID = val
+}
+
+// SetCode sets the value of Code.
+func (s *CreatePublicCheckRequest) SetCode(val string) {
+	s.Code = val
+}
+
+// SetPlatform sets the value of Platform.
+func (s *CreatePublicCheckRequest) SetPlatform(val OptFarmPlatform) {
+	s.Platform = val
+}
+
+// SetCustomerType sets the value of CustomerType.
+func (s *CreatePublicCheckRequest) SetCustomerType(val OptFarmCustomerType) {
+	s.CustomerType = val
+}
+
+// SetRegion sets the value of Region.
+func (s *CreatePublicCheckRequest) SetRegion(val OptString) {
+	s.Region = val
+}
+
+type CreatePublicCheckRequestEntityTooLarge Error
+
+func (*CreatePublicCheckRequestEntityTooLarge) createPublicCheckRes() {}
+
+type CreatePublicCheckServiceUnavailable Error
+
+func (*CreatePublicCheckServiceUnavailable) createPublicCheckRes() {}
+
+type CreatePublicCheckUnprocessableEntity Error
+
+func (*CreatePublicCheckUnprocessableEntity) createPublicCheckRes() {}
+
+type CreatePublicCheckUnsupportedMediaType Error
+
+func (*CreatePublicCheckUnsupportedMediaType) createPublicCheckRes() {}
+
 type CreateSubmissionBadRequest Error
 
 func (*CreateSubmissionBadRequest) createSubmissionRes() {}
@@ -2195,7 +2300,8 @@ func (s *Error) SetError(val string) {
 	s.Error = val
 }
 
-func (*Error) getRecentOffersRes() {}
+func (*Error) getRecentOffersRes()          {}
+func (*Error) listPublicCheckMerchantsRes() {}
 
 // Ref: #/components/schemas/FailReason
 type FailReason string
@@ -2869,6 +2975,18 @@ func (*GetPromoCodeInternalServerError) getPromoCodeRes() {}
 type GetPromoCodeNotFound Error
 
 func (*GetPromoCodeNotFound) getPromoCodeRes() {}
+
+type GetPublicCheckBadRequest Error
+
+func (*GetPublicCheckBadRequest) getPublicCheckRes() {}
+
+type GetPublicCheckInternalServerError Error
+
+func (*GetPublicCheckInternalServerError) getPublicCheckRes() {}
+
+type GetPublicCheckNotFound Error
+
+func (*GetPublicCheckNotFound) getPublicCheckRes() {}
 
 // Ref: #/components/schemas/GuestSession
 type GuestSession struct {
@@ -8660,6 +8778,74 @@ func (o OptNilOfferSourceKind) Or(d OfferSourceKind) OfferSourceKind {
 	return d
 }
 
+// NewOptNilPublicCheckDiscount returns new OptNilPublicCheckDiscount with value set to v.
+func NewOptNilPublicCheckDiscount(v PublicCheckDiscount) OptNilPublicCheckDiscount {
+	return OptNilPublicCheckDiscount{
+		Value: v,
+		Set:   true,
+	}
+}
+
+// OptNilPublicCheckDiscount is optional nullable PublicCheckDiscount.
+type OptNilPublicCheckDiscount struct {
+	Value PublicCheckDiscount
+	Set   bool
+	Null  bool
+}
+
+// IsSet returns true if OptNilPublicCheckDiscount was set.
+func (o OptNilPublicCheckDiscount) IsSet() bool { return o.Set }
+
+// Reset unsets value.
+func (o *OptNilPublicCheckDiscount) Reset() {
+	var v PublicCheckDiscount
+	o.Value = v
+	o.Set = false
+	o.Null = false
+}
+
+// SetTo sets value to v.
+func (o *OptNilPublicCheckDiscount) SetTo(v PublicCheckDiscount) {
+	o.Set = true
+	o.Null = false
+	o.Value = v
+}
+
+// IsNull returns true if value is Null.
+func (o OptNilPublicCheckDiscount) IsNull() bool { return o.Null }
+
+// SetToNull sets value to null.
+func (o *OptNilPublicCheckDiscount) SetToNull() {
+	o.Set = true
+	o.Null = true
+	var v PublicCheckDiscount
+	o.Value = v
+}
+
+// IsEmpty returns true if the field was omitted from the payload (not Set and not Null).
+func (o OptNilPublicCheckDiscount) IsEmpty() bool {
+	return !o.Set && !o.Null
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o OptNilPublicCheckDiscount) Get() (v PublicCheckDiscount, ok bool) {
+	if o.Null {
+		return v, false
+	}
+	if !o.Set {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o OptNilPublicCheckDiscount) Or(d PublicCheckDiscount) PublicCheckDiscount {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
+
 // NewOptNilString returns new OptNilString with value set to v.
 func NewOptNilString(v string) OptNilString {
 	return OptNilString{
@@ -9699,6 +9885,413 @@ func (s *PromoCodePatch) SetValidUntil(val OptNilDateTime) {
 func (s *PromoCodePatch) SetTargetURL(val OptNilString) {
 	s.TargetURL = val
 }
+
+// Ref: #/components/schemas/PublicCheckDiscount
+type PublicCheckDiscount struct {
+	Minor    OptNilInt64    `json:"minor"`
+	Currency OptNilCurrency `json:"currency"`
+	Percent  OptNilFloat64  `json:"percent"`
+}
+
+// GetMinor returns the value of Minor.
+func (s *PublicCheckDiscount) GetMinor() OptNilInt64 {
+	return s.Minor
+}
+
+// GetCurrency returns the value of Currency.
+func (s *PublicCheckDiscount) GetCurrency() OptNilCurrency {
+	return s.Currency
+}
+
+// GetPercent returns the value of Percent.
+func (s *PublicCheckDiscount) GetPercent() OptNilFloat64 {
+	return s.Percent
+}
+
+// SetMinor sets the value of Minor.
+func (s *PublicCheckDiscount) SetMinor(val OptNilInt64) {
+	s.Minor = val
+}
+
+// SetCurrency sets the value of Currency.
+func (s *PublicCheckDiscount) SetCurrency(val OptNilCurrency) {
+	s.Currency = val
+}
+
+// SetPercent sets the value of Percent.
+func (s *PublicCheckDiscount) SetPercent(val OptNilFloat64) {
+	s.Percent = val
+}
+
+// Ref: #/components/schemas/PublicCheckMerchant
+type PublicCheckMerchant struct {
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+	Slug string    `json:"slug"`
+	// Пустая строка, если у магазина нет безопасного
+	// HTTP(S)-адреса.
+	SiteURL             string             `json:"site_url"`
+	LogoURL             NilString          `json:"logo_url"`
+	VerificationEnabled bool               `json:"verification_enabled"`
+	Available           bool               `json:"available"`
+	Platforms           []FarmPlatform     `json:"platforms"`
+	CustomerTypes       []FarmCustomerType `json:"customer_types"`
+	Regions             []string           `json:"regions"`
+}
+
+// GetID returns the value of ID.
+func (s *PublicCheckMerchant) GetID() uuid.UUID {
+	return s.ID
+}
+
+// GetName returns the value of Name.
+func (s *PublicCheckMerchant) GetName() string {
+	return s.Name
+}
+
+// GetSlug returns the value of Slug.
+func (s *PublicCheckMerchant) GetSlug() string {
+	return s.Slug
+}
+
+// GetSiteURL returns the value of SiteURL.
+func (s *PublicCheckMerchant) GetSiteURL() string {
+	return s.SiteURL
+}
+
+// GetLogoURL returns the value of LogoURL.
+func (s *PublicCheckMerchant) GetLogoURL() NilString {
+	return s.LogoURL
+}
+
+// GetVerificationEnabled returns the value of VerificationEnabled.
+func (s *PublicCheckMerchant) GetVerificationEnabled() bool {
+	return s.VerificationEnabled
+}
+
+// GetAvailable returns the value of Available.
+func (s *PublicCheckMerchant) GetAvailable() bool {
+	return s.Available
+}
+
+// GetPlatforms returns the value of Platforms.
+func (s *PublicCheckMerchant) GetPlatforms() []FarmPlatform {
+	return s.Platforms
+}
+
+// GetCustomerTypes returns the value of CustomerTypes.
+func (s *PublicCheckMerchant) GetCustomerTypes() []FarmCustomerType {
+	return s.CustomerTypes
+}
+
+// GetRegions returns the value of Regions.
+func (s *PublicCheckMerchant) GetRegions() []string {
+	return s.Regions
+}
+
+// SetID sets the value of ID.
+func (s *PublicCheckMerchant) SetID(val uuid.UUID) {
+	s.ID = val
+}
+
+// SetName sets the value of Name.
+func (s *PublicCheckMerchant) SetName(val string) {
+	s.Name = val
+}
+
+// SetSlug sets the value of Slug.
+func (s *PublicCheckMerchant) SetSlug(val string) {
+	s.Slug = val
+}
+
+// SetSiteURL sets the value of SiteURL.
+func (s *PublicCheckMerchant) SetSiteURL(val string) {
+	s.SiteURL = val
+}
+
+// SetLogoURL sets the value of LogoURL.
+func (s *PublicCheckMerchant) SetLogoURL(val NilString) {
+	s.LogoURL = val
+}
+
+// SetVerificationEnabled sets the value of VerificationEnabled.
+func (s *PublicCheckMerchant) SetVerificationEnabled(val bool) {
+	s.VerificationEnabled = val
+}
+
+// SetAvailable sets the value of Available.
+func (s *PublicCheckMerchant) SetAvailable(val bool) {
+	s.Available = val
+}
+
+// SetPlatforms sets the value of Platforms.
+func (s *PublicCheckMerchant) SetPlatforms(val []FarmPlatform) {
+	s.Platforms = val
+}
+
+// SetCustomerTypes sets the value of CustomerTypes.
+func (s *PublicCheckMerchant) SetCustomerTypes(val []FarmCustomerType) {
+	s.CustomerTypes = val
+}
+
+// SetRegions sets the value of Regions.
+func (s *PublicCheckMerchant) SetRegions(val []string) {
+	s.Regions = val
+}
+
+// Ref: #/components/schemas/PublicCheckMerchantsResponse
+type PublicCheckMerchantsResponse struct {
+	Enabled bool                  `json:"enabled"`
+	Items   []PublicCheckMerchant `json:"items"`
+}
+
+// GetEnabled returns the value of Enabled.
+func (s *PublicCheckMerchantsResponse) GetEnabled() bool {
+	return s.Enabled
+}
+
+// GetItems returns the value of Items.
+func (s *PublicCheckMerchantsResponse) GetItems() []PublicCheckMerchant {
+	return s.Items
+}
+
+// SetEnabled sets the value of Enabled.
+func (s *PublicCheckMerchantsResponse) SetEnabled(val bool) {
+	s.Enabled = val
+}
+
+// SetItems sets the value of Items.
+func (s *PublicCheckMerchantsResponse) SetItems(val []PublicCheckMerchant) {
+	s.Items = val
+}
+
+func (*PublicCheckMerchantsResponse) listPublicCheckMerchantsRes() {}
+
+// Ref: #/components/schemas/PublicCheckResponse
+type PublicCheckResponse struct {
+	ID                 uuid.UUID                 `json:"id"`
+	MerchantID         uuid.UUID                 `json:"merchant_id"`
+	MerchantName       string                    `json:"merchant_name"`
+	Code               string                    `json:"code"`
+	OfferID            OptNilUUID                `json:"offer_id"`
+	IsInCatalog        bool                      `json:"is_in_catalog"`
+	Status             FarmCheckStatus           `json:"status"`
+	Cached             bool                      `json:"cached"`
+	Coalesced          bool                      `json:"coalesced"`
+	Platform           FarmPlatform              `json:"platform"`
+	CustomerType       FarmCustomerType          `json:"customer_type"`
+	Region             string                    `json:"region"`
+	Discount           OptNilPublicCheckDiscount `json:"discount"`
+	RejectReason       OptNilString              `json:"reject_reason"`
+	RawReason          OptNilString              `json:"raw_reason"`
+	InconclusiveReason OptNilString              `json:"inconclusive_reason"`
+	ConditionsNote     OptNilString              `json:"conditions_note"`
+	CreatedAt          time.Time                 `json:"created_at"`
+	StartedAt          OptNilDateTime            `json:"started_at"`
+	FinishedAt         OptNilDateTime            `json:"finished_at"`
+}
+
+// GetID returns the value of ID.
+func (s *PublicCheckResponse) GetID() uuid.UUID {
+	return s.ID
+}
+
+// GetMerchantID returns the value of MerchantID.
+func (s *PublicCheckResponse) GetMerchantID() uuid.UUID {
+	return s.MerchantID
+}
+
+// GetMerchantName returns the value of MerchantName.
+func (s *PublicCheckResponse) GetMerchantName() string {
+	return s.MerchantName
+}
+
+// GetCode returns the value of Code.
+func (s *PublicCheckResponse) GetCode() string {
+	return s.Code
+}
+
+// GetOfferID returns the value of OfferID.
+func (s *PublicCheckResponse) GetOfferID() OptNilUUID {
+	return s.OfferID
+}
+
+// GetIsInCatalog returns the value of IsInCatalog.
+func (s *PublicCheckResponse) GetIsInCatalog() bool {
+	return s.IsInCatalog
+}
+
+// GetStatus returns the value of Status.
+func (s *PublicCheckResponse) GetStatus() FarmCheckStatus {
+	return s.Status
+}
+
+// GetCached returns the value of Cached.
+func (s *PublicCheckResponse) GetCached() bool {
+	return s.Cached
+}
+
+// GetCoalesced returns the value of Coalesced.
+func (s *PublicCheckResponse) GetCoalesced() bool {
+	return s.Coalesced
+}
+
+// GetPlatform returns the value of Platform.
+func (s *PublicCheckResponse) GetPlatform() FarmPlatform {
+	return s.Platform
+}
+
+// GetCustomerType returns the value of CustomerType.
+func (s *PublicCheckResponse) GetCustomerType() FarmCustomerType {
+	return s.CustomerType
+}
+
+// GetRegion returns the value of Region.
+func (s *PublicCheckResponse) GetRegion() string {
+	return s.Region
+}
+
+// GetDiscount returns the value of Discount.
+func (s *PublicCheckResponse) GetDiscount() OptNilPublicCheckDiscount {
+	return s.Discount
+}
+
+// GetRejectReason returns the value of RejectReason.
+func (s *PublicCheckResponse) GetRejectReason() OptNilString {
+	return s.RejectReason
+}
+
+// GetRawReason returns the value of RawReason.
+func (s *PublicCheckResponse) GetRawReason() OptNilString {
+	return s.RawReason
+}
+
+// GetInconclusiveReason returns the value of InconclusiveReason.
+func (s *PublicCheckResponse) GetInconclusiveReason() OptNilString {
+	return s.InconclusiveReason
+}
+
+// GetConditionsNote returns the value of ConditionsNote.
+func (s *PublicCheckResponse) GetConditionsNote() OptNilString {
+	return s.ConditionsNote
+}
+
+// GetCreatedAt returns the value of CreatedAt.
+func (s *PublicCheckResponse) GetCreatedAt() time.Time {
+	return s.CreatedAt
+}
+
+// GetStartedAt returns the value of StartedAt.
+func (s *PublicCheckResponse) GetStartedAt() OptNilDateTime {
+	return s.StartedAt
+}
+
+// GetFinishedAt returns the value of FinishedAt.
+func (s *PublicCheckResponse) GetFinishedAt() OptNilDateTime {
+	return s.FinishedAt
+}
+
+// SetID sets the value of ID.
+func (s *PublicCheckResponse) SetID(val uuid.UUID) {
+	s.ID = val
+}
+
+// SetMerchantID sets the value of MerchantID.
+func (s *PublicCheckResponse) SetMerchantID(val uuid.UUID) {
+	s.MerchantID = val
+}
+
+// SetMerchantName sets the value of MerchantName.
+func (s *PublicCheckResponse) SetMerchantName(val string) {
+	s.MerchantName = val
+}
+
+// SetCode sets the value of Code.
+func (s *PublicCheckResponse) SetCode(val string) {
+	s.Code = val
+}
+
+// SetOfferID sets the value of OfferID.
+func (s *PublicCheckResponse) SetOfferID(val OptNilUUID) {
+	s.OfferID = val
+}
+
+// SetIsInCatalog sets the value of IsInCatalog.
+func (s *PublicCheckResponse) SetIsInCatalog(val bool) {
+	s.IsInCatalog = val
+}
+
+// SetStatus sets the value of Status.
+func (s *PublicCheckResponse) SetStatus(val FarmCheckStatus) {
+	s.Status = val
+}
+
+// SetCached sets the value of Cached.
+func (s *PublicCheckResponse) SetCached(val bool) {
+	s.Cached = val
+}
+
+// SetCoalesced sets the value of Coalesced.
+func (s *PublicCheckResponse) SetCoalesced(val bool) {
+	s.Coalesced = val
+}
+
+// SetPlatform sets the value of Platform.
+func (s *PublicCheckResponse) SetPlatform(val FarmPlatform) {
+	s.Platform = val
+}
+
+// SetCustomerType sets the value of CustomerType.
+func (s *PublicCheckResponse) SetCustomerType(val FarmCustomerType) {
+	s.CustomerType = val
+}
+
+// SetRegion sets the value of Region.
+func (s *PublicCheckResponse) SetRegion(val string) {
+	s.Region = val
+}
+
+// SetDiscount sets the value of Discount.
+func (s *PublicCheckResponse) SetDiscount(val OptNilPublicCheckDiscount) {
+	s.Discount = val
+}
+
+// SetRejectReason sets the value of RejectReason.
+func (s *PublicCheckResponse) SetRejectReason(val OptNilString) {
+	s.RejectReason = val
+}
+
+// SetRawReason sets the value of RawReason.
+func (s *PublicCheckResponse) SetRawReason(val OptNilString) {
+	s.RawReason = val
+}
+
+// SetInconclusiveReason sets the value of InconclusiveReason.
+func (s *PublicCheckResponse) SetInconclusiveReason(val OptNilString) {
+	s.InconclusiveReason = val
+}
+
+// SetConditionsNote sets the value of ConditionsNote.
+func (s *PublicCheckResponse) SetConditionsNote(val OptNilString) {
+	s.ConditionsNote = val
+}
+
+// SetCreatedAt sets the value of CreatedAt.
+func (s *PublicCheckResponse) SetCreatedAt(val time.Time) {
+	s.CreatedAt = val
+}
+
+// SetStartedAt sets the value of StartedAt.
+func (s *PublicCheckResponse) SetStartedAt(val OptNilDateTime) {
+	s.StartedAt = val
+}
+
+// SetFinishedAt sets the value of FinishedAt.
+func (s *PublicCheckResponse) SetFinishedAt(val OptNilDateTime) {
+	s.FinishedAt = val
+}
+
+func (*PublicCheckResponse) getPublicCheckRes() {}
 
 type PublishAdminSubmissionBadRequest Error
 
@@ -11140,6 +11733,7 @@ func (*TooManyRequestsHeaders) cancelAdminCheckRes()                 {}
 func (*TooManyRequestsHeaders) checkOfferDuplicateRes()              {}
 func (*TooManyRequestsHeaders) createAdminMerchantRes()              {}
 func (*TooManyRequestsHeaders) createAdminOfferRes()                 {}
+func (*TooManyRequestsHeaders) createPublicCheckRes()                {}
 func (*TooManyRequestsHeaders) createSubmissionRes()                 {}
 func (*TooManyRequestsHeaders) ensureGuestSessionRes()               {}
 func (*TooManyRequestsHeaders) getAdminCheckRes()                    {}
@@ -11149,6 +11743,7 @@ func (*TooManyRequestsHeaders) getAdminVerificationCapabilitiesRes() {}
 func (*TooManyRequestsHeaders) getMerchantRes()                      {}
 func (*TooManyRequestsHeaders) getOfferRes()                         {}
 func (*TooManyRequestsHeaders) getPromoCodeRes()                     {}
+func (*TooManyRequestsHeaders) getPublicCheckRes()                   {}
 func (*TooManyRequestsHeaders) getRecentOffersRes()                  {}
 func (*TooManyRequestsHeaders) hideMerchantRes()                     {}
 func (*TooManyRequestsHeaders) hidePromoCodeRes()                    {}
@@ -11158,6 +11753,7 @@ func (*TooManyRequestsHeaders) listMerchantOffersRes()               {}
 func (*TooManyRequestsHeaders) listMerchantsRes()                    {}
 func (*TooManyRequestsHeaders) listOffersRes()                       {}
 func (*TooManyRequestsHeaders) listPromoCodesRes()                   {}
+func (*TooManyRequestsHeaders) listPublicCheckMerchantsRes()         {}
 func (*TooManyRequestsHeaders) publishAdminSubmissionRes()           {}
 func (*TooManyRequestsHeaders) recordManualOfferCheckRes()           {}
 func (*TooManyRequestsHeaders) rejectAdminSubmissionRes()            {}
