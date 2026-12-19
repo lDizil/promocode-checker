@@ -1,0 +1,146 @@
+name: farm
+
+on:
+  pull_request:
+    paths: ['farm/**', '.github/workflows/farm.yml']
+  push:
+    branches: [main]
+    paths: ['farm/**', '.github/workflows/farm.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: farm-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: farm/go.mod
+          cache-dependency-path: farm/go.sum
+      - name: Verify Go modules
+        working-directory: farm
+        run: go mod verify
+      - name: Run golangci-lint
+        uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.15.0
+          working-directory: farm
+          args: --config=.golangci.yml
+
+  test:
+    name: Build & Test (PostgreSQL)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_DB: farm_test
+          POSTGRES_USER: promocode
+          POSTGRES_PASSWORD: ci_only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U promocode -d farm_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      FARM_DATABASE_URL: postgres://promocode:ci_only@127.0.0.1:5432/farm_test?sslmode=disable
+      FARM_TEST_DATABASE_URL: postgres://promocode:ci_only@127.0.0.1:5432/farm_test?sslmode=disable
+    defaults:
+      run:
+        working-directory: farm
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: farm/go.mod
+          cache-dependency-path: farm/go.sum
+      - name: Verify Go modules
+        run: go mod verify
+      - name: Build binaries
+        env:
+          BUILD_COMMIT: ${{ github.sha }}
+        run: |
+          BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          LDFLAGS="-s -w -X github.com/lDizil/promocode-checker/farm/internal/buildinfo.Version=ci -X github.com/lDizil/promocode-checker/farm/internal/buildinfo.Commit=${BUILD_COMMIT} -X github.com/lDizil/promocode-checker/farm/internal/buildinfo.Date=${BUILD_DATE}"
+          go build ./...
+          go build -trimpath -ldflags="${LDFLAGS}" -o bin/control-plane ./cmd/control-plane
+          go build -trimpath -ldflags="${LDFLAGS}" -o bin/migrate ./cmd/migrate
+          ./bin/control-plane --version
+          ./bin/migrate --version
+      - name: Apply and inspect migrations
+        run: |
+          ./bin/migrate up
+          ./bin/migrate status
+      - name: Run unit and PostgreSQL integration tests
+        run: go test -race -count=1 -coverpkg=./internal/... -coverprofile=coverage.out -covermode=atomic ./...
+      - name: Publish coverage summary
+        run: |
+          TOTAL="$(go tool cover -func=coverage.out | tail -n 1)"
+          echo "### Farm test coverage" >> "$GITHUB_STEP_SUMMARY"
+          echo '```text' >> "$GITHUB_STEP_SUMMARY"
+          echo "$TOTAL" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+      - name: Smoke-test control-plane binary against PostgreSQL
+        env:
+          FARM_HTTP_ADDR: 127.0.0.1:18090
+          FARM_GRPC_ADDR: 127.0.0.1:19090
+          FARM_SESSION_ENCRYPTION_KEY: 00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff
+          FARM_CONSUMER_TOKEN: ci-consumer-token-0123456789abcdef0123456789
+          FARM_ADMIN_TOKEN: ci-admin-token-0123456789abcdef0123456789abcd
+          FARM_NODE_TOKEN: ci-node-token-0123456789abcdef0123456789abcde
+        run: |
+          ./bin/control-plane &
+          CP_PID=$!
+          trap 'kill -TERM "$CP_PID" 2>/dev/null || true; wait "$CP_PID" 2>/dev/null || true' EXIT
+
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:18090/health >/dev/null 2>&1; then
+              break
+            fi
+            sleep 0.5
+          done
+
+          HEALTH="$(curl -fsS http://127.0.0.1:18090/health)"
+          echo "GET /health -> $HEALTH"
+          echo "$HEALTH" | grep -q '"status":"ok"'
+
+          READY="$(curl -fsS http://127.0.0.1:18090/ready)"
+          echo "GET /ready -> $READY"
+          echo "$READY" | grep -q '"status":"ready"'
+
+          CAPS="$(curl -fsS -H "Authorization: Bearer ${FARM_CONSUMER_TOKEN}" http://127.0.0.1:18090/internal/v1/capabilities)"
+          echo "GET /internal/v1/capabilities -> $CAPS"
+          echo "$CAPS" | grep -q '"yandex-lavka"'
+
+          kill -TERM "$CP_PID"
+          wait "$CP_PID"
+          trap - EXIT
+
+  docker:
+    name: Docker Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+      - name: Build farm Docker image
+        uses: docker/build-push-action@v7
+        with:
+          context: ./farm
+          file: ./farm/Dockerfile
+          push: false
+          build-args: |
+            VERSION=ci
+            COMMIT=${{ github.sha }}
+          cache-from: type=gha,scope=farm
+          cache-to: type=gha,mode=max,scope=farm
