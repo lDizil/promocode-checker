@@ -67,5 +67,19 @@ describe('merchant-create validation & request builder', () => {
       visible: true,
       verification_enabled: false,
     })
+
+    const withSlugDraft = {
+      ...createEmptyMerchantDraft('Яндекс Лавка'),
+      slug: '  yandex-lavka  ',
+      siteUrl: 'https://lavka.yandex.ru',
+    }
+    expect(hasCreateMerchantErrors(validateCreateMerchantDraft(withSlugDraft))).toBe(false)
+    expect(createMerchantRequestDto.parse(buildCreateMerchantRequest(withSlugDraft)).slug).toBe('yandex-lavka')
+
+    const invalidSlugDraft = {
+      ...withSlugDraft,
+      slug: 'Yandex Lavka!',
+    }
+    expect(validateCreateMerchantDraft(invalidSlugDraft).slug).toBeDefined()
   })
 })

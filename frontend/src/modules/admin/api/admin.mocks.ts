@@ -4,14 +4,19 @@ import { minorToMajor, type V1Benefit, type V1PromoCode } from '@/common/catalog
 
 import { ADMIN_KNOWN_CATEGORIES, isFreeOfferType } from '../model/admin.ts'
 import type {
+  AdminFarmCheckDiscountDto,
+  AdminFarmCheckDto,
   AdminMerchantDto,
   AdminOfferDto,
   AdminOfferPublicationStatus,
   AdminOfferSourceKind,
   AdminOfferType,
   AdminSubmissionDto,
+  AdminVerificationCapabilitiesDto,
   CreateMerchantRequestDto,
   CreateOfferRequestDto,
+  FarmCustomerType,
+  FarmPlatform,
   ManualCheckRequestDto,
   ManualCheckResponseDto,
   MerchantFaqItemDto,
@@ -21,6 +26,7 @@ import type {
   PromoCodePatchDto,
   PublishSubmissionRequestDto,
   RejectSubmissionRequestDto,
+  StartAdminFarmCheckRequestDto,
 } from './admin.dto.ts'
 
 export const DEMO_ADMIN_TOKEN = 'demo-admin-token'
@@ -53,12 +59,18 @@ interface StoredMockOffer {
   publicationStatus: AdminOfferPublicationStatus
 }
 
+interface StoredMockFarmCheck {
+  dto: AdminFarmCheckDto
+  pollCount: number
+}
+
 interface MockAdminState {
   merchants: AdminMerchantDto[]
   merchantMeta: Record<string, MerchantPublicMeta>
   promoCodes: V1PromoCode[]
   offers: StoredMockOffer[]
   submissions: AdminSubmissionDto[]
+  farmChecks: Map<string, StoredMockFarmCheck>
   nextSeq: number
 }
 
@@ -264,6 +276,7 @@ function createInitialState(): MockAdminState {
   const merchants: AdminMerchantDto[] = [
     {
       id: MOCK_ADMIN_MERCHANT_IDS.samokat,
+      slug: 'samokat',
       name: 'Самокат',
       site_url: 'https://samokat.ru',
       description: 'Доставка продуктов и товаров для дома за 15–30 минут.',
@@ -277,6 +290,7 @@ function createInitialState(): MockAdminState {
     },
     {
       id: MOCK_ADMIN_MERCHANT_IDS.yandexEda,
+      slug: 'yandex-eda',
       name: 'Яндекс Еда',
       site_url: 'https://eda.yandex.ru',
       description: 'Рестораны и магазины с доставкой по городу.',
@@ -291,6 +305,7 @@ function createInitialState(): MockAdminState {
     },
     {
       id: MOCK_ADMIN_MERCHANT_IDS.ozon,
+      slug: 'ozon',
       name: 'Ozon',
       site_url: 'https://www.ozon.ru',
       description: 'Крупный маркетплейс с промокодами на электронику и товары для дома.',
@@ -304,6 +319,7 @@ function createInitialState(): MockAdminState {
     },
     {
       id: MOCK_ADMIN_MERCHANT_IDS.wildberries,
+      slug: 'wildberries',
       name: 'Wildberries',
       site_url: 'https://www.wildberries.ru',
       visibility_status: 'visible',
@@ -783,6 +799,7 @@ function createInitialState(): MockAdminState {
     promoCodes,
     offers,
     submissions,
+    farmChecks: new Map<string, StoredMockFarmCheck>(),
     nextSeq: 200,
   }
 }
@@ -807,6 +824,65 @@ export function adminSubmissionFixtures(): AdminSubmissionDto[] {
 
 export function adminOfferFixtures(): AdminOfferDto[] {
   return createInitialState().offers.map((entry) => entry.dto)
+}
+
+export function adminVerificationCapabilitiesFixture(): AdminVerificationCapabilitiesDto {
+  return {
+    enabled: true,
+    merchants: [
+      {
+        merchant_slug: 'yandex-lavka',
+        display_name: 'Яндекс Лавка',
+        platforms: ['web', 'mobile_web'],
+        customer_types: ['all', 'new', 'existing'],
+        regions: ['RU-MOW', 'RU-SPE'],
+        available: true,
+        circuit_state: 'closed',
+        healthy_sessions: 3,
+        online_slots: 2,
+      },
+      {
+        merchant_slug: 'kuper',
+        display_name: 'Купер',
+        platforms: ['web', 'mobile_web'],
+        customer_types: ['all', 'new', 'existing'],
+        regions: ['RU-MOW'],
+        available: true,
+        circuit_state: 'closed',
+        healthy_sessions: 2,
+        online_slots: 2,
+      },
+    ],
+  }
+}
+
+function buildMockFarmDiscount(offer?: AdminOfferDto, promo?: V1PromoCode): AdminFarmCheckDiscountDto {
+  if (offer) {
+    if (offer.value.kind === 'percent' && offer.value.amount > 0) {
+      return { percent: offer.value.amount, minor: null, currency: null }
+    }
+    if (offer.value.amount > 0) {
+      return {
+        minor: Math.round(offer.value.amount * 100),
+        currency: offer.value.currency ?? 'RUB',
+        percent: null,
+      }
+    }
+  }
+  if (promo) {
+    const parsed = promo.benefit.value ? Number.parseFloat(promo.benefit.value) : 0
+    if (promo.benefit.kind === 'percent' && Number.isFinite(parsed) && parsed > 0) {
+      return { percent: parsed, minor: null, currency: null }
+    }
+    if (promo.benefit.kind === 'fixed' && Number.isFinite(parsed) && parsed > 0) {
+      return {
+        minor: Math.round(parsed * 100),
+        currency: promo.benefit.currency ?? 'RUB',
+        percent: null,
+      }
+    }
+  }
+  return { minor: 30000, currency: 'RUB', percent: null }
 }
 
 function checkAuth(request: Request, role: 'admin' | 'staff'): Response | null {
@@ -1123,6 +1199,7 @@ export const adminHandlers = [
     const verificationEnabled = body.verification_enabled ?? true
     const created: AdminMerchantDto = {
       id,
+      ...(body.slug?.trim() ? { slug: body.slug.trim() } : {}),
       name,
       site_url: siteUrl,
       ...(body.description?.trim() ? { description: body.description.trim() } : {}),
@@ -1702,6 +1779,194 @@ export const adminHandlers = [
     }
 
     return HttpResponse.json(response, { status: 201 })
+  }),
+
+  http.get('*/api/v1/admin/verification/capabilities', ({ request }) => {
+    const authError = checkAuth(request, 'staff')
+    if (authError) return authError
+    return HttpResponse.json(adminVerificationCapabilitiesFixture())
+  }),
+
+  http.post('*/api/v1/admin/offers/:id/checks/farm', async ({ request, params }) => {
+    const authError = checkAuth(request, 'staff')
+    if (authError) return authError
+
+    const offerId = String(params['id'])
+    const offerEntry = state.offers.find((o) => o.dto.id === offerId)
+    const promo = state.promoCodes.find((p) => p.id === offerId)
+    if (!offerEntry && !promo) {
+      return HttpResponse.json({ error: 'not found' }, { status: 404 })
+    }
+
+    if (offerEntry && (offerEntry.dto.type !== 'promo_code' || !offerEntry.dto.code?.trim())) {
+      return HttpResponse.json(
+        { error: 'only promo_code offers with a non-empty code can be verified' },
+        { status: 400 },
+      )
+    }
+
+    const merchantId = offerEntry?.dto.merchant_id ?? promo!.merchant_id
+    const merchant = state.merchants.find((m) => m.id === merchantId)
+    if (!merchant) {
+      return HttpResponse.json({ error: 'not found' }, { status: 404 })
+    }
+    if (merchant.visibility_status === 'archived') {
+      return HttpResponse.json({ error: 'merchant is archived' }, { status: 409 })
+    }
+    if (!merchant.effective_verification_enabled) {
+      return HttpResponse.json({ error: 'Проверка временно недоступна' }, { status: 503 })
+    }
+    const merchantSlug = merchant.slug?.trim()
+    if (!merchantSlug) {
+      return HttpResponse.json({ error: 'merchant is not configured for farm verification' }, { status: 422 })
+    }
+
+    let body: StartAdminFarmCheckRequestDto = {}
+    try {
+      const text = await request.text()
+      if (text.trim() !== '') {
+        body = JSON.parse(text) as StartAdminFarmCheckRequestDto
+      }
+    } catch {
+      return HttpResponse.json({ error: 'invalid input' }, { status: 400 })
+    }
+
+    const offerPlatform = offerEntry?.dto.conditions.platform ?? promo?.conditions.platform ?? 'web'
+    const platform: FarmPlatform = body.platform ?? (offerPlatform === 'app' ? 'app' : 'web')
+    const offerCustomerType = offerEntry?.dto.conditions.customer_type ?? promo?.conditions.customer_type ?? 'all'
+    const customerType: FarmCustomerType =
+      body.customer_type ??
+      (offerCustomerType === 'new' || offerCustomerType === 'existing' ? offerCustomerType : 'all')
+    const region = body.region?.trim() || 'RU-MOW'
+    const forceRefresh = body.force_refresh === true
+
+    const existingEntries = Array.from(state.farmChecks.values())
+    const activeMatch = existingEntries.find(
+      (entry) =>
+        entry.dto.offer_id === offerId &&
+        entry.dto.platform === platform &&
+        entry.dto.customer_type === customerType &&
+        entry.dto.region === region &&
+        (entry.dto.status === 'queued' || entry.dto.status === 'running'),
+    )
+    if (activeMatch) {
+      return HttpResponse.json({ ...activeMatch.dto, cached: false, coalesced: true }, { status: 200 })
+    }
+
+    if (!forceRefresh) {
+      const cachedMatch = existingEntries
+        .toReversed()
+        .find(
+          (entry) =>
+            entry.dto.offer_id === offerId &&
+            entry.dto.platform === platform &&
+            entry.dto.customer_type === customerType &&
+            entry.dto.region === region &&
+            (entry.dto.status === 'applied' || entry.dto.status === 'rejected'),
+        )
+      if (cachedMatch) {
+        return HttpResponse.json({ ...cachedMatch.dto, cached: true, coalesced: false }, { status: 200 })
+      }
+    }
+
+    const seq = state.nextSeq++
+    const checkId = nextUuid('4', seq)
+    const created: AdminFarmCheckDto = {
+      id: checkId,
+      offer_id: offerId,
+      merchant_slug: merchantSlug,
+      farm_job_id: `farm-job-${seq}`,
+      method: 'cart_test',
+      status: 'queued',
+      cached: false,
+      coalesced: false,
+      platform,
+      customer_type: customerType,
+      region,
+      discount: null,
+      reject_reason: null,
+      raw_reason: null,
+      inconclusive_reason: null,
+      conditions_note: null,
+      created_at: '2026-12-14T12:40:00Z',
+      started_at: null,
+      finished_at: null,
+    }
+    state.farmChecks.set(checkId, { dto: created, pollCount: 0 })
+    return HttpResponse.json(created, { status: 202 })
+  }),
+
+  http.get('*/api/v1/admin/checks/:id', ({ request, params }) => {
+    const authError = checkAuth(request, 'staff')
+    if (authError) return authError
+
+    const checkId = String(params['id'])
+    const stored = state.farmChecks.get(checkId)
+    if (!stored) {
+      return HttpResponse.json({ error: 'not found' }, { status: 404 })
+    }
+
+    if (stored.dto.status === 'queued') {
+      stored.pollCount += 1
+      stored.dto = {
+        ...stored.dto,
+        status: 'running',
+        started_at: '2026-12-14T12:40:02Z',
+      }
+    } else if (stored.dto.status === 'running') {
+      stored.pollCount += 1
+      const offerEntry = state.offers.find((o) => o.dto.id === stored.dto.offer_id)
+      const promo = state.promoCodes.find((p) => p.id === stored.dto.offer_id)
+      const merchant = state.merchants.find((m) => m.id === (offerEntry?.dto.merchant_id ?? promo?.merchant_id))
+      const discount = buildMockFarmDiscount(offerEntry?.dto, promo)
+      stored.dto = {
+        ...stored.dto,
+        status: 'applied',
+        discount,
+        conditions_note: 'Промокод успешно применился к эталонной корзине на ферме.',
+        finished_at: '2026-12-14T12:40:05Z',
+      }
+
+      if (offerEntry) {
+        const ver = offerEntry.dto.verification
+        ver.last_checked_at = '2026-12-14T12:40:05Z'
+        ver.method = 'cart_test'
+        ver.check_status = 'applied'
+        ver.check_context = {
+          customer_type: stored.dto.customer_type,
+          platform: stored.dto.platform === 'app' ? 'app' : 'web',
+        }
+        ver.success_7d += 1
+        ver.score = Math.min(99, Math.max(ver.score ?? 90, 95))
+      }
+      if (merchant) {
+        merchant.promo_check_count += 1
+      }
+    }
+
+    return HttpResponse.json(stored.dto)
+  }),
+
+  http.post('*/api/v1/admin/checks/:id/cancel', ({ request, params }) => {
+    const authError = checkAuth(request, 'staff')
+    if (authError) return authError
+
+    const checkId = String(params['id'])
+    const stored = state.farmChecks.get(checkId)
+    if (!stored) {
+      return HttpResponse.json({ error: 'not found' }, { status: 404 })
+    }
+    if (stored.dto.status !== 'queued') {
+      return HttpResponse.json({ error: 'check cannot be cancelled in its current state' }, { status: 409 })
+    }
+
+    stored.dto = {
+      ...stored.dto,
+      status: 'inconclusive',
+      inconclusive_reason: 'cancelled',
+      finished_at: '2026-12-14T12:40:01Z',
+    }
+    return HttpResponse.json(stored.dto)
   }),
 
   // Bridge «Открыть на витрине» (/m/<uuid>) in legacy mock / static-demo mode for admin UUIDs

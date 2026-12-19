@@ -8,6 +8,7 @@ import { logger } from '@/common/logger.ts'
 
 import { extractJwtCookieMaxAgeSeconds, normalizeTokenInput, parsePrincipalHint } from '../model/admin.ts'
 import {
+  adminFarmCheckDto,
   adminMerchantDto,
   adminMerchantListFilterDto,
   adminMerchantPageDto,
@@ -18,6 +19,7 @@ import {
   adminSubmissionDto,
   adminSubmissionListFilterDto,
   adminSubmissionPageDto,
+  adminVerificationCapabilitiesDto,
   createMerchantRequestDto,
   createOfferRequestDto,
   manualCheckRequestDto,
@@ -28,7 +30,9 @@ import {
   publishSubmissionResponseDto,
   rejectSubmissionRequestDto,
   staffMerchantPageDto,
+  startAdminFarmCheckRequestDto,
   type AdminActionResult,
+  type AdminFarmCheckDto,
   type AdminLoginResult,
   type AdminMerchantDto,
   type AdminMerchantPageDto,
@@ -38,6 +42,7 @@ import {
   type AdminSession,
   type AdminSubmissionDto,
   type AdminSubmissionPageDto,
+  type AdminVerificationCapabilitiesDto,
   type ManualCheckResponseDto,
   type PublishSubmissionResponseDto,
   type StaffMerchantDto,
@@ -576,4 +581,34 @@ export const recordManualOfferCheckServerFn = createServerFn({ method: 'POST' })
         body: data.body,
       },
     )
+  })
+
+export const getAdminVerificationCapabilitiesServerFn = createServerFn({ method: 'GET' }).handler(
+  async (): Promise<AdminActionResult<AdminVerificationCapabilitiesDto>> => {
+    return requestAdminJson('/api/v1/admin/verification/capabilities', adminVerificationCapabilitiesDto)
+  },
+)
+
+export const startAdminFarmCheckServerFn = createServerFn({ method: 'POST' })
+  .validator(z.object({ offerId: v1UuidSchema, body: startAdminFarmCheckRequestDto }))
+  .handler(async ({ data }): Promise<AdminActionResult<AdminFarmCheckDto>> => {
+    return requestAdminJson(`/api/v1/admin/offers/${encodeURIComponent(data.offerId)}/checks/farm`, adminFarmCheckDto, {
+      method: 'POST',
+      body: data.body,
+    })
+  })
+
+export const getAdminFarmCheckServerFn = createServerFn({ method: 'GET' })
+  .validator(z.object({ checkId: v1UuidSchema, refresh: z.boolean().optional() }))
+  .handler(async ({ data }): Promise<AdminActionResult<AdminFarmCheckDto>> => {
+    const query = data.refresh === false ? '' : '?refresh=true'
+    return requestAdminJson(`/api/v1/admin/checks/${encodeURIComponent(data.checkId)}${query}`, adminFarmCheckDto)
+  })
+
+export const cancelAdminFarmCheckServerFn = createServerFn({ method: 'POST' })
+  .validator(z.object({ checkId: v1UuidSchema }))
+  .handler(async ({ data }): Promise<AdminActionResult<AdminFarmCheckDto>> => {
+    return requestAdminJson(`/api/v1/admin/checks/${encodeURIComponent(data.checkId)}/cancel`, adminFarmCheckDto, {
+      method: 'POST',
+    })
   })

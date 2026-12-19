@@ -4,8 +4,10 @@ import { createQueryKeys } from '@/common/query-keys.ts'
 import { toast } from '@/common/ui/Toast/index.ts'
 
 import { toAdminMerchant } from '../model/admin.ts'
+import { isFarmCheckDecisive } from '../model/farm-check.ts'
 import {
   archiveAdminMerchant,
+  cancelAdminFarmCheck,
   createAdminMerchant,
   createAdminOffer,
   hideAdminPromoCode,
@@ -16,11 +18,13 @@ import {
   rejectAdminSubmission,
   setAdminMerchantVerification,
   setAdminMerchantVisibility,
+  startAdminFarmCheck,
   updateAdminMerchant,
   updateAdminPromoCode,
 } from './admin.api.ts'
 import {
   isAdminApiError,
+  type AdminFarmCheckDto,
   type AdminMerchantDto,
   type AdminMerchantPageDto,
   type AdminSession,
@@ -32,6 +36,7 @@ import {
   type PublishSubmissionRequestDto,
   type RejectSubmissionRequestDto,
   type StaffMerchantDto,
+  type StartAdminFarmCheckRequestDto,
 } from './admin.dto.ts'
 import { adminQueries } from './admin.queries.ts'
 
@@ -57,6 +62,7 @@ function handleAdminMutationError(
       void queryClient.invalidateQueries({ queryKey: adminQueries.merchantsRoot() })
       void queryClient.invalidateQueries({ queryKey: adminQueries.submissionsRoot() })
       void queryClient.invalidateQueries({ queryKey: adminQueries.offersRoot() })
+      void queryClient.invalidateQueries({ queryKey: adminQueries.verificationCapabilitiesRoot() })
       toast.error('Сессия истекла — войдите снова')
       return
     }
@@ -106,6 +112,7 @@ export function useAdminLogin() {
         void queryClient.invalidateQueries({ queryKey: adminQueries.submissionsRoot() })
         void queryClient.invalidateQueries({ queryKey: adminQueries.offersRoot() })
         void queryClient.invalidateQueries({ queryKey: adminQueries.staffMerchantsRoot() })
+        void queryClient.invalidateQueries({ queryKey: adminQueries.verificationCapabilitiesRoot() })
       }
     },
   })
@@ -124,6 +131,8 @@ export function useAdminLogout() {
       queryClient.removeQueries({ queryKey: adminQueries.submissionsRoot() })
       queryClient.removeQueries({ queryKey: adminQueries.offersRoot() })
       queryClient.removeQueries({ queryKey: adminQueries.staffMerchantsRoot() })
+      queryClient.removeQueries({ queryKey: adminQueries.verificationCapabilitiesRoot() })
+      queryClient.removeQueries({ queryKey: adminQueries.farmCheckRoot() })
       toast.info('Вы вышли из админки')
     },
     onError: () => {
@@ -384,6 +393,57 @@ export function useRecordManualCheck(merchantId?: string) {
         error,
         'Не удалось сохранить ручную проверку',
         'Операция недоступна: магазин находится в архиве',
+      )
+    },
+  })
+}
+
+export function invalidateAfterFarmCheckOutcome(queryClient: QueryClient, merchantId?: string): void {
+  void queryClient.invalidateQueries({ queryKey: adminQueries.offersRoot() })
+  void queryClient.invalidateQueries({ queryKey: adminQueries.merchantPromoCodesRoot() })
+  if (merchantId) {
+    void queryClient.invalidateQueries({ queryKey: adminQueries.merchant(merchantId).queryKey })
+  }
+  void queryClient.invalidateQueries({ queryKey: adminQueries.merchantsRoot() })
+  invalidatePublicCatalog(queryClient)
+}
+
+export function useStartAdminFarmCheck(merchantId?: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ offerId, body }: { offerId: string; body: StartAdminFarmCheckRequestDto }) =>
+      startAdminFarmCheck(offerId, body),
+    onSuccess: (result) => {
+      queryClient.setQueryData<AdminFarmCheckDto>(adminQueries.farmCheck(result.id).queryKey, result)
+      if (isFarmCheckDecisive(result.status)) {
+        invalidateAfterFarmCheckOutcome(queryClient, merchantId)
+      }
+    },
+    onError: (error) => {
+      handleAdminMutationError(
+        queryClient,
+        error,
+        'Не удалось запустить проверку на ферме',
+        isAdminApiError(error) ? error.serverMessage : 'Операция недоступна для этого промокода',
+      )
+    },
+  })
+}
+
+export function useCancelAdminFarmCheck() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (checkId: string) => cancelAdminFarmCheck(checkId),
+    onSuccess: (result) => {
+      queryClient.setQueryData<AdminFarmCheckDto>(adminQueries.farmCheck(result.id).queryKey, result)
+      toast.info('Проверка на ферме отменена')
+    },
+    onError: (error) => {
+      handleAdminMutationError(
+        queryClient,
+        error,
+        'Не удалось отменить проверку',
+        isAdminApiError(error) ? error.serverMessage : 'Проверку нельзя отменить в текущем состоянии',
       )
     },
   })

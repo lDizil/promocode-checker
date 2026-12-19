@@ -2,6 +2,7 @@ import type { CreateMerchantRequestDto, MerchantFaqItemDto } from '../api/admin.
 import { isValidHttpUrl } from './merchant-patch.ts'
 
 const MAX_NAME_LEN = 200
+const MAX_SLUG_LEN = 100
 const MAX_URL_LEN = 2048
 const MAX_DESCRIPTION_LEN = 4000
 const MAX_CATEGORY_LEN = 64
@@ -12,6 +13,7 @@ const MAX_FAQ_QUESTION_LEN = 300
 const MAX_FAQ_ANSWER_LEN = 2000
 
 const RELATIVE_LOGO_RE = /^\/[a-zA-Z0-9/._-]+$/
+const MERCHANT_SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 
 export interface CreateMerchantFaqDraft {
   id: string
@@ -21,6 +23,7 @@ export interface CreateMerchantFaqDraft {
 
 export interface CreateMerchantDraft {
   name: string
+  slug: string
   siteUrl: string
   description: string
   category: string
@@ -34,6 +37,7 @@ export interface CreateMerchantDraft {
 
 export interface CreateMerchantErrors {
   name?: string
+  slug?: string
   siteUrl?: string
   description?: string
   category?: string
@@ -58,6 +62,7 @@ export function isValidMerchantLogoUrl(raw: string): boolean {
 export function createEmptyMerchantDraft(prefillName = ''): CreateMerchantDraft {
   return {
     name: prefillName.trim(),
+    slug: '',
     siteUrl: '',
     description: '',
     category: 'food',
@@ -85,6 +90,13 @@ export function validateCreateMerchantDraft(draft: CreateMerchantDraft): CreateM
     errors.name = 'Укажите название магазина'
   } else if (draft.name.includes('\0') || runeLength(draft.name) > MAX_NAME_LEN) {
     errors.name = `Название не должно превышать ${MAX_NAME_LEN} символов`
+  }
+
+  const trimmedSlug = draft.slug.trim()
+  if (trimmedSlug !== '') {
+    if (draft.slug.includes('\0') || runeLength(trimmedSlug) > MAX_SLUG_LEN || !MERCHANT_SLUG_RE.test(trimmedSlug)) {
+      errors.slug = 'Slug может содержать только строчные латинские буквы, цифры и дефисы (до 100 символов)'
+    }
   }
 
   const trimmedSite = draft.siteUrl.trim()
@@ -150,6 +162,7 @@ export function hasCreateMerchantErrors(errors: CreateMerchantErrors): boolean {
 }
 
 export function buildCreateMerchantRequest(draft: CreateMerchantDraft): CreateMerchantRequestDto {
+  const slug = draft.slug.trim()
   const description = draft.description.trim()
   const category = draft.category.trim()
   const logoUrl = draft.logoUrl.trim()
@@ -164,6 +177,7 @@ export function buildCreateMerchantRequest(draft: CreateMerchantDraft): CreateMe
   return {
     name: draft.name.trim(),
     site_url: draft.siteUrl.trim(),
+    ...(slug !== '' ? { slug } : {}),
     ...(description !== '' ? { description } : {}),
     ...(category !== '' ? { category } : {}),
     ...(logoUrl !== '' ? { logo_url: logoUrl } : {}),
