@@ -38,6 +38,16 @@ export const scenarios: Scenario[] = [
   { name: 'merchant', path: '/m/samokat' },
   { name: 'offer', path: '/m/samokat/o/o1' },
   { name: 'submit', path: '/submit' },
+  { name: 'check', path: '/check' },
+  {
+    name: 'check-applied',
+    path: '/check',
+    steps: async (page) => {
+      await page.getByLabel('Промокод').fill('CACHED300')
+      await page.getByRole('button', { name: 'Проверить код' }).click()
+      await page.getByText('Применился').waitFor()
+    },
+  },
   { name: 'verification', path: '/about/verification' },
   { name: 'not-found', path: '/m/unknown-shop' },
   {

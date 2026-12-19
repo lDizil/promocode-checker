@@ -6,8 +6,13 @@ import { merchantQueries } from '@/modules/merchant/index.ts'
 import { SubmitPage } from '@/pages/submit.tsx'
 
 export const Route = createFileRoute('/submit')({
-  // `/submit?m=samokat` pre-fills the merchant (DESIGN_SPEC 4.9).
-  validateSearch: z.object({ m: z.string().optional().catch(undefined) }),
+  // `/submit?m=samokat` (or `?merchant=...&code=...&value=...`) pre-fills the form (DESIGN_SPEC 4.9 / BR-828).
+  validateSearch: z.object({
+    m: z.string().optional().catch(undefined),
+    merchant: z.string().optional().catch(undefined),
+    code: z.string().optional().catch(undefined),
+    value: z.string().optional().catch(undefined),
+  }),
   loader: async ({ context: { queryClient } }) => {
     if (!apiFeatures.submissions) return
     await queryClient.ensureQueryData(merchantQueries.list())
@@ -25,6 +30,6 @@ export const Route = createFileRoute('/submit')({
 })
 
 function SubmitRoute() {
-  const { m } = Route.useSearch()
-  return <SubmitPage prefillMerchantSlug={m} />
+  const { m, merchant, code, value } = Route.useSearch()
+  return <SubmitPage prefillMerchantSlug={m ?? merchant} prefillCode={code} prefillValue={value} />
 }

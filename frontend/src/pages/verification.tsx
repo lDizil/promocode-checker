@@ -1,4 +1,8 @@
+import { Link } from '@tanstack/react-router'
+
 import { AnchorNav, type AnchorNavItem } from '@/common/ui/AnchorNav/index.ts'
+import { Button } from '@/common/ui/Button/index.ts'
+import { GotchaNote } from '@/common/ui/GotchaNote/index.ts'
 import { Icon, icons } from '@/common/ui/Icon/index.ts'
 import { KeyValueGrid, type KeyValueItem } from '@/common/ui/KeyValueGrid/index.ts'
 import { SectionHeader } from '@/common/ui/SectionHeader/index.ts'
@@ -19,20 +23,23 @@ const ANCHOR_IDS = ANCHOR_ITEMS.map((item) => item.id)
 
 const HOW_STEPS: StepListItem[] = [
   {
-    title: 'Берём коды',
-    description: 'У партнёрских сетей, с сайтов магазинов и от пользователей',
+    title: 'Собираем коды',
+    description:
+      'Из открытых официальных каналов и страниц магазинов, пользовательских заявок после модерации, а также партнёрских фидов',
     state: 'done',
     icon: icons.Plus,
   },
   {
-    title: 'Проверяем',
-    description: 'Статус у партнёра, отзывы за 7 дней, дату окончания',
+    title: 'Проверяем в корзине и по отзывам',
+    description:
+      'Автоматически тестируем промокод в реальной корзине магазина (Checker Farm — без оплаты и привязки карт, с обязательной очисткой корзины), дополняем ручной проверкой редакции и отзывами пользователей за 7 дней',
     state: 'done',
     icon: icons.ShieldCheck,
   },
   {
-    title: 'Считаем шанс',
-    description: 'Показываем шанс сработать и все условия рядом с кодом',
+    title: 'Считаем шанс и показываем честный статус',
+    description:
+      'Показываем шанс сработать и условия рядом с кодом. Если помешала капча или сбой магазина, честно пишем «Не удалось проверить» — это не снижает шанс и не затирает прошлый подтверждённый результат',
     state: 'current',
     icon: icons.Check,
   },
@@ -48,31 +55,31 @@ const SCORE_LEVELS: readonly {
     level: 'high',
     score: 86,
     range: '70–100',
-    description: 'Сработал у большинства за 7 дней. Обычно можно просто копировать',
+    description: 'Подтверждён проверкой в корзине или сработал у большинства за 7 дней. Обычно можно просто копировать',
   },
   {
     level: 'medium',
     score: 58,
     range: '40–69',
-    description: 'Срабатывает через раз — прочитайте условия',
+    description: 'Срабатывает через раз или давно не обновлялся — перед заказом прочитайте условия',
   },
   {
     level: 'low',
     range: '0–39',
-    description: 'Много жалоб. Пробуйте на свой риск',
+    description: 'Много жалоб за 7 дней или условия не прошли проверку. Пробуйте на свой риск',
   },
   {
     level: 'unknown',
     range: 'Нет данных',
-    description: 'Код новый, отзывов ещё нет',
+    description: 'Код новый или пока не удалось проверить — отзывов и подтверждённых проверок ещё нет',
   },
 ]
 
 const DONT_ITEMS: readonly string[] = [
-  'Не публикуем персональные и одноразовые коды',
-  'Не читаем закрытые каналы без согласия владельца',
-  'Не прячем коды за кнопками и не размываем их',
-  'Не пишем «100% рабочий»',
+  'Не оформляем заказы, не привязываем карты и не доходим до оплаты при проверке в корзине',
+  'Не проверяем и не публикуем персональные и одноразовые коды — они сгорят у владельца',
+  'Не читаем закрытые каналы и чаты без согласия владельца',
+  'Не прячем коды за кнопками, не размываем их и не пишем «100% рабочий»',
 ]
 
 const ADVERTISING_ITEMS: KeyValueItem[] = [
@@ -91,8 +98,17 @@ export function VerificationPage() {
       <header className={styles.intro}>
         <h1 className="text-h1">Как мы проверяем коды</h1>
         <p className={`${styles.subtitle} text-body`}>
-          Показываем, откуда код, когда его проверили и сколько раз он сработал. Без «100% рабочих» обещаний.
+          Показываем, откуда код, когда его проверили в реальной корзине и сколько раз он сработал. Без «100% рабочих»
+          обещаний.
         </p>
+        <div className={styles.introActions}>
+          <Button variant="primary" size="md" icon={icons.Zap} render={<Link to="/check" />}>
+            Проверить свой промокод
+          </Button>
+          <Button variant="secondary" size="md" render={<Link to="/submit" />}>
+            Прислать код в каталог
+          </Button>
+        </div>
       </header>
 
       <div className={styles.columns}>
@@ -119,6 +135,10 @@ export function VerificationPage() {
                 </li>
               ))}
             </ul>
+            <GotchaNote tone="neutral" icon={icons.Info} showTitle={false} className={styles.inconclusiveNote}>
+              Статус «Не удалось проверить» означает временный сбой магазина или капчу — он не снижает шанс сработать и
+              не затирает прошлый подтверждённый результат.
+            </GotchaNote>
           </section>
 
           <section id="dont" aria-labelledby="dont-title" className={styles.section}>

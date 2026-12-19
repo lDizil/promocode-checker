@@ -11,6 +11,7 @@ interface FooterLink {
 }
 
 const LINKS: readonly FooterLink[] = [
+  { label: 'Проверить код', to: '/check' },
   { label: 'Как мы проверяем', to: '/about/verification' },
   { label: 'Реклама и партнёры', to: '/about/verification', hash: 'advertising' },
   ...(apiFeatures.submissions ? [{ label: 'Прислать код', to: '/submit' }] : []),

@@ -57,6 +57,7 @@ export const Mobile = meta.story({
     await expect(dialog).toBeVisible()
     await expect(within(dialog).getByRole('link', { name: 'Главная' })).toBeVisible()
     await expect(within(dialog).getByRole('link', { name: 'Каталог' })).toBeVisible()
+    await expect(within(dialog).getByRole('link', { name: 'Проверить код' })).toBeVisible()
     await expect(within(dialog).getByRole('link', { name: 'Как мы проверяем' })).toBeVisible()
   },
 })
