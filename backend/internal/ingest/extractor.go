@@ -49,8 +49,9 @@ var (
 	}
 
 	codeTokenPattern   = regexp.MustCompile(`^[A-Za-zА-Яа-яЁё0-9][A-Za-zА-Яа-яЁё0-9_-]{2,31}$`)
-	codeTriggerPattern = regexp.MustCompile(`(?i)(?:промокод(?:у|ом|а)?|промо-код(?:у|ом|а)?|по\s+коду|код\s+скидки|code)\s*(?:[:—–-]\s*|[«"'\x60])?([A-Za-zА-Яа-яЁё0-9][A-Za-zА-Яа-яЁё0-9_-]{2,31})[»"'\x60]?`)
-	promoContextCuePat = regexp.MustCompile(`(?i)(?:промокод|промо-код|скидк|купон|акци|доставк|заказ|выгод|promo|code)`)
+	codeTriggerPattern = regexp.MustCompile(`(?i)(?:(?:промокод(?:у|ом|а)?|промо-код(?:у|ом|а)?|промик(?:у|ом|а)?|по\s+коду|код\s+скидки|code)\s*(?:[:—–-]\s*|[«"'\x60])?|(?:промокоды|промо-коды|промики)\s*[:—–-]\s*[«"'\x60]?)([A-Za-zА-Яа-яЁё0-9][A-Za-zА-Яа-яЁё0-9_-]{2,31})[»"'\x60]?`)
+	lineBulletCodePat  = regexp.MustCompile(`^(?:[^A-Za-zА-Яа-яЁё0-9\n]{0,8})([A-Z0-9][A-Z0-9_-]{3,31})\s+[—–-]\s+(?i:[сc]кидк|бесплатн|выгод|\d[\d \x{00a0}]{0,9}(?:[.,]\d{1,2})?\s*(?:%|₽|руб(?:\.|лей|ля)?|р(?:$|[^\p{L}\p{N}_])))`)
+	promoContextCuePat = regexp.MustCompile(`(?i)(?:промокод|промо-код|промик|скидк|cкидк|купон|акци|доставк|заказ|выгод|promo|code)`)
 
 	codeStopWords = map[string]struct{}{
 		"тут": {}, "здесь": {}, "ниже": {}, "выше": {}, "ссылке": {}, "ссылка": {},
@@ -66,21 +67,22 @@ var (
 		"для": {}, "при": {}, "без": {}, "или": {}, "все": {}, "это": {}, "что": {}, "как": {},
 	}
 
-	minOrderPattern  = regexp.MustCompile(`(?i)(?:^|[^\p{L}\p{N}_])(?:(?:при\s+заказе|на\s+заказ(?:ы)?|заказ(?:а|е|ов)?|корзин[аеуы]|покупк[аеиу]|мин(?:имальн\p{L}*)?\s+сумм\p{L}*|чек\p{L}*)\s+)?от\s+(\d[\d \x{00a0}]{1,9}(?:[.,]\d{1,2})?)\s*(?:₽|руб(?:\.|лей|ля)?|р(?:$|[^\p{L}\p{N}_]))`)
-	percentPattern   = regexp.MustCompile(`(?i)(?:скидк[аеиу]|выгод[аеиу]|кешб[эе]к|−|-)?\s*(\d{1,3}(?:[.,]\d{1,2})?)\s*%`)
-	fixedMoneyCuePat = regexp.MustCompile(`(?i)(?:^|[^\p{L}\p{N}_])(?:скидк[аеиу]|выгод[аеиу]|минус|−|-|экономия|промокод[^.\n]{0,40}?\sна)\s*(\d[\d \x{00a0}]{1,9}(?:[.,]\d{1,2})?)\s*(?:₽|руб(?:\.|лей|ля)?|р(?:$|[^\p{L}\p{N}_]))`)
-	freeShippingPat  = regexp.MustCompile(`(?i)бесплатн\p{L}+\s+доставк\p{L}*`)
+	minOrderPattern   = regexp.MustCompile(`(?i)(?:^|[^\p{L}\p{N}_])(?:(?:при\s+заказе|при\s+покупке|на\s+заказ(?:ы)?|заказ(?:а|е|ов)?|корзин[аеуы]|покупк[аеиу]|мин(?:имальн\p{L}*)?\s+сумм\p{L}*|чек\p{L}*)\s+)?от\s+(\d[\d \x{00a0}]{1,9}(?:[.,]\d{1,2})?)\s*(?:₽|руб(?:\.|лей|ля)?|р(?:$|[^\p{L}\p{N}_]))`)
+	maxDiscountCapPat = regexp.MustCompile(`(?i)(?:^|[^\p{L}\p{N}_])(?:макс(?:имальн\p{L}*)?\.?\s*(?:сумм\p{L}*\s*)?(?:[сc]кидк\p{L}*\s*)?(?:по\s+\p{L}+\s*)?(?:[:—–-]\s*)?|не\s+более\s+)\d[\d \x{00a0}]{0,9}(?:[.,]\d{1,2})?\s*(?:₽|руб(?:\.|лей|ля)?|р(?:$|[^\p{L}\p{N}_]))`)
+	percentPattern    = regexp.MustCompile(`(?i)(?:[сc]кидк[аеиу]|выгод[аеиу]|кешб[эе]к|−|-)?\s*(\d{1,3}(?:[.,]\d{1,2})?)\s*%`)
+	fixedMoneyCuePat  = regexp.MustCompile(`(?i)(?:^|[^\p{L}\p{N}_])(?:[сc]кидк[аеиу]|выгод[аеиу]|минус|−|—|–|-|экономия|промокод[^.\n]{0,40}?\sна)\s*(\d[\d \x{00a0}]{1,9}(?:[.,]\d{1,2})?)\s*(?:₽|руб(?:\.|лей|ля)?|р(?:$|[^\p{L}\p{N}_]))`)
+	freeShippingPat   = regexp.MustCompile(`(?i)бесплатн\p{L}+\s+доставк\p{L}*`)
 
-	customerNewPat      = regexp.MustCompile(`(?i)(?:на\s+первый\s+заказ|первый\s+заказ|первого\s+заказа|новым\s+(?:клиентам|пользователям|покупателям)|новичкам|для\s+новых)`)
+	customerNewPat      = regexp.MustCompile(`(?i)(?:на\s+перв(?:ый|ые)\s+(?:\d+\s+)?заказ|перв(?:ый|ые)\s+(?:\d+\s+)?заказ|первого\s+заказа|новым\s+(?:клиентам|пользователям|покупателям)|новичкам|для\s+новых)`)
 	customerExistingPat = regexp.MustCompile(`(?i)(?:на\s+повторный\s+заказ|повторн(?:ый|ые|ых)\s+заказ|действующим\s+(?:клиентам|пользователям)|существующим\s+(?:клиентам|пользователям)|для\s+всех\s+старых)`)
-	customerAllPat      = regexp.MustCompile(`(?i)(?:на\s+любой\s+заказ|для\s+всех\s+(?:клиентов|пользователей|покупателей)|первый\s+и\s+повторный)`)
+	customerAllPat      = regexp.MustCompile(`(?i)(?:на\s+(?:один\s+)?любой\s+заказ|для\s+всех\s+(?:клиентов|пользователей|покупателей)|первый\s+и\s+повторный)`)
 
 	platformAppPat  = regexp.MustCompile(`(?i)(?:только\s+в\s+(?:мобильном\s+)?приложении|в\s+мобильном\s+приложении|в\s+приложении\s+(?:на|для)\s+(?:iphone|ios|android)|app[- ]only|в\s+app\s+store|в\s+google\s+play)`)
 	platformWebPat  = regexp.MustCompile(`(?i)(?:только\s+на\s+сайте|на\s+веб[- ]сайте|в\s+веб[- ]версии|на\s+сайте)`)
-	platformBothPat = regexp.MustCompile(`(?i)(?:на\s+сайте\s+и\s+в\s+приложении|в\s+приложении\s+и\s+на\s+сайте)`)
+	platformBothPat = regexp.MustCompile(`(?i)(?:на\s+сайте\s+(?:и|или)\s+в\s+приложении|в\s+приложении\s+(?:и|или)\s+на\s+сайте)`)
 
-	numericDatePat = regexp.MustCompile(`(?i)(?:^|[^\p{L}\p{N}_])(?:до|по)\s+(\d{1,2})\.(\d{1,2})(?:\.(\d{2,4}))?(?:\s+включительно)?`)
-	russianDatePat = regexp.MustCompile(`(?i)(?:^|[^\p{L}\p{N}_])(?:до|по)\s+(\d{1,2})\s+(января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря)(?:\s+(\d{4}))?(?:\s*г(?:\.|ода)?)?`)
+	numericDatePat = regexp.MustCompile(`(?i)(?:^|[^\p{L}\p{N}_])(?:до|по|только)\s+(\d{1,2})\.(\d{1,2})(?:\.(\d{2,4}))?(?:\s+включительно)?`)
+	russianDatePat = regexp.MustCompile(`(?i)(?:^|[^\p{L}\p{N}_])(?:до|по|только)\s+(\d{1,2})\s+(января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря)(?:\s+(\d{4}))?(?:\s*г(?:\.|ода)?)?`)
 
 	ruMonths = map[string]time.Month{
 		"января":   time.January,
@@ -145,7 +147,7 @@ func (e *Extractor) Extract(item RawItem) ExtractResult {
 			continue
 		}
 
-		offer, buildErr := buildNormalizedOffer(item, code, ctxText, fullText, len(codes) > 1, merchant)
+		offer, buildErr := buildNormalizedOffer(item, code, ctxText, fullText, codes, merchant)
 		if buildErr != nil {
 			res.SkippedInvalid++
 			continue
@@ -164,12 +166,55 @@ func IsPersonalOrOneTimeText(text string) bool {
 	return false
 }
 
+type scopedConditions struct {
+	customerType string
+	platform     string
+	validUntil   *time.Time
+}
+
+func extractScopedConditions(ctxText, fullText, code string, allCodes []string, refTime time.Time) scopedConditions {
+	multiCode := len(allCodes) > 1
+	customerType := extractCustomerType(ctxText)
+	if customerType == conditionUnknown {
+		if multiCode {
+			customerType = extractPrecedingSectionCustomerType(fullText, code, allCodes)
+		} else {
+			customerType = extractCustomerType(fullText)
+		}
+	}
+
+	platform := extractPlatform(ctxText)
+	if platform == conditionUnknown {
+		if multiCode {
+			platform = extractPrecedingSectionPlatform(fullText, code, allCodes)
+		} else {
+			platform = extractPlatform(fullText)
+		}
+	}
+
+	validUntil := extractValidUntil(ctxText, refTime)
+	if validUntil == nil {
+		if multiCode {
+			validUntil = extractPrecedingSectionValidUntil(fullText, code, allCodes, refTime)
+		} else {
+			validUntil = extractValidUntil(fullText, refTime)
+		}
+	}
+
+	return scopedConditions{
+		customerType: customerType,
+		platform:     platform,
+		validUntil:   validUntil,
+	}
+}
+
 func buildNormalizedOffer(
 	item RawItem,
 	code, ctxText, fullText string,
-	multiCode bool,
+	allCodes []string,
 	merchant ResolvedMerchant,
 ) (NormalizedOffer, error) {
+	multiCode := len(allCodes) > 1
 	benefit := extractBenefit(ctxText)
 	if benefit.Kind == nil && !multiCode {
 		benefit = extractBenefit(fullText)
@@ -180,24 +225,14 @@ func buildNormalizedOffer(
 		minOrderMinor, minOrderCurrency = extractMinOrder(fullText)
 	}
 
-	customerType := extractCustomerType(ctxText)
-	if customerType == conditionUnknown {
-		customerType = extractCustomerType(fullText)
-	}
-
-	platform := extractPlatform(ctxText)
-	if platform == conditionUnknown {
-		platform = extractPlatform(fullText)
-	}
-
 	refTime := item.SeenAt
 	if item.PublishedAt != nil && !item.PublishedAt.IsZero() {
 		refTime = *item.PublishedAt
 	}
-	validUntil := extractValidUntil(ctxText, refTime)
-	if validUntil == nil {
-		validUntil = extractValidUntil(fullText, refTime)
-	}
+	scoped := extractScopedConditions(ctxText, fullText, code, allCodes, refTime)
+	customerType := scoped.customerType
+	platform := scoped.platform
+	validUntil := scoped.validUntil
 
 	category := chooseCategory(merchant.Category, item.Defaults.DefaultCategory)
 	sourceURL := sanitizeOptionalHTTPURL(item.URL)
@@ -292,7 +327,28 @@ func extractPromoCodes(text string, hints []string, adapter AdapterKind) []strin
 			addCode(m[1])
 		}
 	}
+
+	if promoContextCuePat.MatchString(text) {
+		for line := range strings.SplitSeq(text, "\n") {
+			trimmedLine := strings.TrimSpace(line)
+			if m := lineBulletCodePat.FindStringSubmatch(trimmedLine); len(m) > 1 && isLikelyStructuredLineCode(m[1]) {
+				addCode(m[1])
+			}
+		}
+	}
 	return codes
+}
+
+func isLikelyStructuredLineCode(candidate string) bool {
+	if len(candidate) >= 6 {
+		return true
+	}
+	for i := range len(candidate) {
+		if candidate[i] >= '0' && candidate[i] <= '9' {
+			return true
+		}
+	}
+	return false
 }
 
 func isValidPromoCode(candidate string) bool {
@@ -310,19 +366,42 @@ func isValidPromoCode(candidate string) bool {
 		return false
 	}
 
-	hasLetter := false
-	hasUpperOrDigit := false
+	stats := classifyCodeRunes(candidate)
+	if !stats.hasLetter || (stats.upperCount == 0 && !stats.hasDigit) {
+		return false
+	}
+	// Reject ordinary Title-Case prose words (e.g. "Сервиса", "Подарки") without digits.
+	if !stats.hasDigit && stats.upperCount == 1 && stats.lowerCount > 0 {
+		first, _ := utf8.DecodeRuneInString(candidate)
+		return !unicode.IsUpper(first)
+	}
+	return true
+}
+
+type codeRuneStats struct {
+	hasLetter  bool
+	hasDigit   bool
+	upperCount int
+	lowerCount int
+}
+
+func classifyCodeRunes(candidate string) codeRuneStats {
+	var stats codeRuneStats
 	for _, r := range candidate {
-		if unicode.IsLetter(r) {
-			hasLetter = true
-			if unicode.IsUpper(r) {
-				hasUpperOrDigit = true
-			}
-		} else if unicode.IsDigit(r) {
-			hasUpperOrDigit = true
+		switch {
+		case unicode.IsUpper(r):
+			stats.hasLetter = true
+			stats.upperCount++
+		case unicode.IsLower(r):
+			stats.hasLetter = true
+			stats.lowerCount++
+		case unicode.IsLetter(r):
+			stats.hasLetter = true
+		case unicode.IsDigit(r):
+			stats.hasDigit = true
 		}
 	}
-	return hasLetter && hasUpperOrDigit
+	return stats
 }
 
 func extractCodeContext(fullText, code string) string {
@@ -367,7 +446,7 @@ func extractBenefit(text string) ExtractedBenefit {
 		return ExtractedBenefit{Kind: &k}
 	}
 
-	cleaned := minOrderPattern.ReplaceAllString(text, " ")
+	cleaned := maxDiscountCapPat.ReplaceAllString(minOrderPattern.ReplaceAllString(text, " "), " ")
 
 	if m := percentPattern.FindStringSubmatch(cleaned); len(m) > 1 {
 		if numStr, ok := parsePositiveDecimal(m[1]); ok {
@@ -391,6 +470,67 @@ func extractBenefit(text string) ExtractedBenefit {
 		return ExtractedBenefit{Kind: &k}
 	}
 	return ExtractedBenefit{}
+}
+
+func extractPrecedingSectionCustomerType(fullText, code string, allCodes []string) string {
+	for _, line := range precedingSectionLines(fullText, code, allCodes) {
+		if ct := extractCustomerType(line); ct != conditionUnknown {
+			return ct
+		}
+	}
+	return conditionUnknown
+}
+
+func extractPrecedingSectionPlatform(fullText, code string, allCodes []string) string {
+	for _, line := range precedingSectionLines(fullText, code, allCodes) {
+		if p := extractPlatform(line); p != conditionUnknown {
+			return p
+		}
+	}
+	return conditionUnknown
+}
+
+func extractPrecedingSectionValidUntil(fullText, code string, allCodes []string, refTime time.Time) *time.Time {
+	for _, line := range precedingSectionLines(fullText, code, allCodes) {
+		if dt := extractValidUntil(line, refTime); dt != nil {
+			return dt
+		}
+	}
+	return nil
+}
+
+// precedingSectionLines returns non-code lines before the code's line (closest first)
+// so multi-code posts inherit section headers without leaking conditions from sibling codes.
+func precedingSectionLines(fullText, code string, allCodes []string) []string {
+	lines := strings.Split(fullText, "\n")
+	codeLineIdx := -1
+	for i, line := range lines {
+		if strings.Contains(line, code) {
+			codeLineIdx = i
+			break
+		}
+	}
+	if codeLineIdx <= 0 {
+		return nil
+	}
+	out := make([]string, 0, codeLineIdx)
+	for i := codeLineIdx - 1; i >= 0; i-- {
+		trimmed := strings.TrimSpace(lines[i])
+		if trimmed == "" || lineContainsAnyCode(trimmed, allCodes) {
+			continue
+		}
+		out = append(out, trimmed)
+	}
+	return out
+}
+
+func lineContainsAnyCode(line string, codes []string) bool {
+	for _, code := range codes {
+		if code != "" && strings.Contains(line, code) {
+			return true
+		}
+	}
+	return false
 }
 
 func extractCustomerType(text string) string {

@@ -607,17 +607,29 @@ func TestReadyRejectsSchemaV1AndAcceptsV2WithPostgres(t *testing.T) {
 	}
 	assertReadyHTTP(http.StatusServiceUnavailable, "unavailable")
 
-	// Schema v6 (missing promo_feedback) -> 503 without Postgres SQL error.
+	// Schema v6 (missing promo_feedback and ingest bridge columns) -> 503 without Postgres SQL error.
 	if _, err = provider.UpTo(t.Context(), 6); err != nil {
 		t.Fatal(err)
 	}
 	assertReadyHTTP(http.StatusServiceUnavailable, "unavailable")
 
-	// Schema v7 -> 200.
+	// Schema v7 (missing promo_submissions ingest bridge columns) -> 503 without Postgres SQL error.
+	if _, err = provider.UpTo(t.Context(), 7); err != nil {
+		t.Fatal(err)
+	}
+	assertReadyHTTP(http.StatusServiceUnavailable, "unavailable")
+
+	// Schema v8 -> 200.
 	if _, err = provider.Up(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	assertReadyHTTP(http.StatusOK, "ready")
+
+	// Roll back to schema v7 -> 503 without Postgres SQL error.
+	if _, err = provider.DownTo(t.Context(), 7); err != nil {
+		t.Fatal(err)
+	}
+	assertReadyHTTP(http.StatusServiceUnavailable, "unavailable")
 
 	// Roll back to schema v6 -> 503 without Postgres SQL error.
 	if _, err = provider.DownTo(t.Context(), 6); err != nil {
@@ -654,7 +666,7 @@ func TestReadyRejectsSchemaV1AndAcceptsV2WithPostgres(t *testing.T) {
 	}
 	assertReadyHTTP(http.StatusServiceUnavailable, "unavailable")
 
-	// Migrate back to schema v7 -> 200.
+	// Migrate back to schema v8 -> 200.
 	if _, err = provider.Up(t.Context()); err != nil {
 		t.Fatal(err)
 	}

@@ -379,6 +379,21 @@ func TestLoadCoreServiceGuestAndRateLimitDefaultsAndValidation(t *testing.T) {
 	})
 }
 
+func TestLoadSeeder(t *testing.T) {
+	useConfig(t, "db_max_conns: 6\nstartup_timeout: 7s\n")
+	t.Setenv("PROMOCODE_DATABASE_URL", "dbname=example")
+	t.Setenv("PROMOCODE_DB_MAX_CONNS", "")
+	t.Setenv("PROMOCODE_STARTUP_TIMEOUT", "")
+
+	cfg, err := LoadSeeder()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.URL != "dbname=example" || cfg.MaxConns != 6 || cfg.StartupTimeout != 7*time.Second {
+		t.Fatalf("unexpected seeder config: %+v", cfg)
+	}
+}
+
 func useConfig(t *testing.T, contents string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "config.yaml")

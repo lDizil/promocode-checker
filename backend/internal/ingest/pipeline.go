@@ -77,6 +77,7 @@ func (p *Pipeline) RunOnce(ctx context.Context, sources []SourceConfig) (RunSumm
 		"skipped_no_code", summary.SkippedNoCode,
 		"skipped_no_merchant", summary.SkippedNoMerchant,
 		"skipped_invalid", summary.SkippedInvalid,
+		"skipped_queue_full", summary.SkippedQueueFull,
 		"page_changes", summary.PageChanges,
 		"duration_ms", summary.FinishedAt.Sub(summary.StartedAt).Milliseconds(),
 	)
@@ -231,6 +232,13 @@ func (p *Pipeline) processCollectedItems(
 				out.OffersUpdated++
 			case UpsertSeenUnchanged:
 				out.OffersUnchanged++
+			case UpsertSkippedQueueFull:
+				if out.SkippedQueueFull == 0 {
+					p.logger.WarnContext(ctx, "moderation queue capacity reached for ingest; skipping new candidates",
+						"source_key", src.Key,
+					)
+				}
+				out.SkippedQueueFull++
 			}
 		}
 	}
@@ -294,6 +302,7 @@ func accumulateSummary(total *RunSummary, src SourceSummary) {
 	total.SkippedNoCode += src.SkippedNoCode
 	total.SkippedNoMerchant += src.SkippedNoMerchant
 	total.SkippedInvalid += src.SkippedInvalid
+	total.SkippedQueueFull += src.SkippedQueueFull
 	if src.PageTermsChanged {
 		total.PageChanges++
 	}

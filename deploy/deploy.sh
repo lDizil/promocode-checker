@@ -306,8 +306,17 @@ run_smoke_checks() {
 dump_diagnostics() {
   log "--- Container status ---"
   compose_cmd ps || true
-  log "--- Recent api & frontend logs ---"
-  compose_cmd logs --tail=60 --no-color api frontend || true
+  log "--- Recent api, ingest & frontend logs ---"
+  compose_cmd logs --tail=60 --no-color api ingest frontend || true
+}
+
+start_rollback_stack() {
+  compose_cmd up -d --no-build --remove-orphans api frontend || return 1
+  if ! compose_cmd up -d --no-build ingest; then
+    log "WARNING: Rollback image failed to start ingest; stopping ingest container so a newer release does not remain running" >&2
+    compose_cmd rm -sf ingest >/dev/null 2>&1 || true
+  fi
+  return 0
 }
 
 do_deploy() {
@@ -365,12 +374,18 @@ do_deploy() {
   log "Running database migrations (/app/migrate up)"
   if ! compose_cmd --profile migrate run --rm migrate; then
     append_history "deploy" "migrate_failed" "${deploy_ref}" "${deploy_sha}" "${backend_image}" "${frontend_image}"
-    die "Database migrations failed; api and frontend were not replaced"
+    die "Database migrations failed; api, ingest, and frontend were not replaced"
   fi
 
-  log "Starting api and frontend containers"
+  log "Seeding base merchants (/app/seed)"
+  if ! compose_cmd --profile seed run --rm seed; then
+    append_history "deploy" "seed_failed" "${deploy_ref}" "${deploy_sha}" "${backend_image}" "${frontend_image}"
+    die "Base merchants seed failed; api, ingest, and frontend were not replaced"
+  fi
+
+  log "Starting api, ingest, and frontend containers"
   local deploy_ok=1
-  if ! compose_cmd up -d --no-build --remove-orphans api frontend; then
+  if ! compose_cmd up -d --no-build --remove-orphans api ingest frontend; then
     deploy_ok=0
   elif ! run_smoke_checks; then
     deploy_ok=0
@@ -386,7 +401,7 @@ do_deploy() {
       export FRONTEND_IMAGE="${CUR_FRONTEND_IMAGE}"
 
       if ensure_images_present "${skip_pull}" "${CUR_BACKEND_IMAGE}" "${CUR_FRONTEND_IMAGE}" \
-        && compose_cmd up -d --no-build --remove-orphans api frontend \
+        && start_rollback_stack \
         && run_smoke_checks; then
         append_history "deploy" "rolled_back" "${deploy_ref}" "${deploy_sha}" "${backend_image}" "${frontend_image}"
         log "Auto-rollback SUCCEEDED: test stand restored to ref=${CUR_DEPLOY_REF} sha=${CUR_DEPLOY_SHA}"
@@ -472,7 +487,7 @@ do_rollback() {
   local rb_ok=1
   if ! compose_cmd up -d --wait postgres; then
     rb_ok=0
-  elif ! compose_cmd up -d --no-build --remove-orphans api frontend; then
+  elif ! start_rollback_stack; then
     rb_ok=0
   elif ! run_smoke_checks; then
     rb_ok=0
@@ -485,7 +500,7 @@ do_rollback() {
       log "Reverting back to prior active release (ref=${CUR_DEPLOY_REF}, sha=${CUR_DEPLOY_SHA})"
       export BACKEND_IMAGE="${CUR_BACKEND_IMAGE}"
       export FRONTEND_IMAGE="${CUR_FRONTEND_IMAGE}"
-      compose_cmd up -d --no-build --remove-orphans api frontend || true
+      start_rollback_stack || true
       run_smoke_checks || true
     fi
     append_history "rollback" "failed" "${target_ref}" "${target_sha}" "${target_backend}" "${target_frontend}"

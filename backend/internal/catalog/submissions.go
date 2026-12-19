@@ -16,8 +16,9 @@ import (
 )
 
 const (
-	MaxPendingSubmissions    = 2000
-	MaxDailyGuestSubmissions = 10
+	MaxPendingSubmissions       = 2000
+	MaxIngestPendingSubmissions = 1500
+	MaxDailyGuestSubmissions    = 10
 
 	SubmissionStatusPending   = "pending"
 	SubmissionStatusPublished = "published"
@@ -305,6 +306,10 @@ func normalizeSubmissionOptionalFields(out *NormalizedSubmissionInput, raw Submi
 	}
 	out.SelfChecked = selfChecked
 	return nil
+}
+
+func IsValidSubmissionCode(code string) bool {
+	return submissionCodePattern.MatchString(code)
 }
 
 func DetectPersonalCode(code, value string, categoriesNote *string) (suspected bool, reason *string) {

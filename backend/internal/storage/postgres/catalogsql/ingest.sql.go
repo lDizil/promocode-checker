@@ -111,93 +111,17 @@ func (q *Queries) GetIngestSource(ctx context.Context, arg GetIngestSourceParams
 	return i, err
 }
 
-const insertIngestOffer = `-- name: InsertIngestOffer :one
-INSERT INTO promo_codes (
-    merchant_id, submitted_merchant_name, offer_type, title, description_short,
-    code, category, benefit_kind, benefit_value, currency, valid_until,
-    customer_type, platform, min_order_minor, min_order_currency, target_url,
-    source_kind, source_name, source_url, source_seen_at,
-    source_adapter, source_key, external_id, raw_excerpt,
-    is_personal, is_one_time, publication_status, lifecycle, change_hash
-) VALUES (
-    $1, $2, $3,
-    $4, $5,
-    $6, $7, $8,
-    $9::numeric, $10,
-    $11,
-    $12, $13,
-    $14, $15,
-    $16,
-    $17, $18, $19, $20,
-    $21, $22, $23, $24,
-    false, false, $25, $26, $27
-)
-RETURNING id
+const getMerchantNameForIngest = `-- name: GetMerchantNameForIngest :one
+SELECT name
+FROM merchants
+WHERE id = $1
 `
 
-type InsertIngestOfferParams struct {
-	MerchantID            *uuid.UUID
-	SubmittedMerchantName *string
-	OfferType             string
-	Title                 *string
-	DescriptionShort      *string
-	Code                  *string
-	Category              *string
-	BenefitKind           *string
-	BenefitValue          pgtype.Numeric
-	Currency              *string
-	ValidUntil            *time.Time
-	CustomerType          string
-	Platform              string
-	MinOrderMinor         *int64
-	MinOrderCurrency      *string
-	TargetURL             *string
-	SourceKind            *string
-	SourceName            *string
-	SourceURL             *string
-	SourceSeenAt          *time.Time
-	SourceAdapter         *string
-	SourceKey             *string
-	ExternalID            *string
-	RawExcerpt            *string
-	PublicationStatus     string
-	Lifecycle             string
-	ChangeHash            *string
-}
-
-func (q *Queries) InsertIngestOffer(ctx context.Context, arg InsertIngestOfferParams) (uuid.UUID, error) {
-	row := q.db.QueryRow(ctx, insertIngestOffer,
-		arg.MerchantID,
-		arg.SubmittedMerchantName,
-		arg.OfferType,
-		arg.Title,
-		arg.DescriptionShort,
-		arg.Code,
-		arg.Category,
-		arg.BenefitKind,
-		arg.BenefitValue,
-		arg.Currency,
-		arg.ValidUntil,
-		arg.CustomerType,
-		arg.Platform,
-		arg.MinOrderMinor,
-		arg.MinOrderCurrency,
-		arg.TargetURL,
-		arg.SourceKind,
-		arg.SourceName,
-		arg.SourceURL,
-		arg.SourceSeenAt,
-		arg.SourceAdapter,
-		arg.SourceKey,
-		arg.ExternalID,
-		arg.RawExcerpt,
-		arg.PublicationStatus,
-		arg.Lifecycle,
-		arg.ChangeHash,
-	)
-	var id uuid.UUID
-	err := row.Scan(&id)
-	return id, err
+func (q *Queries) GetMerchantNameForIngest(ctx context.Context, id uuid.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, getMerchantNameForIngest, id)
+	var name string
+	err := row.Scan(&name)
+	return name, err
 }
 
 const insertIngestSource = `-- name: InsertIngestSource :one
@@ -279,6 +203,108 @@ func (q *Queries) InsertIngestSourceChange(ctx context.Context, arg InsertIngest
 		arg.Details,
 	)
 	return err
+}
+
+const insertIngestSubmission = `-- name: InsertIngestSubmission :one
+INSERT INTO promo_submissions (
+    merchant_id,
+    submitted_merchant_name,
+    code,
+    benefit_note,
+    first_order_only,
+    min_order_minor,
+    app_only,
+    expires_at,
+    source_kind,
+    source_url,
+    self_checked,
+    not_personal,
+    is_personal_suspected,
+    personal_flag_reason,
+    source_adapter,
+    source_key,
+    external_id,
+    ingest_source_kind,
+    ingest_source_name,
+    change_hash,
+    raw_excerpt,
+    source_seen_at
+) VALUES (
+    $1,
+    $2,
+    $3,
+    $4,
+    $5,
+    $6,
+    $7,
+    $8,
+    $9,
+    $10,
+    false,
+    true,
+    $11,
+    $12,
+    $13,
+    $14,
+    $15,
+    $16,
+    $17,
+    $18,
+    $19,
+    $20
+)
+RETURNING id
+`
+
+type InsertIngestSubmissionParams struct {
+	MerchantID            *uuid.UUID
+	SubmittedMerchantName string
+	Code                  string
+	BenefitNote           string
+	FirstOrderOnly        bool
+	MinOrderMinor         *int64
+	AppOnly               bool
+	ExpiresAt             *time.Time
+	SourceKind            string
+	SourceURL             *string
+	IsPersonalSuspected   bool
+	PersonalFlagReason    *string
+	SourceAdapter         *string
+	SourceKey             *string
+	ExternalID            *string
+	IngestSourceKind      *string
+	IngestSourceName      *string
+	ChangeHash            *string
+	RawExcerpt            *string
+	SourceSeenAt          *time.Time
+}
+
+func (q *Queries) InsertIngestSubmission(ctx context.Context, arg InsertIngestSubmissionParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, insertIngestSubmission,
+		arg.MerchantID,
+		arg.SubmittedMerchantName,
+		arg.Code,
+		arg.BenefitNote,
+		arg.FirstOrderOnly,
+		arg.MinOrderMinor,
+		arg.AppOnly,
+		arg.ExpiresAt,
+		arg.SourceKind,
+		arg.SourceURL,
+		arg.IsPersonalSuspected,
+		arg.PersonalFlagReason,
+		arg.SourceAdapter,
+		arg.SourceKey,
+		arg.ExternalID,
+		arg.IngestSourceKind,
+		arg.IngestSourceName,
+		arg.ChangeHash,
+		arg.RawExcerpt,
+		arg.SourceSeenAt,
+	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const listMerchantsForIngest = `-- name: ListMerchantsForIngest :many
@@ -397,6 +423,40 @@ func (q *Queries) LockIngestSourceForUpdate(ctx context.Context, arg LockIngestS
 	return i, err
 }
 
+const lockIngestSubmissionForUpdate = `-- name: LockIngestSubmissionForUpdate :one
+SELECT id, status, change_hash, merchant_id
+FROM promo_submissions
+WHERE source_adapter = $1
+  AND source_key = $2
+  AND external_id = $3
+FOR UPDATE
+`
+
+type LockIngestSubmissionForUpdateParams struct {
+	SourceAdapter *string
+	SourceKey     *string
+	ExternalID    *string
+}
+
+type LockIngestSubmissionForUpdateRow struct {
+	ID         uuid.UUID
+	Status     string
+	ChangeHash *string
+	MerchantID *uuid.UUID
+}
+
+func (q *Queries) LockIngestSubmissionForUpdate(ctx context.Context, arg LockIngestSubmissionForUpdateParams) (LockIngestSubmissionForUpdateRow, error) {
+	row := q.db.QueryRow(ctx, lockIngestSubmissionForUpdate, arg.SourceAdapter, arg.SourceKey, arg.ExternalID)
+	var i LockIngestSubmissionForUpdateRow
+	err := row.Scan(
+		&i.ID,
+		&i.Status,
+		&i.ChangeHash,
+		&i.MerchantID,
+	)
+	return i, err
+}
+
 const reactivateIngestOffer = `-- name: ReactivateIngestOffer :exec
 UPDATE promo_codes
 SET lifecycle = 'active',
@@ -445,6 +505,35 @@ func (q *Queries) TouchIngestOfferSeen(ctx context.Context, arg TouchIngestOffer
 		arg.SourceSeenAt,
 		arg.SourceName,
 		arg.SourceURL,
+		arg.ID,
+	)
+	return err
+}
+
+const touchIngestSubmissionSeen = `-- name: TouchIngestSubmissionSeen :exec
+UPDATE promo_submissions
+SET merchant_id = COALESCE(merchant_id, $1),
+    source_url = COALESCE($2, source_url),
+    ingest_source_name = COALESCE($3, ingest_source_name),
+    source_seen_at = $4
+WHERE id = $5
+  AND status = 'pending'
+`
+
+type TouchIngestSubmissionSeenParams struct {
+	MerchantID       *uuid.UUID
+	SourceURL        *string
+	IngestSourceName *string
+	SourceSeenAt     *time.Time
+	ID               uuid.UUID
+}
+
+func (q *Queries) TouchIngestSubmissionSeen(ctx context.Context, arg TouchIngestSubmissionSeenParams) error {
+	_, err := q.db.Exec(ctx, touchIngestSubmissionSeen,
+		arg.MerchantID,
+		arg.SourceURL,
+		arg.IngestSourceName,
+		arg.SourceSeenAt,
 		arg.ID,
 	)
 	return err
@@ -579,6 +668,65 @@ func (q *Queries) UpdateIngestSource(ctx context.Context, arg UpdateIngestSource
 		arg.LastError,
 		arg.LastSeenAt,
 		arg.TermsUpdatedAt,
+		arg.ID,
+	)
+	return err
+}
+
+const updatePendingIngestSubmission = `-- name: UpdatePendingIngestSubmission :exec
+UPDATE promo_submissions
+SET merchant_id = COALESCE(merchant_id, $1),
+    benefit_note = $2,
+    first_order_only = $3,
+    min_order_minor = $4,
+    app_only = $5,
+    expires_at = $6,
+    source_url = COALESCE($7, source_url),
+    is_personal_suspected = $8,
+    personal_flag_reason = $9,
+    ingest_source_kind = $10,
+    ingest_source_name = COALESCE($11, ingest_source_name),
+    change_hash = $12,
+    raw_excerpt = $13,
+    source_seen_at = $14
+WHERE id = $15
+  AND status = 'pending'
+`
+
+type UpdatePendingIngestSubmissionParams struct {
+	MerchantID          *uuid.UUID
+	BenefitNote         string
+	FirstOrderOnly      bool
+	MinOrderMinor       *int64
+	AppOnly             bool
+	ExpiresAt           *time.Time
+	SourceURL           *string
+	IsPersonalSuspected bool
+	PersonalFlagReason  *string
+	IngestSourceKind    *string
+	IngestSourceName    *string
+	ChangeHash          *string
+	RawExcerpt          *string
+	SourceSeenAt        *time.Time
+	ID                  uuid.UUID
+}
+
+func (q *Queries) UpdatePendingIngestSubmission(ctx context.Context, arg UpdatePendingIngestSubmissionParams) error {
+	_, err := q.db.Exec(ctx, updatePendingIngestSubmission,
+		arg.MerchantID,
+		arg.BenefitNote,
+		arg.FirstOrderOnly,
+		arg.MinOrderMinor,
+		arg.AppOnly,
+		arg.ExpiresAt,
+		arg.SourceURL,
+		arg.IsPersonalSuspected,
+		arg.PersonalFlagReason,
+		arg.IngestSourceKind,
+		arg.IngestSourceName,
+		arg.ChangeHash,
+		arg.RawExcerpt,
+		arg.SourceSeenAt,
 		arg.ID,
 	)
 	return err

@@ -23,6 +23,7 @@ type memoryIngestRepo struct {
 	offers      map[string]NormalizedOffer
 	stateSaves  []SourceStateUpdate
 	endedCalled int
+	queueFull   bool
 }
 
 func newMemoryRepo(merchants ...MerchantRef) *memoryIngestRepo {
@@ -72,10 +73,14 @@ func (r *memoryIngestRepo) UpsertOffer(_ context.Context, offer NormalizedOffer)
 	defer r.mu.Unlock()
 	k := string(offer.SourceAdapter) + ":" + offer.SourceKey + ":" + offer.ExternalID
 	prev, exists := r.offers[k]
-	r.offers[k] = offer
 	if !exists {
+		if r.queueFull {
+			return UpsertOutcome{Action: UpsertSkippedQueueFull}, nil
+		}
+		r.offers[k] = offer
 		return UpsertOutcome{OfferID: uuid.New(), Action: UpsertInserted}, nil
 	}
+	r.offers[k] = offer
 	if prev.ChangeHash == offer.ChangeHash {
 		return UpsertOutcome{OfferID: uuid.New(), Action: UpsertSeenUnchanged}, nil
 	}
@@ -165,4 +170,37 @@ func TestPipelineRunOnceHandlesMixedSourcesAndIdempotency(t *testing.T) {
 	require.Equal(t, 2, second.SourcesUnchanged)
 	require.Equal(t, 0, second.OffersInserted)
 	require.Equal(t, 3, second.OffersUnchanged)
+}
+
+func TestPipelineRunOnceHandlesQueueFullGracefully(t *testing.T) {
+	kuperHTML, err := os.ReadFile(filepath.Join("testdata", "telegram_kuper.html"))
+	require.NoError(t, err)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write(kuperHTML)
+	}))
+	defer srv.Close()
+
+	kuperID := uuid.New()
+	repo := newMemoryRepo(MerchantRef{ID: kuperID, Name: "Купер", SiteURL: "https://kuper.ru"})
+	repo.queueFull = true
+
+	fetcher := NewHTTPFetcher(FetchOptions{RequestDelay: 0, Client: srv.Client()})
+	pipeline := NewPipeline(repo, slog.New(slog.DiscardHandler), NewTelegramWebAdapter(fetcher, srv.URL))
+
+	summary, err := pipeline.RunOnce(t.Context(), []SourceConfig{{
+		Key:         "kuper_ru",
+		AdapterKind: AdapterTelegramChannel,
+		SourceKind:  SourceKindOfficialPage,
+		DisplayName: "@kuper_ru",
+		URL:         "https://t.me/s/kuper_ru",
+		Enabled:     true,
+		Defaults:    SourceDefaults{DefaultMerchantName: "Купер"},
+	}})
+	require.NoError(t, err)
+	require.Equal(t, 1, summary.SourcesOK)
+	require.Equal(t, 0, summary.SourcesFailed)
+	require.Equal(t, 0, summary.OffersInserted)
+	require.Equal(t, 3, summary.SkippedQueueFull)
+	require.Equal(t, 0, summary.SkippedInvalid)
 }

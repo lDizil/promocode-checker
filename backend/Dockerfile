@@ -14,7 +14,8 @@ COPY . .
 RUN LDFLAGS="-s -w -X github.com/lDizil/promocode-checker/backend/internal/buildinfo.Version=${VERSION} -X github.com/lDizil/promocode-checker/backend/internal/buildinfo.Commit=${COMMIT} -X github.com/lDizil/promocode-checker/backend/internal/buildinfo.Date=${BUILD_DATE}" \
     && CGO_ENABLED=0 GOOS="${TARGETOS}" GOARCH="${TARGETARCH}" go build -trimpath -ldflags="${LDFLAGS}" -o /out/api ./cmd/api \
     && CGO_ENABLED=0 GOOS="${TARGETOS}" GOARCH="${TARGETARCH}" go build -trimpath -ldflags="${LDFLAGS}" -o /out/migrate ./cmd/migrate \
-    && CGO_ENABLED=0 GOOS="${TARGETOS}" GOARCH="${TARGETARCH}" go build -trimpath -ldflags="${LDFLAGS}" -o /out/ingest ./cmd/ingest
+    && CGO_ENABLED=0 GOOS="${TARGETOS}" GOARCH="${TARGETARCH}" go build -trimpath -ldflags="${LDFLAGS}" -o /out/ingest ./cmd/ingest \
+    && CGO_ENABLED=0 GOOS="${TARGETOS}" GOARCH="${TARGETARCH}" go build -trimpath -ldflags="${LDFLAGS}" -o /out/seed ./cmd/seed
 
 FROM alpine:3.24
 
@@ -34,7 +35,7 @@ WORKDIR /app
 RUN apk add --no-cache ca-certificates \
     && addgroup -S app \
     && adduser -S -G app app
-COPY --from=build /out/api /out/migrate /out/ingest /app/
+COPY --from=build /out/api /out/migrate /out/ingest /out/seed /app/
 COPY --from=build /src/config.yaml /app/
 COPY --from=build /src/migrations/ /app/migrations/
 USER app

@@ -277,6 +277,20 @@ func authTokenSecret() (string, error) {
 	return value, nil
 }
 
+func LoadSeeder() (Database, error) {
+	env, err := read()
+	if err != nil {
+		return Database{}, err
+	}
+	if strings.TrimSpace(env.GetString("db_max_conns")) == "" {
+		env.SetDefault("db_max_conns", "4")
+	}
+	if strings.TrimSpace(env.GetString("startup_timeout")) == "" {
+		env.SetDefault("startup_timeout", "5s")
+	}
+	return loadDatabaseConfig(env)
+}
+
 func LoadMigrator() (Migrator, error) {
 	env, err := read()
 	if err != nil {

@@ -262,7 +262,24 @@ func (s *CatalogStore) PublishSubmission(
 			return catalog.ErrInvalidValidityPeriod
 		}
 
-		offerID, offerErr := insertOfferAndHistory(ctx, q, createCmd, &locked.SubmittedMerchantName, locked.GuestSessionID, &locked.CreatedAt, "Оффер опубликован", "Промокод опубликован после модерации")
+		sourceSeenAt := &locked.CreatedAt
+		if locked.SourceSeenAt != nil {
+			sourceSeenAt = locked.SourceSeenAt
+		}
+		var sourceIdentity offerSourceIdentity
+		historyDesc := "Промокод опубликован после модерации"
+		if locked.SourceAdapter != nil {
+			sourceIdentity = offerSourceIdentity{
+				SourceAdapter: locked.SourceAdapter,
+				SourceKey:     locked.SourceKey,
+				ExternalID:    locked.ExternalID,
+				ChangeHash:    locked.ChangeHash,
+				RawExcerpt:    locked.RawExcerpt,
+			}
+			historyDesc = "Промокод из открытого источника опубликован после модерации"
+		}
+
+		offerID, offerErr := insertOfferAndHistory(ctx, q, createCmd, &locked.SubmittedMerchantName, locked.GuestSessionID, sourceSeenAt, sourceIdentity, "Оффер опубликован", historyDesc)
 		if offerErr != nil {
 			return offerErr
 		}
@@ -362,6 +379,13 @@ func buildCreateOfferFromSubmission(
 	}
 
 	sourceKind := "user_submission"
+	if sub.IngestSourceKind != nil && *sub.IngestSourceKind != "" {
+		sourceKind = *sub.IngestSourceKind
+	}
+	details := input.OfferDetails
+	if details.SourceName == nil && sub.IngestSourceName != nil {
+		details.SourceName = sub.IngestSourceName
+	}
 	return catalog.CreateOfferInput{
 		MerchantID: merchantID,
 		OfferCoreInput: catalog.OfferCoreInput{
@@ -378,7 +402,7 @@ func buildCreateOfferFromSubmission(
 		SourceKind:        &sourceKind,
 		SourceURL:         sourceURL,
 		PublicationStatus: catalog.PublicationStatusPublished,
-		OfferDetails:      input.OfferDetails,
+		OfferDetails:      details,
 	}
 }
 
@@ -393,7 +417,7 @@ func buildDefaultSubmissionConditions(sub catalogsql.LockSubmissionForUpdateRow)
 	}
 	var minOrderCurrency *string
 	if sub.MinOrderMinor != nil {
-		rub := "RUB"
+		rub := currencyRUB
 		minOrderCurrency = &rub
 	}
 	return catalog.OfferConditionsInput{

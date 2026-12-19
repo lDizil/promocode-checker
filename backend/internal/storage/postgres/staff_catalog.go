@@ -84,6 +84,14 @@ func (s *CatalogStore) CreateAdminMerchant(ctx context.Context, input catalog.Cr
 	return created, nil
 }
 
+type offerSourceIdentity struct {
+	SourceAdapter *string
+	SourceKey     *string
+	ExternalID    *string
+	ChangeHash    *string
+	RawExcerpt    *string
+}
+
 func (s *CatalogStore) CreateAdminOffer(ctx context.Context, input catalog.CreateOfferInput) (catalog.Offer, error) {
 	var created catalog.Offer
 	err := s.withTx(ctx, func(q *catalogsql.Queries) error {
@@ -99,7 +107,7 @@ func (s *CatalogStore) CreateAdminOffer(ctx context.Context, input catalog.Creat
 			now := time.Now().UTC()
 			sourceSeenAt = &now
 		}
-		offerID, insertErr := insertOfferAndHistory(ctx, q, input, nil, nil, sourceSeenAt, "Оффер создан", desc)
+		offerID, insertErr := insertOfferAndHistory(ctx, q, input, nil, nil, sourceSeenAt, offerSourceIdentity{}, "Оффер создан", desc)
 		if insertErr != nil {
 			return insertErr
 		}
@@ -120,9 +128,10 @@ func insertOfferAndHistory(
 	submittedMerchantName *string,
 	submittedByGuestID *uuid.UUID,
 	sourceSeenAt *time.Time,
+	sourceIdentity offerSourceIdentity,
 	historyTitle, historyDesc string,
 ) (uuid.UUID, error) {
-	params, err := buildInsertOfferParams(input, submittedMerchantName, submittedByGuestID, sourceSeenAt)
+	params, err := buildInsertOfferParams(input, submittedMerchantName, submittedByGuestID, sourceSeenAt, sourceIdentity)
 	if err != nil {
 		return uuid.Nil, err
 	}
@@ -144,6 +153,7 @@ func insertOfferAndHistory(
 		Title:       historyTitle,
 		Description: &historyDesc,
 		NewValues:   newValuesJSON,
+		ChangeHash:  sourceIdentity.ChangeHash,
 	}); err != nil {
 		return uuid.Nil, fmt.Errorf("insert created offer history: %w", err)
 	}
@@ -155,6 +165,7 @@ func buildInsertOfferParams(
 	submittedMerchantName *string,
 	submittedByGuestID *uuid.UUID,
 	sourceSeenAt *time.Time,
+	sourceIdentity offerSourceIdentity,
 ) (catalogsql.InsertOfferParams, error) {
 	var benefitValue pgtype.Numeric
 	if input.Benefit.Value != nil {
@@ -221,6 +232,11 @@ func buildInsertOfferParams(
 		SourceName:                input.SourceName,
 		SourceURL:                 input.SourceURL,
 		SourceSeenAt:              sourceSeenAt,
+		SourceAdapter:             sourceIdentity.SourceAdapter,
+		SourceKey:                 sourceIdentity.SourceKey,
+		ExternalID:                sourceIdentity.ExternalID,
+		RawExcerpt:                sourceIdentity.RawExcerpt,
+		ChangeHash:                sourceIdentity.ChangeHash,
 		AdAdvertiser:              advertiser,
 		AdInn:                     inn,
 		AdErid:                    erid,

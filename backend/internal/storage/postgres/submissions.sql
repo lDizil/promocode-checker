@@ -143,7 +143,9 @@ LIMIT sqlc.arg(page_size)::bigint OFFSET sqlc.arg(page_offset)::bigint;
 SELECT id, guest_session_id, merchant_id, submitted_merchant_name, code,
        benefit_note, first_order_only, min_order_minor, categories_note,
        app_only, expires_at, source_kind, source_url, self_checked,
-       status, created_at
+       status, created_at,
+       source_adapter, source_key, external_id, ingest_source_kind,
+       ingest_source_name, change_hash, raw_excerpt, source_seen_at
 FROM promo_submissions
 WHERE id = sqlc.arg(id)
 FOR UPDATE;
@@ -232,6 +234,11 @@ INSERT INTO promo_codes (
     source_name,
     source_url,
     source_seen_at,
+    source_adapter,
+    source_key,
+    external_id,
+    raw_excerpt,
+    change_hash,
     ad_advertiser,
     ad_inn,
     ad_erid,
@@ -280,6 +287,11 @@ VALUES (
     sqlc.narg(source_name),
     sqlc.narg(source_url),
     sqlc.narg(source_seen_at),
+    sqlc.narg(source_adapter),
+    sqlc.narg(source_key),
+    sqlc.narg(external_id),
+    sqlc.narg(raw_excerpt),
+    sqlc.narg(change_hash),
     sqlc.narg(ad_advertiser),
     sqlc.narg(ad_inn),
     sqlc.narg(ad_erid),

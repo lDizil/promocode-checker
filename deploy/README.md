@@ -4,8 +4,8 @@
 
 ## Состав каталога
 
-- [`compose.yaml`](compose.yaml) — сервисы `postgres` (`postgres:18-alpine`, без публикации портов наружу), `migrate` (профиль `migrate`, `/app/migrate up`), `api` (`127.0.0.1:${API_PORT:-18080}:8080`) и `frontend` (`127.0.0.1:${FRONTEND_PORT:-13000}:3000`, `API_ORIGIN=http://api:8080`).
-- [`.env.test.example`](.env.test.example) — шаблон серверного `.env` (пароли БД, порты, параметры smoke-проверки).
+- [`compose.yaml`](compose.yaml) — сервисы `postgres` (`postgres:18-alpine`, без публикации портов наружу), `migrate` (профиль `migrate`, `/app/migrate up`), `seed` (профиль `seed`, идемпотентный `/app/seed` для базовых магазинов РФ), `ingest` (фоновый импортёр открытых источников `/app/ingest` с интервалом `PROMOCODE_INGEST_INTERVAL`, без публикации портов), `api` (`127.0.0.1:${API_PORT:-18080}:8080`) и `frontend` (`127.0.0.1:${FRONTEND_PORT:-13000}:3000`, `API_ORIGIN=http://api:8080`).
+- [`.env.test.example`](.env.test.example) — шаблон серверного `.env` (пароли БД, порты, настройки `ingest` и параметры smoke-проверки).
 - [`deploy.sh`](deploy.sh) — скрипт выкладки (`deploy`), ручного отката (`rollback`), проверки (`smoke`) и статуса (`status`). Хранит состояние релизов в `.state/` (`current.env`, `previous.env`, `history.log`).
 - [`ssh-gate.sh`](ssh-gate.sh) — root-owned SSH `ForceCommand`-шлюз с жёстким белым списком команд (`deploy`, `rollback`, `smoke`, `status`) и образов (`ghcr.io/ldizil/promocode-checker/{backend,frontend}`).
 - [`proxy/nginx.test.conf.example`](proxy/nginx.test.conf.example) и [`proxy/caddy.test.conf.example`](proxy/caddy.test.conf.example) — готовые конфиг-сниппеты для host reverse proxy.
@@ -23,10 +23,11 @@
 4. `deploy.sh deploy`:
    - авторизуется в `ghcr.io` временным токеном через stdin во временный изолированный `DOCKER_CONFIG` (удаляется в `trap EXIT` — учётные данные на диске не сохраняются);
    - вытягивает новые образы;
-   - убеждается, что `postgres` запущен и `healthy`, затем запускает миграции (`docker compose --profile migrate run --rm migrate`);
-   - обновляет контейнеры `api` и `frontend` и прогоняет smoke-проверку (`GET /health`, `GET /ready`, `GET /api/v1/merchants`, `GET ${FRONTEND_SMOKE_PATH}` + опционально внешний `PUBLIC_SMOKE_URL`).
-5. **Автоматический откат:** если старт контейнеров или smoke-проверка падают, `deploy.sh` печатает последние логи `api` и `frontend`, возвращает контейнеры на образы из `.state/current.env` (без повторного `migrate`), повторно проверяет доступность и завершается с кодом ошибки `1` (запуск в GitHub Actions помечается красным, но `test`-стенд остаётся рабочим).
-6. **Правило для миграций БД:** при откате `migrate down` не выполняется во избежание потери данных; новые SQL-миграции должны быть обратно совместимы с предыдущим релизом (`expand/contract`).
+   - убеждается, что `postgres` запущен и `healthy`, запускает миграции (`docker compose --profile migrate run --rm migrate`), а затем идемпотентный сид базовых реальных магазинов РФ (`docker compose --profile seed run --rm seed`, `/app/seed` — добавляет только отсутствующие из 8 приоритетных магазинов и не перезаписывает ручные правки, видимость или `archived_at`);
+   - обновляет контейнеры `api`, `ingest` и `frontend` и прогоняет smoke-проверку (`GET /health`, `GET /ready`, `GET /api/v1/merchants`, `GET ${FRONTEND_SMOKE_PATH}` + опционально внешний `PUBLIC_SMOKE_URL`).
+5. **Автоматический и ручной откат:** если старт контейнеров или smoke-проверка падают, `deploy.sh` печатает последние логи `api`, `ingest` и `frontend`, возвращает контейнеры на образы из `.state/current.env` **без повторного запуска `migrate` и `seed`** (чтобы откат работал даже на старые образы без `/app/seed`), повторно проверяет доступность и завершается с кодом ошибки `1` (запуск в GitHub Actions помечается красным, но `test`-стенд остаётся рабочим). Если при откате целевой образ не поддерживает `/app/ingest`, скрипт останавливает контейнер `ingest`, чтобы сломанный новый образ не остался запущенным, и завершает откат `api` и `frontend`.
+6. **Правило для миграций БД и сида:** при откате `migrate down` и `seed` не выполняются во избежание потери данных и несовместимости со старыми образами; новые SQL-миграции должны быть обратно совместимы с предыдущим релизом (`expand/contract`), а `/app/seed` строго идемпотентен.
+7. **Фоновый импорт (`ingest`):** контейнер `ingest` запускает `/app/ingest` с интервалом `PROMOCODE_INGEST_INTERVAL` (по умолчанию `30m`), не публикует портов и отправляет найденные кандидаты в очередь модерации `/admin/submissions` (`promo_submissions`) без автопубликации. Настройки таймаутов, задержки между запросами и опциональные переопределения каналов/страниц задаются в `.env` (см. [`.env.test.example`](.env.test.example)); для фоновой работы `PROMOCODE_INGEST_INTERVAL` должен быть положительной длительностью (например `30m`).
 
 ## Первичная подготовка VPS (least privilege)
 

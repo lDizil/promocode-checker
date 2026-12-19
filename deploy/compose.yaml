@@ -44,6 +44,41 @@ services:
       PROMOCODE_MIGRATION_TIMEOUT: "${PROMOCODE_MIGRATION_TIMEOUT:-2m}"
     command: ["/app/migrate", "up"]
 
+  seed:
+    image: "${BACKEND_IMAGE:?Set BACKEND_IMAGE}"
+    profiles: [seed]
+    logging: *default-logging
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      <<: *backend-db
+      PROMOCODE_STARTUP_TIMEOUT: "${PROMOCODE_STARTUP_TIMEOUT:-10s}"
+    command: ["/app/seed"]
+
+  ingest:
+    image: "${BACKEND_IMAGE:?Set BACKEND_IMAGE}"
+    restart: unless-stopped
+    logging: *default-logging
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      <<: *backend-db
+      PROMOCODE_DB_MAX_CONNS: "${PROMOCODE_INGEST_DB_MAX_CONNS:-4}"
+      PROMOCODE_STARTUP_TIMEOUT: "${PROMOCODE_STARTUP_TIMEOUT:-10s}"
+      PROMOCODE_INGEST_INTERVAL: "${PROMOCODE_INGEST_INTERVAL:-30m}"
+      PROMOCODE_INGEST_RUN_TIMEOUT: "${PROMOCODE_INGEST_RUN_TIMEOUT:-2m}"
+      PROMOCODE_INGEST_REQUEST_TIMEOUT: "${PROMOCODE_INGEST_REQUEST_TIMEOUT:-15s}"
+      PROMOCODE_INGEST_REQUEST_DELAY: "${PROMOCODE_INGEST_REQUEST_DELAY:-1s}"
+      PROMOCODE_INGEST_MAX_PAGES_PER_CHANNEL: "${PROMOCODE_INGEST_MAX_PAGES_PER_CHANNEL:-1}"
+      PROMOCODE_INGEST_MAX_ITEMS_PER_SOURCE: "${PROMOCODE_INGEST_MAX_ITEMS_PER_SOURCE:-30}"
+      PROMOCODE_INGEST_QUARANTINE_STATUS: "${PROMOCODE_INGEST_QUARANTINE_STATUS:-pending}"
+      PROMOCODE_INGEST_TELEGRAM_CHANNELS: "${PROMOCODE_INGEST_TELEGRAM_CHANNELS:-}"
+      PROMOCODE_INGEST_OFFICIAL_PAGES: "${PROMOCODE_INGEST_OFFICIAL_PAGES:-}"
+      PROMOCODE_INGEST_USER_AGENT: "${PROMOCODE_INGEST_USER_AGENT:-}"
+    command: ["/app/ingest"]
+
   api:
     image: "${BACKEND_IMAGE:?Set BACKEND_IMAGE}"
     restart: unless-stopped
