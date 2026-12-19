@@ -34,7 +34,7 @@ func TestGooseAppliesAndRollsBackCoreSchema(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertAppliedVersions(t, got, 1, 2, 3, 4, 5, 6, 7, 8, 9)
+	assertAppliedVersions(t, got, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10)
 	assertDomainRelations(t, db, 15)
 	assertCatalogForeignKeys(t, db, 9)
 	assertAdminMerchantsSchema(t, db, true)
@@ -45,6 +45,7 @@ func TestGooseAppliesAndRollsBackCoreSchema(t *testing.T) {
 	assertOfferFeedbackSchema(t, db, true)
 	assertIngestSubmissionsBridgeSchema(t, db, true)
 	assertVerificationOrchestratorSchema(t, db, true)
+	assertPublicChecksAndSchedulerSchema(t, db, true)
 	assertReadiness(t, pool, true)
 
 	got, err = provider.Up(t.Context())
@@ -131,6 +132,15 @@ func TestGooseAppliesAndRollsBackCoreSchema(t *testing.T) {
 			}
 		})
 	}
+
+	if _, err = provider.DownTo(t.Context(), 9); err != nil {
+		t.Fatal(err)
+	}
+	assertDomainRelations(t, db, 15)
+	assertCatalogForeignKeys(t, db, 9)
+	assertVerificationOrchestratorSchema(t, db, true)
+	assertPublicChecksAndSchedulerSchema(t, db, false)
+	assertReadiness(t, pool, true)
 
 	if _, err = provider.DownTo(t.Context(), 8); err != nil {
 		t.Fatal(err)
@@ -255,7 +265,7 @@ func TestGooseAppliesAndRollsBackCoreSchema(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertAppliedVersions(t, got, 1, 2, 3, 4, 5, 6, 7, 8, 9)
+	assertAppliedVersions(t, got, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10)
 	assertDomainRelations(t, db, 15)
 	assertCatalogForeignKeys(t, db, 9)
 	assertAdminMerchantsSchema(t, db, true)
@@ -266,6 +276,7 @@ func TestGooseAppliesAndRollsBackCoreSchema(t *testing.T) {
 	assertOfferFeedbackSchema(t, db, true)
 	assertIngestSubmissionsBridgeSchema(t, db, true)
 	assertVerificationOrchestratorSchema(t, db, true)
+	assertPublicChecksAndSchedulerSchema(t, db, true)
 	assertReadiness(t, pool, true)
 }
 
@@ -849,6 +860,32 @@ func TestMigration000009BackfillsCanonicalSlugsSafely(t *testing.T) {
 		if got != tc.wantSlug {
 			t.Fatalf("merchant %s slug = %+v, want %+v", tc.id, got, tc.wantSlug)
 		}
+	}
+}
+
+func assertPublicChecksAndSchedulerSchema(t *testing.T, db *sql.DB, wantPresent bool) {
+	t.Helper()
+
+	var idxCount int
+	if err := db.QueryRowContext(t.Context(), `
+		SELECT count(*)
+		FROM pg_indexes
+		WHERE schemaname = current_schema()
+		  AND indexname IN (
+			'promo_checks_guest_active_idx',
+			'promo_codes_merchant_upper_code_idx',
+			'promo_codes_recheck_due_idx'
+		  )
+	`).Scan(&idxCount); err != nil {
+		t.Fatal(err)
+	}
+
+	wantIdxs := 0
+	if wantPresent {
+		wantIdxs = 3
+	}
+	if idxCount != wantIdxs {
+		t.Fatalf("migration 000010 schema mismatch (wantPresent=%v): indexes=%d, want %d", wantPresent, idxCount, wantIdxs)
 	}
 }
 

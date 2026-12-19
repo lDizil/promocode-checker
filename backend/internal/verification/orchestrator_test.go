@@ -42,20 +42,26 @@ func (f *fakeFarmClient) CancelCheck(ctx context.Context, jobID string) (farmcli
 }
 
 type fakeRepo struct {
-	target          OfferTarget
-	targetErr       error
-	reserveResult   ReserveCheckResult
-	reserveErr      error
-	lastReserve     ReserveCheckParams
-	attachFn        func(ctx context.Context, checkID uuid.UUID, farmJobID string, now time.Time) (CheckRecord, error)
-	submitFailedFn  func(ctx context.Context, checkID uuid.UUID, resultJSON json.RawMessage, now time.Time) (CheckRecord, error)
-	getCheckFn      func(ctx context.Context, checkID uuid.UUID) (CheckRecord, error)
-	touchFn         func(ctx context.Context, checkID uuid.UUID, now time.Time) error
-	markRunningFn   func(ctx context.Context, checkID uuid.UUID, startedAt, now time.Time) (CheckRecord, error)
-	cancelQueuedFn  func(ctx context.Context, checkID uuid.UUID, resultJSON json.RawMessage, now time.Time) (CheckRecord, error)
-	finalizeFn      func(ctx context.Context, params FinalizeCheckParams) (CheckRecord, error)
-	listActiveFn    func(ctx context.Context, limit int) ([]CheckRecord, error)
-	submitFailCalls int
+	target            OfferTarget
+	targetErr         error
+	reserveResult     ReserveCheckResult
+	reserveErr        error
+	lastReserve       ReserveCheckParams
+	attachFn          func(ctx context.Context, checkID uuid.UUID, farmJobID string, now time.Time) (CheckRecord, error)
+	submitFailedFn    func(ctx context.Context, checkID uuid.UUID, resultJSON json.RawMessage, now time.Time) (CheckRecord, error)
+	getCheckFn        func(ctx context.Context, checkID uuid.UUID) (CheckRecord, error)
+	touchFn           func(ctx context.Context, checkID uuid.UUID, now time.Time) error
+	markRunningFn     func(ctx context.Context, checkID uuid.UUID, startedAt, now time.Time) (CheckRecord, error)
+	cancelQueuedFn    func(ctx context.Context, checkID uuid.UUID, resultJSON json.RawMessage, now time.Time) (CheckRecord, error)
+	finalizeFn        func(ctx context.Context, params FinalizeCheckParams) (CheckRecord, error)
+	listActiveFn      func(ctx context.Context, limit int) ([]CheckRecord, error)
+	listPublicMerchFn func(ctx context.Context, slugs []string) ([]PublicMerchantInfo, error)
+	getPublicMerchFn  func(ctx context.Context, merchantID uuid.UUID) (PublicMerchantInfo, error)
+	reservePublicFn   func(ctx context.Context, params ReservePublicCheckParams) (ReservePublicCheckResult, error)
+	getPublicCheckFn  func(ctx context.Context, checkID uuid.UUID) (PublicCheckRecord, error)
+	countActiveGlobal func(ctx context.Context) (int64, error)
+	listDueRecheckFn  func(ctx context.Context, params ListOffersDueForRecheckParams) ([]RecheckOfferCandidate, error)
+	submitFailCalls   int
 }
 
 func (r *fakeRepo) GetOfferVerificationTarget(_ context.Context, _ uuid.UUID) (OfferTarget, error) {
@@ -143,6 +149,48 @@ func (r *fakeRepo) FinalizeCheck(ctx context.Context, params FinalizeCheckParams
 
 func (r *fakeRepo) ListActiveFarmChecks(ctx context.Context, limit int) ([]CheckRecord, error) {
 	return r.listActiveFn(ctx, limit)
+}
+
+func (r *fakeRepo) ListPublicMerchantsBySlugs(ctx context.Context, slugs []string) ([]PublicMerchantInfo, error) {
+	if r.listPublicMerchFn != nil {
+		return r.listPublicMerchFn(ctx, slugs)
+	}
+	return nil, nil
+}
+
+func (r *fakeRepo) GetPublicCheckMerchant(ctx context.Context, merchantID uuid.UUID) (PublicMerchantInfo, error) {
+	if r.getPublicMerchFn != nil {
+		return r.getPublicMerchFn(ctx, merchantID)
+	}
+	return PublicMerchantInfo{}, ErrNotFound
+}
+
+func (r *fakeRepo) ReserveOrReusePublicCheck(ctx context.Context, params ReservePublicCheckParams) (ReservePublicCheckResult, error) {
+	if r.reservePublicFn != nil {
+		return r.reservePublicFn(ctx, params)
+	}
+	return ReservePublicCheckResult{}, nil
+}
+
+func (r *fakeRepo) GetPublicCheck(ctx context.Context, checkID uuid.UUID) (PublicCheckRecord, error) {
+	if r.getPublicCheckFn != nil {
+		return r.getPublicCheckFn(ctx, checkID)
+	}
+	return PublicCheckRecord{}, ErrNotFound
+}
+
+func (r *fakeRepo) CountActiveChecksGlobal(ctx context.Context) (int64, error) {
+	if r.countActiveGlobal != nil {
+		return r.countActiveGlobal(ctx)
+	}
+	return 0, nil
+}
+
+func (r *fakeRepo) ListOffersDueForRecheck(ctx context.Context, params ListOffersDueForRecheckParams) ([]RecheckOfferCandidate, error) {
+	if r.listDueRecheckFn != nil {
+		return r.listDueRecheckFn(ctx, params)
+	}
+	return nil, nil
 }
 
 func validOfferTarget() OfferTarget {

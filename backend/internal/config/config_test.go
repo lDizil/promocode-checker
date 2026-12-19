@@ -395,6 +395,9 @@ farm_service_token: ignored-from-file-even-when-32-bytes-long
 			"PROMOCODE_FARM_BASE_URL", "PROMOCODE_FARM_SERVICE_TOKEN",
 			"PROMOCODE_FARM_REQUEST_TIMEOUT", "PROMOCODE_FARM_CHECK_TIMEOUT",
 			"PROMOCODE_VERIFICATION_CACHE_TTL", "PROMOCODE_VERIFICATION_POLL_INTERVAL",
+			"PROMOCODE_RECHECK_ENABLED", "PROMOCODE_RECHECK_INTERVAL",
+			"PROMOCODE_RECHECK_FRESHNESS_TTL", "PROMOCODE_RECHECK_BATCH_SIZE",
+			"PROMOCODE_RECHECK_MAX_ACTIVE_GLOBAL",
 		} {
 			t.Setenv(name, "")
 		}
@@ -410,7 +413,12 @@ farm_service_token: ignored-from-file-even-when-32-bytes-long
 			cfg.Farm.RequestTimeout != 10*time.Second ||
 			cfg.Farm.CheckTimeout != 90*time.Second ||
 			cfg.Farm.CacheTTL != 6*time.Hour ||
-			cfg.Farm.PollInterval != 5*time.Second {
+			cfg.Farm.PollInterval != 5*time.Second ||
+			cfg.Farm.RecheckEnabled ||
+			cfg.Farm.RecheckInterval != 15*time.Minute ||
+			cfg.Farm.RecheckFreshnessTTL != 24*time.Hour ||
+			cfg.Farm.RecheckBatchSize != 5 ||
+			cfg.Farm.RecheckMaxActiveGlobal != 20 {
 			t.Fatalf("unexpected farm defaults: %+v", cfg.Farm)
 		}
 	})
@@ -429,13 +437,21 @@ farm_service_token: ignored-from-file-even-when-32-bytes-long
 		t.Setenv("PROMOCODE_FARM_CHECK_TIMEOUT", "120s")
 		t.Setenv("PROMOCODE_VERIFICATION_CACHE_TTL", "4h")
 		t.Setenv("PROMOCODE_VERIFICATION_POLL_INTERVAL", "3s")
+		t.Setenv("PROMOCODE_RECHECK_ENABLED", "true")
+		t.Setenv("PROMOCODE_RECHECK_INTERVAL", "10m")
+		t.Setenv("PROMOCODE_RECHECK_FRESHNESS_TTL", "12h")
+		t.Setenv("PROMOCODE_RECHECK_BATCH_SIZE", "12")
+		t.Setenv("PROMOCODE_RECHECK_MAX_ACTIVE_GLOBAL", "40")
 		cfg, err := LoadCoreService()
 		if err != nil {
 			t.Fatal(err)
 		}
 		if cfg.Farm.BaseURL != "http://127.0.0.1:8090" || cfg.Farm.ServiceToken != token ||
 			cfg.Farm.RequestTimeout != 12*time.Second || cfg.Farm.CheckTimeout != 120*time.Second ||
-			cfg.Farm.CacheTTL != 4*time.Hour || cfg.Farm.PollInterval != 3*time.Second {
+			cfg.Farm.CacheTTL != 4*time.Hour || cfg.Farm.PollInterval != 3*time.Second ||
+			!cfg.Farm.RecheckEnabled || cfg.Farm.RecheckInterval != 10*time.Minute ||
+			cfg.Farm.RecheckFreshnessTTL != 12*time.Hour || cfg.Farm.RecheckBatchSize != 12 ||
+			cfg.Farm.RecheckMaxActiveGlobal != 40 {
 			t.Fatalf("unexpected configured farm settings: %+v", cfg.Farm)
 		}
 	})
@@ -452,6 +468,13 @@ farm_service_token: ignored-from-file-even-when-32-bytes-long
 			{name: "bad check timeout", env: map[string]string{"PROMOCODE_FARM_CHECK_TIMEOUT": "-5s"}, want: "PROMOCODE_FARM_CHECK_TIMEOUT"},
 			{name: "bad cache ttl", env: map[string]string{"PROMOCODE_VERIFICATION_CACHE_TTL": "0s"}, want: "PROMOCODE_VERIFICATION_CACHE_TTL"},
 			{name: "bad poll interval", env: map[string]string{"PROMOCODE_VERIFICATION_POLL_INTERVAL": "invalid"}, want: "PROMOCODE_VERIFICATION_POLL_INTERVAL"},
+			{name: "bad recheck enabled", env: map[string]string{"PROMOCODE_RECHECK_ENABLED": "yep"}, want: "PROMOCODE_RECHECK_ENABLED"},
+			{name: "bad recheck interval", env: map[string]string{"PROMOCODE_RECHECK_INTERVAL": "0s"}, want: "PROMOCODE_RECHECK_INTERVAL"},
+			{name: "bad recheck freshness ttl", env: map[string]string{"PROMOCODE_RECHECK_FRESHNESS_TTL": "-1h"}, want: "PROMOCODE_RECHECK_FRESHNESS_TTL"},
+			{name: "recheck batch size zero", env: map[string]string{"PROMOCODE_RECHECK_BATCH_SIZE": "0"}, want: "PROMOCODE_RECHECK_BATCH_SIZE"},
+			{name: "recheck batch size above 50", env: map[string]string{"PROMOCODE_RECHECK_BATCH_SIZE": "51"}, want: "PROMOCODE_RECHECK_BATCH_SIZE"},
+			{name: "recheck max active zero", env: map[string]string{"PROMOCODE_RECHECK_MAX_ACTIVE_GLOBAL": "0"}, want: "PROMOCODE_RECHECK_MAX_ACTIVE_GLOBAL"},
+			{name: "recheck max active above 100", env: map[string]string{"PROMOCODE_RECHECK_MAX_ACTIVE_GLOBAL": "101"}, want: "PROMOCODE_RECHECK_MAX_ACTIVE_GLOBAL"},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				clearFarmEnv(t)
