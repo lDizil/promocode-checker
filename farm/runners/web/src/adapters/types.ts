@@ -28,6 +28,7 @@ export interface AdapterContext {
   logger: Logger;
   override?: AdapterOverride;
   trace(message: string): void;
+  captureDiagnosticScreenshot(reason: string): Promise<void>;
 }
 
 export interface AdapterOutcome {

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { GRPC_CHANNEL_OPTIONS } from '../../src/agent/grpcClient.js';
 import { parseCaptureArgs } from '../../src/cli/captureSession.js';
 import { buildDeviceDescriptors, loadConfig, REQUIRED_CHROME_ARG } from '../../src/config.js';
 
@@ -106,5 +107,12 @@ describe('parseCaptureArgs', () => {
 
   it('rejects unsupported merchants', () => {
     expect(() => parseCaptureArgs(['--merchant=ozon', '--label=test'])).toThrow(/yandex-lavka/);
+  });
+});
+
+describe('GRPC_CHANNEL_OPTIONS', () => {
+  it('stays compatible with Go gRPC server default KeepaliveEnforcementPolicy', () => {
+    expect(GRPC_CHANNEL_OPTIONS['grpc.keepalive_permit_without_calls']).toBe(0);
+    expect(Number(GRPC_CHANNEL_OPTIONS['grpc.keepalive_time_ms'])).toBeGreaterThanOrEqual(300_000);
   });
 });

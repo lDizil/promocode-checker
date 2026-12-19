@@ -23,6 +23,16 @@ export const NODE_AUTH_HEADER = 'x-farm-node-token';
 const MAX_GRPC_MSG_BYTES = 32 * 1024 * 1024;
 const DEFAULT_UNARY_DEADLINE_MS = 15_000;
 
+// Keepalive settings compatible with Go gRPC server default KeepaliveEnforcementPolicy
+// (MinTime: 5m, PermitWithoutStream: false). Liveness is maintained by the Heartbeat stream.
+export const GRPC_CHANNEL_OPTIONS: grpc.ClientOptions = {
+  'grpc.max_receive_message_length': MAX_GRPC_MSG_BYTES,
+  'grpc.max_send_message_length': MAX_GRPC_MSG_BYTES,
+  'grpc.keepalive_time_ms': 360_000,
+  'grpc.keepalive_timeout_ms': 20_000,
+  'grpc.keepalive_permit_without_calls': 0,
+};
+
 export interface RegisterNodeInput {
   name: string;
   nodeType: 'web';
@@ -213,13 +223,7 @@ export class FarmGrpcClient implements FarmControlClient {
     const ServiceCtor = loadFarmRunnerService(options.protoPath);
     const creds = buildCredentials(options.tls);
     this.nodeToken = options.nodeToken;
-    this.client = new ServiceCtor(options.grpcAddr, creds, {
-      'grpc.max_receive_message_length': MAX_GRPC_MSG_BYTES,
-      'grpc.max_send_message_length': MAX_GRPC_MSG_BYTES,
-      'grpc.keepalive_time_ms': 30_000,
-      'grpc.keepalive_timeout_ms': 10_000,
-      'grpc.keepalive_permit_without_calls': 1,
-    });
+    this.client = new ServiceCtor(options.grpcAddr, creds, GRPC_CHANNEL_OPTIONS);
   }
 
   private authMetadata(): grpc.Metadata {

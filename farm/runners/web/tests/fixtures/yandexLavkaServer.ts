@@ -5,6 +5,8 @@ export type LavkaScenarioMode =
   | 'normal'
   | 'smartcaptcha'
   | 'smartcaptcha_on_promo'
+  | 'promo_empty_503'
+  | 'promo_empty_401'
   | 'needs_reauth'
   | 'banned'
   | 'shop_unavailable';
@@ -278,6 +280,18 @@ export async function startYandexLavkaFixtureServer(): Promise<LavkaFixtureServe
       const raw = await readBody(req);
       const body = JSON.parse(raw) as { code: string };
       const code = body.code.trim().toUpperCase();
+
+      if (state.mode === 'promo_empty_503') {
+        res.writeHead(503);
+        res.end();
+        return;
+      }
+
+      if (state.mode === 'promo_empty_401') {
+        res.writeHead(401);
+        res.end();
+        return;
+      }
 
       if (state.mode === 'smartcaptcha_on_promo') {
         res.writeHead(200, { 'Content-Type': 'application/json' });

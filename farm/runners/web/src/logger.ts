@@ -12,9 +12,26 @@ const SENSITIVE_KEY_PATTERN =
 
 const URL_CREDENTIALS_PATTERN = /([a-z][a-z0-9+.-]*:\/\/)([^/@\s]+@)/gi;
 const BEARER_PATTERN = /(Bearer\s+)[A-Za-z0-9._~+/=-]+/gi;
-const COOKIE_HEADER_PATTERN = /((?:set-)?cookie\s*[:=]\s*)([^\r\n;]+)/gi;
+const COOKIE_HEADER_PATTERN = /((?:set-)?cookie\s*[:=]\s*)([^\r\n]+)/gi;
 const QUERY_SECRET_PATTERN =
-  /([?&](?:token|access_token|auth|key|api_key|secret|password|session|session_id|sig|signature)=)([^&#\s]+)/gi;
+  /([?&](?:token|access_token|auth|auth_state|key|api_key|secret|password|session|session_id|sig|signature|cookie|jwt)=)([^&#\s]+)/gi;
+
+const SENSITIVE_QUERY_KEYS = new Set([
+  'token',
+  'access_token',
+  'auth',
+  'auth_state',
+  'key',
+  'api_key',
+  'secret',
+  'password',
+  'session',
+  'session_id',
+  'sig',
+  'signature',
+  'cookie',
+  'jwt',
+]);
 
 export function sanitizeUrl(rawUrl: string): string {
   try {
@@ -22,21 +39,8 @@ export function sanitizeUrl(rawUrl: string): string {
     const hasAuth = Boolean(parsed.username || parsed.password);
     parsed.username = '';
     parsed.password = '';
-    const sensitiveParams = [
-      'token',
-      'access_token',
-      'auth',
-      'key',
-      'api_key',
-      'secret',
-      'password',
-      'session',
-      'session_id',
-      'sig',
-      'signature',
-    ];
-    for (const key of sensitiveParams) {
-      if (parsed.searchParams.has(key)) {
+    for (const key of Array.from(parsed.searchParams.keys())) {
+      if (SENSITIVE_QUERY_KEYS.has(key.toLowerCase())) {
         parsed.searchParams.set(key, 'REDACTED');
       }
     }

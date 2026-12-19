@@ -5,7 +5,7 @@ import { chromium } from 'playwright';
 import { PaymentGuard } from '../browser/paymentGuard.js';
 import { PLATFORM_PROFILES } from '../browser/sessionContext.js';
 import { REQUIRED_CHROME_ARG } from '../config.js';
-import { Logger } from '../logger.js';
+import { Logger, redactSecrets, sanitizeUrl } from '../logger.js';
 import type { CustomerType, WebPlatform } from '../types.js';
 
 const MERCHANT_URLS: Record<string, string> = {
@@ -177,9 +177,9 @@ async function uploadSessionToControlPlane(
   });
 
   if (!response.ok) {
-    const errText = await response.text().catch(() => '');
+    const errText = redactSecrets(await response.text().catch(() => ''), [adminToken]);
     throw new Error(
-      `Farm Admin API ${isUpdate ? 'PATCH' : 'POST'} ${endpoint} failed with HTTP ${response.status}: ${errText.slice(0, 200)}`,
+      `Farm Admin API ${isUpdate ? 'PATCH' : 'POST'} ${sanitizeUrl(endpoint)} failed with HTTP ${response.status}: ${errText.slice(0, 200)}`,
     );
   }
 
@@ -288,7 +288,10 @@ const isDirectExecution =
 
 if (isDirectExecution) {
   run().catch((err) => {
-    process.stderr.write(`Error: ${err instanceof Error ? err.message : String(err)}\n`);
+    const rawMsg = err instanceof Error ? err.message : String(err);
+    const adminToken = (process.env.FARM_ADMIN_TOKEN ?? '').trim();
+    const safeMsg = redactSecrets(rawMsg, adminToken ? [adminToken] : []);
+    process.stderr.write(`Error: ${safeMsg}\n`);
     process.exitCode = 1;
   });
 }

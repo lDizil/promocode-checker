@@ -4,7 +4,7 @@ import { FarmGrpcClient } from './agent/grpcClient.js';
 import { RunnerLoop } from './agent/runnerLoop.js';
 import { PlaywrightJobExecutor } from './browser/executor.js';
 import { buildDeviceDescriptors, loadConfig } from './config.js';
-import { Logger } from './logger.js';
+import { Logger, redactSecrets } from './logger.js';
 
 async function main(): Promise<void> {
   const config = loadConfig(process.env);
@@ -102,7 +102,9 @@ async function main(): Promise<void> {
 }
 
 main().catch((err) => {
-  const message = err instanceof Error ? err.message : String(err);
-  process.stderr.write(`${JSON.stringify({ ts: new Date().toISOString(), level: 'error', msg: message })}\n`);
+  const rawMessage = err instanceof Error ? err.message : String(err);
+  const nodeToken = (process.env.FARM_NODE_TOKEN ?? '').trim();
+  const safeMessage = redactSecrets(rawMessage, nodeToken ? [nodeToken] : []);
+  process.stderr.write(`${JSON.stringify({ ts: new Date().toISOString(), level: 'error', msg: safeMessage })}\n`);
   process.exitCode = 1;
 });

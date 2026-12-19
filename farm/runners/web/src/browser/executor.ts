@@ -5,13 +5,13 @@ import type { AdapterRegistry } from '../adapters/registry.js';
 import type { AdapterOutcome } from '../adapters/types.js';
 import type { JobExecutionHandler, JobResultDraft } from '../agent/runnerLoop.js';
 import type { AdapterOverridesMap } from '../config.js';
-import type { Logger } from '../logger.js';
-import type { FarmJobLease } from '../types.js';
-import { captureInconclusiveArtifacts } from './artifacts.js';
+import { type Logger, redactSecrets } from '../logger.js';
+import { FARM_LIMITS, type FarmJobLease, type JobArtifact } from '../types.js';
+import { buildRedactedLogArtifact, captureScreenshotArtifact } from './artifacts.js';
 import {
   createSessionBrowserContext,
-  extractCookieSecrets,
   extractProxySecrets,
+  extractStorageStateSecrets,
   parseProxyUrl,
   parseStorageState,
   type ProxyConfig,
@@ -24,7 +24,10 @@ export interface PlaywrightJobExecutorOptions {
   adapterOverrides?: AdapterOverridesMap;
 }
 
-function mapAdapterOutcomeToDraft(outcome: AdapterOutcome): JobResultDraft {
+function mapAdapterOutcomeToDraft(
+  outcome: AdapterOutcome,
+  extraSecrets: readonly string[],
+): JobResultDraft {
   const draft: JobResultDraft = {
     outcome: outcome.outcome,
     session_health: outcome.sessionHealth,
@@ -40,20 +43,33 @@ function mapAdapterOutcomeToDraft(outcome: AdapterOutcome): JobResultDraft {
       draft.discount_percent = outcome.discountPercent;
     }
     if (outcome.appliedConditionsNote) {
-      draft.applied_conditions_note = truncateRawReason(outcome.appliedConditionsNote);
+      draft.applied_conditions_note = truncateRawReason(
+        redactSecrets(outcome.appliedConditionsNote, extraSecrets),
+      );
     }
   } else if (outcome.outcome === 'rejected') {
     draft.reject_reason = outcome.rejectReason ?? 'other';
     if (outcome.rawReason) {
-      draft.raw_reason = truncateRawReason(outcome.rawReason);
+      draft.raw_reason = truncateRawReason(redactSecrets(outcome.rawReason, extraSecrets));
     }
   } else {
     draft.inconclusive_reason = outcome.inconclusiveReason ?? 'internal_error';
     if (outcome.rawReason) {
-      draft.raw_reason = truncateRawReason(outcome.rawReason);
+      draft.raw_reason = truncateRawReason(redactSecrets(outcome.rawReason, extraSecrets));
     }
   }
   return draft;
+}
+
+function computeBoundedPageTimeoutMs(job: FarmJobLease): { opMs: number; navMs: number } {
+  const requestedMs = Math.max(3000, (job.timeout_sec > 0 ? job.timeout_sec : 90) * 1000);
+  const leaseRemainingMs =
+    job.lease_expires_unix_ms > 0 ? Math.max(3000, job.lease_expires_unix_ms - Date.now() - 4000) : requestedMs;
+  const budgetMs = Math.min(requestedMs, leaseRemainingMs);
+  return {
+    opMs: Math.min(10_000, Math.max(2000, Math.floor(budgetMs * 0.6))),
+    navMs: Math.min(15_000, Math.max(3000, Math.floor(budgetMs * 0.75))),
+  };
 }
 
 export class PlaywrightJobExecutor implements JobExecutionHandler {
@@ -120,7 +136,10 @@ export class PlaywrightJobExecutor implements JobExecutionHandler {
       };
     }
 
-    const extraSecrets = [...extractProxySecrets(proxy), ...extractCookieSecrets(parsedState.state)];
+    const extraSecrets = [
+      ...extractProxySecrets(proxy),
+      ...extractStorageStateSecrets(parsedState.state),
+    ];
     const jobLogger = this.logger.child(job.merchant_slug, extraSecrets);
     const traceLines: string[] = [];
     const trace = (message: string): void => {
@@ -135,8 +154,35 @@ export class PlaywrightJobExecutor implements JobExecutionHandler {
       logger: jobLogger,
     });
 
+    const timeouts = computeBoundedPageTimeoutMs(job);
+    handle.page.setDefaultTimeout(timeouts.opMs);
+    handle.page.setDefaultNavigationTimeout(timeouts.navMs);
+
+    let preCleanupScreenshot: JobArtifact | null = null;
+    const captureDiagnosticScreenshot = async (reason: string): Promise<void> => {
+      if (preCleanupScreenshot || handle.page.isClosed()) {
+        return;
+      }
+      preCleanupScreenshot = await captureScreenshotArtifact(handle.page, {
+        merchant_slug: job.merchant_slug,
+        platform: job.platform,
+        inconclusive_reason: reason,
+        captured_before_cleanup: true,
+      });
+    };
+
+    // Unblock any hung Playwright call when the job deadline aborts, while giving
+    // responsive adapters a short grace window to run finally cleanup cleanly.
+    let abortCloseTimer: NodeJS.Timeout | null = null;
     const onAbort = () => {
       trace('job deadline signal aborted');
+      void captureDiagnosticScreenshot('timeout').catch(() => {});
+      abortCloseTimer = setTimeout(() => {
+        if (!handle.page.isClosed()) {
+          void handle.page.close().catch(() => {});
+        }
+      }, 1500);
+      abortCloseTimer.unref?.();
     };
     signal.addEventListener('abort', onAbort, { once: true });
 
@@ -156,10 +202,15 @@ export class PlaywrightJobExecutor implements JobExecutionHandler {
           logger: jobLogger,
           override: this.adapterOverrides[job.merchant_slug],
           trace,
+          captureDiagnosticScreenshot,
         });
       } catch (err) {
         const timedOut = signal.aborted;
-        trace(`adapter failed: ${err instanceof Error ? err.message : String(err)}`);
+        const safeErrMsg = redactSecrets(
+          err instanceof Error ? err.message : 'Adapter execution error',
+          extraSecrets,
+        );
+        trace(`adapter failed: ${safeErrMsg}`);
         jobLogger.warn('adapter execution threw error', {
           job_id: job.job_id,
           timed_out: timedOut,
@@ -171,7 +222,7 @@ export class PlaywrightJobExecutor implements JobExecutionHandler {
           sessionHealth: 'ok',
           rawReason: timedOut
             ? 'Verification timed out before completing'
-            : truncateRawReason(err instanceof Error ? err.message : 'Adapter execution error'),
+            : truncateRawReason(safeErrMsg),
         };
       }
 
@@ -179,22 +230,32 @@ export class PlaywrightJobExecutor implements JobExecutionHandler {
         trace(`payment guard blocked ${handle.paymentGuard.blockedCount} forbidden request(s)`);
       }
 
-      const draft = mapAdapterOutcomeToDraft(outcome);
+      const draft = mapAdapterOutcomeToDraft(outcome, extraSecrets);
       if (draft.outcome === 'inconclusive') {
-        const artifacts = await captureInconclusiveArtifacts({
-          page: handle.page,
-          traceLines,
-          extraSecrets,
-          merchantSlug: job.merchant_slug,
+        const meta = {
+          merchant_slug: job.merchant_slug,
           platform: job.platform,
-          inconclusiveReason: draft.inconclusive_reason,
-        });
+          inconclusive_reason: draft.inconclusive_reason ?? 'unknown',
+        };
+        const artifacts: JobArtifact[] = [];
+        const screenshot =
+          preCleanupScreenshot ?? (await captureScreenshotArtifact(handle.page, meta));
+        if (screenshot) {
+          artifacts.push(screenshot);
+        }
+        const logArtifact = buildRedactedLogArtifact(traceLines, extraSecrets, meta);
+        if (logArtifact) {
+          artifacts.push(logArtifact);
+        }
         if (artifacts.length > 0) {
-          draft.artifacts = artifacts;
+          draft.artifacts = artifacts.slice(0, FARM_LIMITS.MAX_ARTIFACTS_PER_JOB);
         }
       }
       return draft;
     } finally {
+      if (abortCloseTimer) {
+        clearTimeout(abortCloseTimer);
+      }
       signal.removeEventListener('abort', onAbort);
       await handle.close();
     }

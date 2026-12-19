@@ -14,6 +14,7 @@ export interface PaymentGuardDecision {
 }
 
 const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+const CREATE_OR_SUBMIT_METHODS = new Set(['POST', 'PUT', 'PATCH']);
 
 const BLOCKED_PAYMENT_HOSTS: readonly RegExp[] = [
   /(^|\.)yookassa\.ru$/i,
@@ -46,9 +47,15 @@ const BLOCKED_HOST_PATH_RULES: readonly RegExp[] = [
 ];
 
 const BLOCKED_MUTATING_PATH_PATTERNS: readonly RegExp[] = [
+  // Direct & versioned order/checkout submission actions
   /\/orders?\/(?:v\d+\/)?(?:create|submit|confirm|place|commit|complete|pay|finish)(?:\/|$)/i,
   /\/grocery-orders\/(?:v\d+\/)?(?:create|submit|confirm|commit|pay)(?:\/|$)/i,
-  /\/checkout\/(?:v\d+\/)?(?:create|submit|confirm|complete|place|order|pay|finish)(?:\/|$)/i,
+  /\/checkouts?\/(?:v\d+\/)?(?:create|submit|confirm|complete|place|order|pay|finish)(?:\/|$)/i,
+  // RESTful ID-segmented order/checkout mutations (e.g. /api/v2/orders/{id}/complete)
+  /\/orders?\/[^/]+\/(?:create|submit|confirm|place|commit|complete|pay|finish)(?:\/|$)/i,
+  /\/grocery-orders\/[^/]+\/(?:create|submit|confirm|commit|pay)(?:\/|$)/i,
+  /\/checkouts?\/[^/]+\/(?:create|submit|confirm|complete|place|order|pay|finish)(?:\/|$)/i,
+  // Payments and card-binding routes
   /\/(?:api\/(?:v\d+|next\/v\d+)\/)?payments?(?:\/|$)/i,
   /\/pay(?:\/|$)/i,
   /\/billing\/pay(?:\/|$)/i,
@@ -56,9 +63,10 @@ const BLOCKED_MUTATING_PATH_PATTERNS: readonly RegExp[] = [
   /\/(?:bind-card|card\/bind)(?:\/|$)/i,
 ];
 
-// Explicit cart/promo endpoints are permitted unless they also hit an order-submit/payment route.
-const ALLOWED_CART_PROMO_PATH_PATTERN =
-  /\/(?:cart|basket|promo|promocode|promocodes|coupon|coupons|discount|discounts|promotions|line_items|items)(?:\/|$)/i;
+// Bare REST order/checkout creation endpoints (e.g. POST /orders, POST /api/v3/orders, POST /api/v2/checkout).
+const BLOCKED_BARE_ORDER_CREATE_PATTERNS: readonly RegExp[] = [
+  /^(?:\/(?:api|lavka|next)(?:\/v\d+)?|\/v\d+)?\/(?:orders?|grocery-orders|checkouts?)\/?$/i,
+];
 
 export function classifyPaymentGuardRequest(method: string, rawUrl: string): PaymentGuardDecision {
   const upperMethod = method.toUpperCase();
@@ -95,9 +103,12 @@ export function classifyPaymentGuardRequest(method: string, rawUrl: string): Pay
     }
   }
 
-  // Cart & promo endpoints pass through cleanly.
-  if (ALLOWED_CART_PROMO_PATH_PATTERN.test(pathname)) {
-    return { blocked: false };
+  if (CREATE_OR_SUBMIT_METHODS.has(upperMethod)) {
+    for (const barePattern of BLOCKED_BARE_ORDER_CREATE_PATTERNS) {
+      if (barePattern.test(pathname)) {
+        return { blocked: true, reason: `blocked_bare_order_creation:${pathname}` };
+      }
+    }
   }
 
   return { blocked: false };

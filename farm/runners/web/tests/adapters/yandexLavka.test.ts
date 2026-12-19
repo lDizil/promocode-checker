@@ -1,6 +1,10 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { type Browser, chromium } from 'playwright';
-import { createDefaultAdapterRegistry } from '../../src/adapters/registry.js';
+import { AdapterRegistry, createDefaultAdapterRegistry } from '../../src/adapters/registry.js';
+import type { MerchantAdapter } from '../../src/adapters/types.js';
+import {
+  runStorefrontPromoCheck,
+} from '../../src/adapters/storefrontHelpers.js';
 import { PlaywrightJobExecutor } from '../../src/browser/executor.js';
 import { createSessionBrowserContext, parseStorageState } from '../../src/browser/sessionContext.js';
 import { REQUIRED_CHROME_ARG } from '../../src/config.js';
@@ -174,15 +178,180 @@ describe('YandexLavkaAdapter (real Playwright)', () => {
     expect(result.session_health).toBe('ok');
   });
 
-  it('handles malformed auth_state_json safely as needs_reauth without crashing', async () => {
-    const result = await executor.execute(
-      makeLavkaJob({ auth_state_json: 'not-valid-json' }),
+  it('handles malformed auth_state_json and invalid cookie objects safely as needs_reauth without crashing', async () => {
+    const invalidCases = [
+      'not-valid-json',
+      JSON.stringify({ cookies: [{ name: 'lavka_session', value: 'valid' }] }), // missing domain/url
+      JSON.stringify({ cookies: ['bad-cookie-entry'] }),
+      JSON.stringify({ cookies: [], origins: [{ origin: 'not-a-url', localStorage: [] }] }),
+    ];
+
+    for (const badState of invalidCases) {
+      const result = await executor.execute(
+        makeLavkaJob({ auth_state_json: badState }),
+        new AbortController().signal,
+      );
+      expect(result.outcome).toBe('inconclusive');
+      expect(result.inconclusive_reason).toBe('needs_reauth');
+      expect(result.session_health).toBe('needs_reauth');
+    }
+  });
+
+  it('maps empty-body promo XHR 503 to shop_unavailable and 401 to needs_reauth', async () => {
+    fixture.reset({ mode: 'promo_empty_503', preloadedSubtotalMinor: 50_000 });
+    const res503 = await executor.execute(makeLavkaJob({ code: 'SAVE300' }), new AbortController().signal);
+    expect(res503.outcome).toBe('inconclusive');
+    expect(res503.inconclusive_reason).toBe('shop_unavailable');
+    expect(res503.session_health).toBe('ok');
+
+    fixture.reset({ mode: 'promo_empty_401', preloadedSubtotalMinor: 50_000 });
+    const res401 = await executor.execute(makeLavkaJob({ code: 'SAVE300' }), new AbortController().signal);
+    expect(res401.outcome).toBe('inconclusive');
+    expect(res401.inconclusive_reason).toBe('needs_reauth');
+    expect(res401.session_health).toBe('needs_reauth');
+  });
+
+  it('captures pre-cleanup diagnostic screenshot and clears cart when SmartCaptcha triggers after basket prep', async () => {
+    fixture.reset({ mode: 'smartcaptcha_on_promo' });
+    const result = await executor.execute(makeLavkaJob({ code: 'SAVE300' }), new AbortController().signal);
+
+    expect(result.outcome).toBe('inconclusive');
+    expect(result.inconclusive_reason).toBe('captcha');
+    expect(result.session_health).toBe('captcha');
+    expect(fixture.state.addedProductIds.length).toBeGreaterThan(0);
+    expect(fixture.state.cartClearCount).toBe(1);
+
+    const screenshot = result.artifacts?.find((a) => a.kind === 'screenshot');
+    expect(screenshot).toBeDefined();
+    expect(JSON.parse(screenshot!.meta_json)).toMatchObject({ captured_before_cleanup: true });
+  });
+
+  it('triggers finally cart cleanup via runStorefrontPromoCheck even when ensureMinimumBasket throws mid-flow', async () => {
+    const adapterWithMidFlowFault: MerchantAdapter = {
+      merchantSlug: 'yandex-lavka',
+      supportedPlatforms: ['web'],
+      async checkPromo(ctx) {
+        let cartVisits = 0;
+        await ctx.page.route('**/cart', async (route) => {
+          cartVisits += 1;
+          // Visit 1: initial cart check (empty). Visit 2: post-add navigation inside ensureMinimumBasket -> fail!
+          // Visit 3: finally runBoundedCartCleanup navigation -> succeed so cart clears!
+          if (cartVisits === 2) {
+            await route.abort('failed');
+            return;
+          }
+          await route.continue();
+        });
+        return runStorefrontPromoCheck(ctx, {
+          merchantLabel: 'Yandex Lavka',
+          baseUrl: fixture.url,
+          selectors: {
+            productCards: ['[data-testid="product-card"]'],
+            addButtons: ['[data-testid="add-to-cart"]'],
+            incrementButtons: ['[data-testid="qty-inc"]'],
+            subtotal: ['[data-testid="cart-subtotal"]'],
+            promoToggle: ['[data-testid="promo-toggle"]'],
+            promoInput: ['[data-testid="promo-input"]'],
+            promoApply: ['[data-testid="promo-apply"]'],
+            promoApplied: ['[data-testid="promo-applied"]'],
+            promoError: ['[data-testid="promo-error"]'],
+            promoRemove: ['[data-testid="promo-remove"]'],
+            cartClear: ['[data-testid="cart-clear"]'],
+          },
+          detectNeedsReauth: async () => false,
+        });
+      },
+    };
+
+    const customExec = new PlaywrightJobExecutor({
+      browser,
+      registry: new AdapterRegistry().register(adapterWithMidFlowFault),
+      logger: new Logger({ level: 'error', sink: () => {} }),
+    });
+
+    const result = await customExec.execute(makeLavkaJob(), new AbortController().signal);
+    expect(result.outcome).toBe('inconclusive');
+    expect(result.inconclusive_reason).toBe('internal_error');
+    expect(fixture.state.addedProductIds).toContain('milk-1l');
+    expect(fixture.state.cartClearCount).toBe(1);
+    const screenshot = result.artifacts?.find((a) => a.kind === 'screenshot');
+    expect(screenshot).toBeDefined();
+    expect(JSON.parse(screenshot!.meta_json)).toMatchObject({ captured_before_cleanup: true });
+  });
+
+  it('redacts localStorage secrets from both raw_reason and log artifact when adapter throws', async () => {
+    const lsSecret = 'ls_bearer_secret_987654321';
+    const stateWithLocalStorage = JSON.stringify({
+      cookies: [
+        {
+          name: 'lavka_session',
+          value: 'valid',
+          domain: '127.0.0.1',
+          path: '/',
+          expires: -1,
+          httpOnly: true,
+          secure: false,
+          sameSite: 'Lax',
+        },
+      ],
+      origins: [
+        {
+          origin: fixture.url,
+          localStorage: [{ name: 'auth_token', value: lsSecret }],
+        },
+      ],
+    });
+
+    const leakyAdapter: MerchantAdapter = {
+      merchantSlug: 'yandex-lavka',
+      supportedPlatforms: ['web'],
+      async checkPromo(ctx) {
+        ctx.trace(`saw localStorage token ${lsSecret}`);
+        throw new Error(`upstream failed with token ${lsSecret} and Cookie: a=1; b=${lsSecret}`);
+      },
+    };
+
+    const customExec = new PlaywrightJobExecutor({
+      browser,
+      registry: new AdapterRegistry().register(leakyAdapter),
+      logger: new Logger({ level: 'error', sink: () => {} }),
+    });
+
+    const result = await customExec.execute(
+      makeLavkaJob({ auth_state_json: stateWithLocalStorage }),
       new AbortController().signal,
     );
 
     expect(result.outcome).toBe('inconclusive');
-    expect(result.inconclusive_reason).toBe('needs_reauth');
-    expect(result.session_health).toBe('needs_reauth');
+    expect(result.raw_reason).toBeTruthy();
+    expect(result.raw_reason).not.toContain(lsSecret);
+    const logArtifact = result.artifacts?.find((a) => a.kind === 'log');
+    expect(logArtifact).toBeDefined();
+    expect(logArtifact!.data.toString('utf8')).not.toContain(lsSecret);
+  });
+
+  it('honors basket_hint category while still enforcing §1.8 exclusions', async () => {
+    const bakeryRes = await executor.execute(
+      makeLavkaJob({
+        code: 'SAVE300',
+        basket_hint_json: JSON.stringify({ min_order_minor: 10_000, category: 'bakery' }),
+      }),
+      new AbortController().signal,
+    );
+    expect(bakeryRes.outcome).toBe('applied');
+    expect(fixture.state.addedProductIds).toEqual(['bread-1']);
+
+    fixture.reset();
+    const excludedHintRes = await executor.execute(
+      makeLavkaJob({
+        code: 'SAVE300',
+        basket_hint_json: JSON.stringify({ min_order_minor: 10_000, category: 'alcohol' }),
+      }),
+      new AbortController().signal,
+    );
+    expect(excludedHintRes.outcome).toBe('applied');
+    expect(fixture.state.addedProductIds).not.toContain('alc-wine');
+    expect(fixture.state.addedProductIds).toContain('milk-1l');
   });
 
   it('uses mobile_web viewport (390x844) and Mobile Chrome User-Agent', async () => {

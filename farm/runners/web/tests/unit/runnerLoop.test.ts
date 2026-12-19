@@ -279,4 +279,109 @@ describe('RunnerLoop', () => {
       session_health: 'ok',
     });
   });
+
+  it('ignores stale heartbeat stream errors so replacement stream timers stay intact', async () => {
+    const client = new FakeControlClient();
+    const executor: JobExecutionHandler = {
+      async execute() {
+        return { outcome: 'applied', session_health: 'ok' };
+      },
+    };
+
+    const loop = new RunnerLoop({
+      client,
+      executor,
+      logger: new Logger({ level: 'error', sink: () => {} }),
+      nodeName: 'stale-hb-node',
+      nodeVersion: '0.1.0',
+      devices: buildDeviceDescriptors(1, ['web']),
+      maxConcurrentBrowsers: 1,
+      pollIntervalMs: 100,
+      shutdownTimeoutMs: 2000,
+      initialBackoffMs: 20,
+    });
+
+    const runPromise = loop.start();
+    await waitUntil(() => client.streams.length === 1);
+    const stream1 = client.streams[0]!;
+
+    // Trigger disconnect on stream1 -> reconnect opens stream2.
+    const fakeErr = Object.assign(new Error('stream broken'), { code: 14 }) as grpc.ServiceError;
+    stream1.emitError(fakeErr);
+    await waitUntil(() => client.streams.length === 2);
+    const stream2 = client.streams[1]!;
+
+    // Now emit late stale error/end on superseded stream1: must NOT disturb stream2 or open stream3.
+    stream1.emitError(fakeErr);
+    stream1.emitEnd();
+
+    const sentBefore = stream2.sent.length;
+    await waitUntil(() => stream2.sent.length > sentBefore, 2000);
+    expect(client.streams).toHaveLength(2);
+
+    await loop.stop();
+    await runPromise;
+  });
+
+  it('stop() waits for an in-flight leaseJob to register, execute, and report its result', async () => {
+    const client = new FakeControlClient();
+    let releaseLease!: () => void;
+    let leaseStarted!: () => void;
+    const leaseStartedPromise = new Promise<void>((resolve) => {
+      leaseStarted = resolve;
+    });
+    const leaseGate = new Promise<void>((resolve) => {
+      releaseLease = resolve;
+    });
+
+    const originalLease = client.leaseJob.bind(client);
+    client.leaseJob = async (nodeId, slots) => {
+      leaseStarted();
+      await leaseGate;
+      return originalLease(nodeId, slots);
+    };
+    client.queuedJobs.push(makeJob({ job_id: '77777777-7777-4777-8777-777777777777' }));
+
+    const executor: JobExecutionHandler = {
+      async execute() {
+        await new Promise((r) => setTimeout(r, 80));
+        return {
+          outcome: 'applied',
+          discount_minor: 25_000,
+          currency: 'RUB',
+          session_health: 'ok',
+        };
+      },
+    };
+
+    const loop = new RunnerLoop({
+      client,
+      executor,
+      logger: new Logger({ level: 'error', sink: () => {} }),
+      nodeName: 'inflight-stop-node',
+      nodeVersion: '0.1.0',
+      devices: buildDeviceDescriptors(1, ['web']),
+      maxConcurrentBrowsers: 1,
+      pollIntervalMs: 40,
+      shutdownTimeoutMs: 5000,
+    });
+
+    const runPromise = loop.start();
+    await leaseStartedPromise;
+
+    // Request graceful stop WHILE leaseJob RPC is still in flight.
+    const stopPromise = loop.stop();
+    // Now Control Plane finishes returning the leased job.
+    releaseLease();
+
+    await stopPromise;
+    await runPromise;
+
+    expect(client.reportCalls).toHaveLength(1);
+    expect(client.reportCalls[0]).toMatchObject({
+      job_id: '77777777-7777-4777-8777-777777777777',
+      outcome: 'applied',
+      discount_minor: 25_000,
+    });
+  });
 });

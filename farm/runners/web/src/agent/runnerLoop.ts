@@ -157,13 +157,21 @@ export class RunnerLoop {
       shutdown_timeout_ms: this.shutdownTimeoutMs,
     });
 
+    const shutdownDeadline = Date.now() + this.shutdownTimeoutMs;
     this.wakePoll();
-    this.clearHeartbeatTimers();
+
+    // Wait for the main poll loop FIRST so any in-flight LeaseJob finishes and registers
+    // its leased job in activeJobs before we drain active jobs.
+    if (this.loopPromise) {
+      const remainingForLoop = Math.max(0, shutdownDeadline - Date.now());
+      await Promise.race([this.loopPromise, this.delay(remainingForLoop)]);
+    }
 
     if (this.activeJobs.size > 0) {
+      const remainingForJobs = Math.max(0, shutdownDeadline - Date.now());
       await Promise.race([
         Promise.allSettled(Array.from(this.activeJobs)),
-        this.delay(this.shutdownTimeoutMs),
+        this.delay(remainingForJobs),
       ]);
       if (this.activeJobs.size > 0) {
         this.logger.warn('shutdown timeout reached with active jobs still finishing', {
@@ -171,6 +179,8 @@ export class RunnerLoop {
         });
       }
     }
+
+    this.clearHeartbeatTimers();
 
     // Best-effort offline heartbeat before closing the stream.
     if (this.nodeId && this.heartbeatStream) {
@@ -193,9 +203,6 @@ export class RunnerLoop {
       this.heartbeatStream = null;
     }
 
-    if (this.loopPromise) {
-      await this.loopPromise;
-    }
     this.running = false;
   }
 
@@ -310,13 +317,11 @@ export class RunnerLoop {
     });
 
     stream.onError((err) => {
-      if (this.stopping) {
+      if (this.stopping || this.heartbeatStream !== stream) {
         return;
       }
       this.logger.warn('heartbeat stream error', { error: err });
-      if (this.heartbeatStream === stream) {
-        this.heartbeatStream = null;
-      }
+      this.heartbeatStream = null;
       this.clearHeartbeatTimers();
       if (isNotFoundGrpcError(err)) {
         void this.reregisterAndRestartHeartbeat();
@@ -326,13 +331,11 @@ export class RunnerLoop {
     });
 
     stream.onEnd(() => {
-      if (this.stopping) {
+      if (this.stopping || this.heartbeatStream !== stream) {
         return;
       }
       this.logger.warn('heartbeat stream ended by server; scheduling reconnect');
-      if (this.heartbeatStream === stream) {
-        this.heartbeatStream = null;
-      }
+      this.heartbeatStream = null;
       this.clearHeartbeatTimers();
       this.scheduleHeartbeatReconnect();
     });

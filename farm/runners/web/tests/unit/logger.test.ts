@@ -37,6 +37,18 @@ describe('Logger & secret redaction', () => {
     expect(sanitizeUrl('http://alice:s3cr3t@10.0.0.2:3128/path?token=abc&foo=bar')).toBe(
       'http://REDACTED@10.0.0.2:3128/path?token=REDACTED&foo=bar',
     );
+    expect(sanitizeUrl('https://shop.ru/cart?Token=SecretUpper&API_KEY=Key999&safe=ok')).toBe(
+      'https://shop.ru/cart?Token=REDACTED&API_KEY=REDACTED&safe=ok',
+    );
+
+    const multiCookie = redactSecrets(
+      'Cookie: a=1; session=secret_mid_value; c=3\nSet-Cookie: first=1; second=secret_second_value',
+    );
+    expect(multiCookie).not.toContain('a=1');
+    expect(multiCookie).not.toContain('secret_mid_value');
+    expect(multiCookie).not.toContain('c=3');
+    expect(multiCookie).not.toContain('secret_second_value');
+
     expect(redactSecrets('Cookie: Session_id=mysecretvalue\nBearer tok_12345')).not.toContain(
       'mysecretvalue',
     );
