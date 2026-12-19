@@ -1,0 +1,8 @@
+node_modules/
+dist/
+coverage/
+tests/
+sessions/
+*.session.json
+.env
+.env.*
