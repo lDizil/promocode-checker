@@ -23,6 +23,7 @@
 - **Health / Readiness**: `GET /health`, `GET /ready`.
 - **Dispatcher, Pool Manager & Background Reaper (`internal/dispatcher`)** — транзакционный подбор заданий по приоритету (`admin > user_request > scheduled`), per-merchant `max_rps`, подбор здоровой сессии по региону и `last_used_at`, circuit breaker (`closed → open → half_open`), возврат истёкших lease, снятие cooldown и перевод неактивных нод в `offline`.
 - **gRPC Server (`proto/farm/v1/runner.proto`, `internal/grpcserver`)** — `RegisterNode`, двунаправленный стрим `Heartbeat`, `LeaseJob`, `ReportResult` с проверкой токена `x-farm-node-token` и опциональным TLS/mTLS.
+- **Web Runner Node (`runners/web/`, TypeScript + Node 22 + Playwright)** — gRPC-агент с семафором браузеров (`FARM_MAX_CONCURRENT_BROWSERS=1`), изолированными `BrowserContext` (`web` и `mobile_web`), защитным блокировщиком оплаты `PaymentGuard`, двумя пилотными веб-адаптерами (`yandex-lavka`, `kuper`) с cleanup в `finally`, захватом скриншотов при `inconclusive`, CLI захвата тестовых сессий `capture-session`, `Dockerfile` и CI `.github/workflows/farm-web-runner.yml` (подробнее — [`runners/web/README.md`](runners/web/README.md)).
 
 ## Переменные окружения
 

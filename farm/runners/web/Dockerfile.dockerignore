@@ -1,0 +1,11 @@
+# BuildKit per-Dockerfile ignore file (context: farm/)
+runners/web/node_modules/
+runners/web/dist/
+runners/web/coverage/
+runners/web/tests/
+runners/web/sessions/
+runners/web/*.session.json
+runners/web/.env
+runners/web/.env.*
+bin/
+coverage.out
