@@ -98,7 +98,8 @@
   flex: none;
 }
 
-.actionsCol {
+.table .actionsCol {
+  inline-size: 1%;
   text-align: end;
   white-space: nowrap;
 }
