@@ -189,19 +189,68 @@ export const ADMIN_ROLE_LABELS: Record<AdminRole, string> = {
   editor: 'Редактор',
 }
 
-export const ADMIN_KNOWN_CATEGORIES: readonly { slug: string; title: string }[] = [
-  { slug: 'food', title: 'Еда и продукты' },
-  { slug: 'marketplaces', title: 'Маркетплейсы' },
-  { slug: 'clothing', title: 'Одежда' },
-  { slug: 'subscriptions', title: 'Подписки' },
-  { slug: 'travel', title: 'Путешествия' },
-  { slug: 'free', title: 'Бесплатно' },
-  { slug: 'free/cloud', title: 'Облака и VPS' },
-  { slug: 'free/ai', title: 'ИИ-модели и API' },
-  { slug: 'free/hosting', title: 'Хостинг' },
-  { slug: 'free/tools', title: 'Инструменты' },
-  { slug: 'free/students', title: 'Студентам' },
+const MAX_ADMIN_CATEGORY_LEN = 64
+
+export type AdminCategoryGroup = 'main' | 'free' | 'legacy'
+
+export interface AdminCategoryOption {
+  slug: string
+  title: string
+  group: AdminCategoryGroup
+}
+
+export const ADMIN_KNOWN_CATEGORIES: readonly AdminCategoryOption[] = [
+  { slug: 'food', title: 'Еда и продукты', group: 'main' },
+  { slug: 'marketplaces', title: 'Маркетплейсы', group: 'main' },
+  { slug: 'clothing', title: 'Одежда', group: 'main' },
+  { slug: 'subscriptions', title: 'Подписки', group: 'main' },
+  { slug: 'travel', title: 'Путешествия', group: 'main' },
+  { slug: 'free', title: 'Бесплатно', group: 'free' },
+  { slug: 'free/cloud', title: 'Облака и VPS', group: 'free' },
+  { slug: 'free/ai', title: 'ИИ-модели и API', group: 'free' },
+  { slug: 'free/hosting', title: 'Хостинг', group: 'free' },
+  { slug: 'free/tools', title: 'Инструменты', group: 'free' },
+  { slug: 'free/students', title: 'Студентам', group: 'free' },
+  { slug: 'other', title: 'Другое', group: 'main' },
 ]
+
+const ADMIN_CATEGORY_BY_SLUG = new Map<string, string>(ADMIN_KNOWN_CATEGORIES.map((cat) => [cat.slug, cat.title]))
+
+export function isKnownAdminCategorySlug(slug: string): boolean {
+  return ADMIN_CATEGORY_BY_SLUG.has(slug.trim())
+}
+
+export function getAdminCategoryTitle(slug: string): string {
+  const trimmed = slug.trim()
+  if (trimmed === '') return 'Другое'
+  return ADMIN_CATEGORY_BY_SLUG.get(trimmed) ?? trimmed
+}
+
+export function getAdminCategoryOptions(currentSlug?: string | null): readonly AdminCategoryOption[] {
+  const trimmed = currentSlug?.trim() ?? ''
+  if (trimmed === '' || ADMIN_CATEGORY_BY_SLUG.has(trimmed)) {
+    return ADMIN_KNOWN_CATEGORIES
+  }
+  return [{ slug: trimmed, title: `${trimmed} (текущая)`, group: 'legacy' }, ...ADMIN_KNOWN_CATEGORIES]
+}
+
+export function validateAdminCategorySlug(
+  raw: string,
+  options: { required: boolean; allowedLegacyCategory?: string | null },
+): string | undefined {
+  const trimmed = raw.trim()
+  if (trimmed === '') {
+    return options.required ? 'Выберите категорию каталога' : undefined
+  }
+  if (raw.includes('\0') || Array.from(trimmed).length > MAX_ADMIN_CATEGORY_LEN) {
+    return `Категория не должна превышать ${MAX_ADMIN_CATEGORY_LEN} символов`
+  }
+  const allowedLegacy = options.allowedLegacyCategory?.trim() ?? ''
+  if (!isKnownAdminCategorySlug(trimmed) && (allowedLegacy === '' || trimmed !== allowedLegacy)) {
+    return 'Выберите категорию из списка каталога'
+  }
+  return undefined
+}
 
 export const OFFER_TYPE_LABELS: Record<AdminOfferType, string> = {
   promo_code: 'Промокод',

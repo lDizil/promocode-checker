@@ -14,6 +14,7 @@ import { Switch } from '@/common/ui/Switch/index.ts'
 import {
   ArchiveMerchantDialog,
   CreateOfferDrawer,
+  FarmCapabilitiesBanner,
   FarmCheckDrawer,
   ManualCheckDrawer,
   MerchantEditForm,
@@ -23,6 +24,7 @@ import {
   canMutateMerchant,
   formatAdminDateTime,
   getGlobalFlagOverrides,
+  getMerchantFarmEligibility,
   isAdminApiError,
   useAdminMerchantDetail,
   useAdminMerchantsActions,
@@ -30,6 +32,7 @@ import {
   useFarmCheckDrawer,
   useHidePromoCode,
   useRecordManualCheck,
+  useStaffOffers,
   useUpdateMerchant,
   useUpdatePromoCode,
   type ManualCheckTarget,
@@ -44,6 +47,7 @@ export interface AdminMerchantDetailPageProps {
 
 export function AdminMerchantDetailPage({ merchantId }: AdminMerchantDetailPageProps) {
   const { merchantQuery, promoCodesQuery } = useAdminMerchantDetail(merchantId)
+  const merchantOffersQuery = useStaffOffers({ merchantId, includeEnded: true, limit: 100 })
   const farmCheck = useFarmCheckDrawer(merchantId)
   const { pendingVisibility, pendingVerification, toggleVisibility, toggleVerification, archiveMutation } =
     useAdminMerchantsActions()
@@ -112,6 +116,24 @@ export function AdminMerchantDetailPage({ merchantId }: AdminMerchantDetailPageP
   const merchant = merchantQuery.data
   const mutable = canMutateMerchant(merchant)
   const overrides = getGlobalFlagOverrides(merchant)
+  const offersById = new Map((merchantOffersQuery.data?.items ?? []).map((offer) => [offer.id, offer]))
+  const merchantFarmEligibility = getMerchantFarmEligibility(
+    {
+      verificationEnabled: merchant.effectiveVerificationEnabled,
+      verificationMessage: merchant.verificationMessage,
+      merchantArchivedAt: merchant.archivedAt,
+      merchantVisibilityStatus: merchant.visibilityStatus,
+      merchantSlug: merchant.slug,
+      merchantName: merchant.name,
+      merchantSiteUrl: merchant.siteUrl,
+      hasCanonicalMerchantSlug: true,
+    },
+    farmCheck.capabilities,
+    {
+      capabilitiesLoading: farmCheck.capabilitiesLoading,
+      capabilitiesError: Boolean(farmCheck.capabilitiesError),
+    },
+  )
   const formResetKey = `${merchant.id}:${merchant.name}:${merchant.siteUrl}:${merchant.description ?? ''}`
   const singleMerchantOption: StaffMerchant[] = [
     {
@@ -283,11 +305,24 @@ export function AdminMerchantDetailPage({ merchantId }: AdminMerchantDetailPageP
 
       <section className={styles.section} aria-labelledby="merchant-promocodes-title">
         <SectionHeader id="merchant-promocodes-title" title="Промокоды магазина" />
+        <FarmCapabilitiesBanner
+          {...farmCheck.bannerProps}
+          headingLevel={3}
+          merchantFocus={{
+            merchantName: merchant.name,
+            merchantSlug: merchant.slug,
+            eligibility: merchantFarmEligibility,
+          }}
+        />
         <PromoCodeList
           merchant={merchant}
           promoCodes={promoCodesQuery.data ?? []}
           loading={merchant.effectiveVisible && promoCodesQuery.isPending}
-          onFarmCheck={(promo) => farmCheck.openForPromoCode(promo, merchant)}
+          capabilities={farmCheck.capabilities}
+          capabilitiesLoading={farmCheck.capabilitiesLoading}
+          capabilitiesError={Boolean(farmCheck.capabilitiesError)}
+          offersById={offersById}
+          onFarmCheck={(promo) => farmCheck.openForPromoCode(promo, merchant, offersById.get(promo.id))}
           onManualCheck={(promo) => {
             setManualCheckError(null)
             setManualCheckTarget({

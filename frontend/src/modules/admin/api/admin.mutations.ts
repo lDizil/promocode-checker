@@ -64,6 +64,7 @@ function handleAdminMutationError(
       void queryClient.invalidateQueries({ queryKey: adminQueries.offersRoot() })
       void queryClient.invalidateQueries({ queryKey: adminQueries.verificationCapabilitiesRoot() })
       queryClient.removeQueries({ queryKey: adminQueries.farmCheckRoot() })
+      queryClient.removeQueries({ queryKey: adminQueries.farmCheckOfferSyncRoot() })
       toast.error('Сессия истекла — войдите снова')
       return
     }
@@ -134,6 +135,7 @@ export function useAdminLogout() {
       queryClient.removeQueries({ queryKey: adminQueries.staffMerchantsRoot() })
       queryClient.removeQueries({ queryKey: adminQueries.verificationCapabilitiesRoot() })
       queryClient.removeQueries({ queryKey: adminQueries.farmCheckRoot() })
+      queryClient.removeQueries({ queryKey: adminQueries.farmCheckOfferSyncRoot() })
       toast.info('Вы вышли из админки')
     },
     onError: () => {
@@ -405,6 +407,7 @@ export function invalidateAfterFarmCheckOutcome(
   queryClient: QueryClient,
   checkId: string,
   merchantId?: string,
+  offerId?: string,
 ): boolean {
   let seen = invalidatedFarmChecks.get(queryClient)
   if (!seen) {
@@ -417,6 +420,9 @@ export function invalidateAfterFarmCheckOutcome(
   seen.add(checkId)
 
   void queryClient.invalidateQueries({ queryKey: adminQueries.offersRoot() })
+  if (offerId) {
+    void queryClient.invalidateQueries({ queryKey: adminQueries.offer(offerId).queryKey })
+  }
   void queryClient.invalidateQueries({ queryKey: adminQueries.merchantPromoCodesRoot() })
   if (merchantId) {
     void queryClient.invalidateQueries({ queryKey: adminQueries.merchant(merchantId).queryKey })
@@ -435,8 +441,13 @@ export function useStartAdminFarmCheck(defaultMerchantId?: string) {
       const checkQueryKey = adminQueries.farmCheck(result.id).queryKey
       await queryClient.cancelQueries({ queryKey: checkQueryKey })
       queryClient.setQueryData<AdminFarmCheckDto>(checkQueryKey, result)
-      if (isFarmCheckDecisive(result.status)) {
-        invalidateAfterFarmCheckOutcome(queryClient, result.id, variables.merchantId ?? defaultMerchantId)
+      if (isFarmCheckDecisive(result.status) || result.cached) {
+        invalidateAfterFarmCheckOutcome(
+          queryClient,
+          result.id,
+          variables.merchantId ?? defaultMerchantId,
+          result.offer_id,
+        )
       }
     },
     onError: (error) => {
@@ -450,7 +461,7 @@ export function useStartAdminFarmCheck(defaultMerchantId?: string) {
   })
 }
 
-export function useCancelAdminFarmCheck() {
+export function useCancelAdminFarmCheck(defaultMerchantId?: string) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (checkId: string) => cancelAdminFarmCheck(checkId),
@@ -461,9 +472,27 @@ export function useCancelAdminFarmCheck() {
       const checkQueryKey = adminQueries.farmCheck(result.id).queryKey
       await queryClient.cancelQueries({ queryKey: checkQueryKey })
       queryClient.setQueryData<AdminFarmCheckDto>(checkQueryKey, result)
+      void queryClient.invalidateQueries({ queryKey: adminQueries.merchantsRoot() })
+      if (defaultMerchantId) {
+        void queryClient.invalidateQueries({ queryKey: adminQueries.merchant(defaultMerchantId).queryKey })
+      }
       toast.info('Проверка на ферме отменена')
     },
-    onError: (error) => {
+    onError: async (error, checkId) => {
+      if (isAdminApiError(error) && error.status === 409) {
+        // Check already moved from queued to running or terminal; refetch authoritative state with ?refresh=true.
+        try {
+          const refreshed = await queryClient.fetchQuery({
+            ...adminQueries.farmCheck(checkId),
+            staleTime: 0,
+          })
+          if (isFarmCheckDecisive(refreshed.status)) {
+            invalidateAfterFarmCheckOutcome(queryClient, refreshed.id, defaultMerchantId, refreshed.offer_id)
+          }
+        } catch {
+          // Error banner / polling state handles secondary fetch failures cleanly.
+        }
+      }
       handleAdminMutationError(
         queryClient,
         error,

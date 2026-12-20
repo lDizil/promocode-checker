@@ -10,8 +10,8 @@ import {
   AdminOffersToolbar,
   CreateMerchantDrawer,
   CreateOfferDrawer,
+  FarmCapabilitiesBanner,
   FarmCheckDrawer,
-  FarmStatusSummary,
   ManualCheckDrawer,
   isAdminApiError,
   useAdminOffersFilters,
@@ -95,7 +95,7 @@ export function AdminOffersPage({ search, onSearchChange }: AdminOffersPageProps
         </div>
       </header>
 
-      <FarmStatusSummary {...farmCheck.summaryProps} />
+      <FarmCapabilitiesBanner {...farmCheck.bannerProps} />
 
       <AdminOffersToolbar
         search={filters.queryInput}
@@ -136,6 +136,9 @@ export function AdminOffersPage({ search, onSearchChange }: AdminOffersPageProps
           offset={offersQuery.data.offset}
           hasMore={offersQuery.data.hasMore}
           hasFilters={filters.hasFilters}
+          capabilities={farmCheck.capabilities}
+          capabilitiesLoading={farmCheck.capabilitiesLoading}
+          capabilitiesError={Boolean(farmCheck.capabilitiesError)}
           onManualCheck={(offer) => {
             setManualCheckError(null)
             setManualCheckTarget({

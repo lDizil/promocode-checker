@@ -41,6 +41,7 @@ export const PublishLinkedSubmission = meta.story({
     await waitFor(() => expect(canvas.getByRole('dialog')).toBeVisible())
 
     await expect(canvas.getByLabelText('Промокод')).toHaveValue('ZIMA400')
+    await expect(canvas.getByLabelText('Категория')).toHaveValue('food')
     await userEvent.click(canvas.getByRole('button', { name: 'Опубликовать в каталог' }))
 
     await expect(onSubmit).toHaveBeenCalledTimes(1)

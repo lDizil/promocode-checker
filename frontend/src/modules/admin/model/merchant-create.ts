@@ -1,11 +1,11 @@
 import type { CreateMerchantRequestDto, MerchantFaqItemDto } from '../api/admin.dto.ts'
+import { validateAdminCategorySlug } from './admin.ts'
 import { isValidHttpUrl } from './merchant-patch.ts'
 
 const MAX_NAME_LEN = 200
 const MAX_SLUG_LEN = 100
 const MAX_URL_LEN = 2048
 const MAX_DESCRIPTION_LEN = 4000
-const MAX_CATEGORY_LEN = 64
 const MAX_HOW_TO_APPLY_STEPS = 20
 const MAX_HOW_TO_APPLY_STEP_LEN = 500
 const MAX_FAQ_ITEMS = 20
@@ -82,7 +82,10 @@ export function parseHowToApplyLines(text: string): string[] {
     .filter((line) => line !== '')
 }
 
-export function validateCreateMerchantDraft(draft: CreateMerchantDraft): CreateMerchantErrors {
+export function validateCreateMerchantDraft(
+  draft: CreateMerchantDraft,
+  options?: { allowedLegacyCategory?: string | null },
+): CreateMerchantErrors {
   const errors: CreateMerchantErrors = {}
 
   const trimmedName = draft.name.trim()
@@ -110,8 +113,12 @@ export function validateCreateMerchantDraft(draft: CreateMerchantDraft): CreateM
     errors.description = `Описание не должно превышать ${MAX_DESCRIPTION_LEN} символов`
   }
 
-  if (draft.category.includes('\0') || runeLength(draft.category.trim()) > MAX_CATEGORY_LEN) {
-    errors.category = `Категория не должна превышать ${MAX_CATEGORY_LEN} символов`
+  const categoryError = validateAdminCategorySlug(draft.category, {
+    required: false,
+    allowedLegacyCategory: options?.allowedLegacyCategory,
+  })
+  if (categoryError) {
+    errors.category = categoryError
   }
 
   const trimmedLogo = draft.logoUrl.trim()

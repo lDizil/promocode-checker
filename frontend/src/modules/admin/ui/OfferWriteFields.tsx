@@ -19,7 +19,6 @@ import type {
   OfferBenefitKindInput,
 } from '../api/admin.dto.ts'
 import {
-  ADMIN_KNOWN_CATEGORIES,
   OFFER_AUDIENCE_LABELS,
   OFFER_AVAILABILITY_LABELS,
   OFFER_REQUIREMENT_LABELS,
@@ -30,6 +29,7 @@ import {
   type StaffMerchant,
 } from '../model/admin.ts'
 import type { OfferWriteDraft, OfferWriteErrors } from '../model/offer-write.ts'
+import { AdminCategorySelect } from './AdminCategorySelect.tsx'
 import styles from './OfferWriteFields.module.css'
 
 export interface OfferWriteFieldsProps {
@@ -251,29 +251,15 @@ export function OfferWriteFields({
             error={errors.code}
             required={draft.offerType === 'promo_code'}
           />
-          <TextField
-            label="Категория (slug)"
+          <AdminCategorySelect
+            label="Категория"
             name="offer-category"
             value={draft.category}
-            onValueChange={(value) => onUpdate('category', value)}
-            placeholder="food или free/cloud"
-            maxLength={64}
-            error={errors.category}
+            onChange={(value) => onUpdate('category', value)}
             required
+            disabled={pending}
+            error={errors.category}
           />
-        </div>
-
-        <div className={styles.chipRow} role="group" aria-label="Популярные категории">
-          {ADMIN_KNOWN_CATEGORIES.map((cat) => (
-            <FilterChip
-              key={cat.slug}
-              selected={draft.category.trim() === cat.slug}
-              disabled={pending}
-              onClick={() => onUpdate('category', cat.slug)}
-            >
-              {cat.title}
-            </FilterChip>
-          ))}
         </div>
 
         {mode === 'create-offer' && draft.publicationStatus !== 'published' && (

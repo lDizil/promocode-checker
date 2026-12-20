@@ -98,6 +98,15 @@
   gap: var(--space-2);
 }
 
+.rowActions button {
+  inline-size: max-content;
+  max-inline-size: 100%;
+}
+
+.rowActions button svg {
+  flex: none;
+}
+
 .cards {
   display: grid;
   gap: var(--space-3);

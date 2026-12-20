@@ -223,6 +223,7 @@ export function PublishSubmissionDrawer({
       }}
       side="end"
       size="md"
+      scroll="inner"
       label={submission ? `Публикация заявки ${submission.code}` : 'Публикация заявки'}
     >
       {submission && (

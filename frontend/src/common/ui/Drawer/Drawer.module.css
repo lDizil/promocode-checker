@@ -12,6 +12,10 @@
   box-shadow: var(--shadow-overlay);
 }
 
+.content[data-scroll='inner'] {
+  overflow: hidden;
+}
+
 .content[data-side='left'],
 .content[data-side='right'] {
   inline-size: 296px;

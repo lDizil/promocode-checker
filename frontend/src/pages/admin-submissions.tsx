@@ -6,15 +6,21 @@ import {
   ADMIN_SUBMISSIONS_PAGE_SIZE,
   AdminSubmissionsList,
   AdminSubmissionsToolbar,
+  FarmCapabilitiesBanner,
+  FarmCheckDrawer,
   PublishSubmissionDrawer,
+  PublishedOfferFarmBanner,
   RejectSubmissionDialog,
   isAdminApiError,
+  toAdminOffer,
   useAdminSubmissions,
   useAdminSubmissionsFilters,
   useCreateMerchant,
+  useFarmCheckDrawer,
   usePublishSubmission,
   useRejectSubmission,
   useStaffMerchants,
+  type AdminOffer,
   type AdminSubmission,
   type AdminSubmissionsSearchParams,
 } from '@/modules/admin/index.ts'
@@ -46,6 +52,17 @@ export function AdminSubmissionsPage({ search, onSearchChange }: AdminSubmission
   const [publishError, setPublishError] = useState<string | null>(null)
   const [rejectTarget, setRejectTarget] = useState<AdminSubmission | null>(null)
   const [rejectError, setRejectError] = useState<string | null>(null)
+  const [lastPublishedOffer, setLastPublishedOffer] = useState<AdminOffer | null>(null)
+
+  const farmCheck = useFarmCheckDrawer({
+    onTerminal: (_finishedCheck, refreshedOffer) => {
+      if (refreshedOffer) {
+        setLastPublishedOffer((prev) => (prev && prev.id === refreshedOffer.id ? refreshedOffer : prev))
+      }
+    },
+  })
+
+  const merchantsById = new Map((merchantsQuery.data ?? []).map((merchant) => [merchant.id, merchant]))
 
   return (
     <main className={styles.page}>
@@ -57,6 +74,19 @@ export function AdminSubmissionsPage({ search, onSearchChange }: AdminSubmission
           </p>
         </div>
       </header>
+
+      <FarmCapabilitiesBanner {...farmCheck.bannerProps} />
+
+      {lastPublishedOffer && (
+        <PublishedOfferFarmBanner
+          offer={lastPublishedOffer}
+          capabilities={farmCheck.capabilities}
+          capabilitiesLoading={farmCheck.capabilitiesLoading}
+          capabilitiesError={Boolean(farmCheck.capabilitiesError)}
+          onFarmCheck={(offer) => farmCheck.openForOffer(offer)}
+          onDismiss={() => setLastPublishedOffer(null)}
+        />
+      )}
 
       <AdminSubmissionsToolbar
         search={filters.queryInput}
@@ -96,6 +126,10 @@ export function AdminSubmissionsPage({ search, onSearchChange }: AdminSubmission
           offset={submissionsQuery.data.offset}
           hasMore={submissionsQuery.data.hasMore}
           hasFilters={filters.hasFilters}
+          capabilities={farmCheck.capabilities}
+          capabilitiesLoading={farmCheck.capabilitiesLoading}
+          capabilitiesError={Boolean(farmCheck.capabilitiesError)}
+          merchantsById={merchantsById}
           onPublish={(submission) => {
             setPublishError(null)
             setPublishTarget(submission)
@@ -104,6 +138,12 @@ export function AdminSubmissionsPage({ search, onSearchChange }: AdminSubmission
             setRejectError(null)
             setRejectTarget(submission)
           }}
+          onFarmCheck={(submission) =>
+            farmCheck.openForSubmission(
+              submission,
+              submission.merchantId ? (merchantsById.get(submission.merchantId) ?? null) : null,
+            )
+          }
           onPageChange={filters.setOffset}
           onResetFilters={filters.reset}
         />
@@ -128,7 +168,8 @@ export function AdminSubmissionsPage({ search, onSearchChange }: AdminSubmission
           publishMutation.mutate(
             { id: submissionId, body },
             {
-              onSuccess: () => {
+              onSuccess: (result) => {
+                setLastPublishedOffer(toAdminOffer(result.offer))
                 setPublishTarget(null)
                 setPublishError(null)
               },
@@ -177,6 +218,8 @@ export function AdminSubmissionsPage({ search, onSearchChange }: AdminSubmission
           )
         }}
       />
+
+      <FarmCheckDrawer {...farmCheck.drawerProps} />
     </main>
   )
 }

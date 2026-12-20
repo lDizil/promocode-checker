@@ -583,6 +583,12 @@ export const recordManualOfferCheckServerFn = createServerFn({ method: 'POST' })
     )
   })
 
+export const getStaffOfferServerFn = createServerFn({ method: 'GET' })
+  .validator(z.object({ id: v1UuidSchema }))
+  .handler(async ({ data }): Promise<AdminActionResult<AdminOfferDto>> => {
+    return requestPublicForStaffJson(`/api/v1/offers/${encodeURIComponent(data.id)}`, adminOfferDto)
+  })
+
 export const getAdminVerificationCapabilitiesServerFn = createServerFn({ method: 'GET' }).handler(
   async (): Promise<AdminActionResult<AdminVerificationCapabilitiesDto>> => {
     return requestAdminJson('/api/v1/admin/verification/capabilities', adminVerificationCapabilitiesDto)
@@ -590,11 +596,11 @@ export const getAdminVerificationCapabilitiesServerFn = createServerFn({ method:
 )
 
 export const startAdminFarmCheckServerFn = createServerFn({ method: 'POST' })
-  .validator(z.object({ offerId: v1UuidSchema, body: startAdminFarmCheckRequestDto }))
+  .validator(z.object({ offerId: v1UuidSchema, body: startAdminFarmCheckRequestDto.optional() }))
   .handler(async ({ data }): Promise<AdminActionResult<AdminFarmCheckDto>> => {
     return requestAdminJson(`/api/v1/admin/offers/${encodeURIComponent(data.offerId)}/checks/farm`, adminFarmCheckDto, {
       method: 'POST',
-      body: data.body,
+      body: data.body ?? {},
     })
   })
 

@@ -192,6 +192,7 @@ export function CreateOfferDrawer({
       }}
       side="end"
       size="md"
+      scroll="inner"
       label="Создание оффера"
     >
       {open && (

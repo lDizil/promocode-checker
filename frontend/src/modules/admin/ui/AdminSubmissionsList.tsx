@@ -10,8 +10,11 @@ import {
   formatAdminDate,
   formatAdminDateTime,
   type AdminSubmission,
+  type StaffMerchant,
 } from '../model/admin.ts'
+import { getFarmCheckEligibility, type AdminVerificationCapabilities } from '../model/farm-check.ts'
 import styles from './AdminSubmissionsList.module.css'
+import { FarmCheckActionButton } from './FarmCheckActionButton.tsx'
 
 export interface AdminSubmissionsListProps {
   submissions: readonly AdminSubmission[]
@@ -20,8 +23,13 @@ export interface AdminSubmissionsListProps {
   offset: number
   hasMore: boolean
   hasFilters?: boolean
+  capabilities?: AdminVerificationCapabilities | null
+  capabilitiesLoading?: boolean
+  capabilitiesError?: boolean
+  merchantsById?: ReadonlyMap<string, StaffMerchant>
   onPublish: (submission: AdminSubmission) => void
   onReject: (submission: AdminSubmission) => void
+  onFarmCheck?: (submission: AdminSubmission) => void
   onPageChange: (nextOffset: number) => void
   onResetFilters?: () => void
 }
@@ -63,8 +71,13 @@ export function AdminSubmissionsList({
   offset,
   hasMore,
   hasFilters = false,
+  capabilities,
+  capabilitiesLoading = false,
+  capabilitiesError = false,
+  merchantsById,
   onPublish,
   onReject,
+  onFarmCheck,
   onPageChange,
   onResetFilters,
 }: AdminSubmissionsListProps) {
@@ -92,6 +105,23 @@ export function AdminSubmissionsList({
   const from = offset + 1
   const to = offset + submissions.length
 
+  const resolveFarmEligibility = (sub: AdminSubmission) => {
+    if (sub.status !== 'published' || sub.promoCodeId === null) return null
+    const merchant = sub.merchantId ? merchantsById?.get(sub.merchantId) : undefined
+    return getFarmCheckEligibility(
+      {
+        offerType: 'promo_code',
+        code: sub.code,
+        verificationEnabled: merchant?.verificationEnabled ?? true,
+        merchantSlug: sub.merchantSlug,
+        merchantName: sub.merchantName ?? sub.submittedMerchantName,
+        merchantSiteUrl: merchant?.siteUrl ?? null,
+      },
+      capabilities,
+      { capabilitiesLoading, capabilitiesError },
+    )
+  }
+
   return (
     <div className={styles.container}>
       <div className={styles.tableWrap}>
@@ -111,6 +141,7 @@ export function AdminSubmissionsList({
           <tbody>
             {submissions.map((sub) => {
               const condParts = formatConditions(sub)
+              const farmEligibility = onFarmCheck ? resolveFarmEligibility(sub) : null
               return (
                 <tr key={sub.id}>
                   <td>
@@ -226,6 +257,12 @@ export function AdminSubmissionsList({
                           Отклонить
                         </Button>
                       </div>
+                    ) : onFarmCheck && farmEligibility ? (
+                      <FarmCheckActionButton
+                        eligibility={farmEligibility}
+                        align="end"
+                        onClick={() => onFarmCheck(sub)}
+                      />
                     ) : (
                       <span className={`text-caption ${styles.mutedText}`}>Обработана</span>
                     )}
@@ -240,6 +277,7 @@ export function AdminSubmissionsList({
       <div className={styles.cards}>
         {submissions.map((sub) => {
           const condParts = formatConditions(sub)
+          const farmEligibility = onFarmCheck ? resolveFarmEligibility(sub) : null
           return (
             <article key={sub.id} className={styles.card}>
               <div className={styles.cardHead}>
@@ -316,6 +354,12 @@ export function AdminSubmissionsList({
                   >
                     Отклонить
                   </Button>
+                </div>
+              )}
+
+              {sub.status === 'published' && onFarmCheck && farmEligibility && (
+                <div className={styles.cardActions}>
+                  <FarmCheckActionButton eligibility={farmEligibility} onClick={() => onFarmCheck(sub)} />
                 </div>
               )}
             </article>

@@ -364,6 +364,7 @@ export function ManualCheckDrawer({
       }}
       side="end"
       size="md"
+      scroll="inner"
       label={target ? `Ручная проверка ${target.label}` : 'Ручная проверка оффера'}
     >
       {target && (

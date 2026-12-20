@@ -26,7 +26,11 @@ export const CreateMerchantWithFaq = meta.story({
     await expect(nameInput).toHaveValue('Selectel Cloud')
 
     await userEvent.type(canvas.getByLabelText('Сайт магазина (HTTP/HTTPS)'), 'https://selectel.ru')
-    await userEvent.click(canvas.getByRole('button', { name: 'Облака и VPS' }))
+    await userEvent.type(canvas.getByLabelText('Slug для фермы проверок (необязательно)'), 'selectel-cloud')
+    const categorySelect = canvas.getByLabelText('Категория')
+    await expect(categorySelect).toHaveValue('food')
+    await userEvent.selectOptions(categorySelect, 'free/cloud')
+    await expect(categorySelect).toHaveValue('free/cloud')
 
     await userEvent.click(canvas.getByRole('button', { name: 'Добавить вопрос FAQ' }))
     await userEvent.type(canvas.getByLabelText('Вопрос'), 'Как активировать грант?')
@@ -37,6 +41,7 @@ export const CreateMerchantWithFaq = meta.story({
     await expect(onSubmit).toHaveBeenCalledWith({
       name: 'Selectel Cloud',
       site_url: 'https://selectel.ru',
+      slug: 'selectel-cloud',
       category: 'free/cloud',
       featured: false,
       faq: [{ question: 'Как активировать грант?', answer: 'Введите промокод в разделе биллинга.' }],

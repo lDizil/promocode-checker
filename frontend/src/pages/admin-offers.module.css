@@ -1,7 +1,9 @@
 .page {
   display: grid;
   gap: var(--space-5);
-  max-inline-size: 1180px;
+  inline-size: 100%;
+  max-inline-size: 1680px;
+  min-inline-size: 0;
 }
 
 .header {

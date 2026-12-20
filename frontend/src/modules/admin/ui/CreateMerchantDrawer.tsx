@@ -3,13 +3,11 @@ import { useState, type FormEvent } from 'react'
 import { Button, IconButton } from '@/common/ui/Button/index.ts'
 import { Checkbox } from '@/common/ui/Checkbox/index.ts'
 import { Drawer } from '@/common/ui/Drawer/index.ts'
-import { FilterChip } from '@/common/ui/FilterChip/index.ts'
 import { icons } from '@/common/ui/Icon/index.ts'
 import { Switch } from '@/common/ui/Switch/index.ts'
 import { TextField } from '@/common/ui/TextField/index.ts'
 
 import type { CreateMerchantRequestDto } from '../api/admin.dto.ts'
-import { ADMIN_KNOWN_CATEGORIES } from '../model/admin.ts'
 import {
   buildCreateMerchantRequest,
   createEmptyMerchantDraft,
@@ -18,6 +16,7 @@ import {
   type CreateMerchantDraft,
   type CreateMerchantErrors,
 } from '../model/merchant-create.ts'
+import { AdminCategorySelect } from './AdminCategorySelect.tsx'
 import styles from './CreateMerchantDrawer.module.css'
 
 export interface CreateMerchantDrawerProps {
@@ -143,13 +142,13 @@ function CreateMerchantFormBody({
           />
 
           <div className={styles.twoCol}>
-            <TextField
-              label="Категория (slug)"
+            <AdminCategorySelect
+              label="Категория"
               name="merchant-category"
               value={draft.category}
-              onValueChange={(value) => update('category', value)}
-              placeholder="food"
-              maxLength={64}
+              onChange={(value) => update('category', value)}
+              allowEmpty
+              disabled={pending}
               error={errors.category}
             />
             <TextField
@@ -161,19 +160,6 @@ function CreateMerchantFormBody({
               maxLength={2048}
               error={errors.logoUrl}
             />
-          </div>
-
-          <div className={styles.chipRow} role="group" aria-label="Быстрый выбор категории">
-            {ADMIN_KNOWN_CATEGORIES.slice(0, 7).map((cat) => (
-              <FilterChip
-                key={cat.slug}
-                selected={draft.category.trim() === cat.slug}
-                disabled={pending}
-                onClick={() => update('category', cat.slug)}
-              >
-                {cat.title}
-              </FilterChip>
-            ))}
           </div>
 
           <TextField
@@ -306,6 +292,7 @@ export function CreateMerchantDrawer({
       }}
       side="end"
       size="md"
+      scroll="inner"
       label="Создание магазина"
     >
       {open && (

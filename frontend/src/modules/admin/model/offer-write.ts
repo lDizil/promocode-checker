@@ -18,7 +18,7 @@ import type {
   PublishSubmissionRequestDto,
   RejectSubmissionRequestDto,
 } from '../api/admin.dto.ts'
-import type { AdminSubmission } from './admin.ts'
+import { validateAdminCategorySlug, type AdminSubmission } from './admin.ts'
 import { isValidHttpUrl } from './merchant-patch.ts'
 import { currencyDecimals, isoToLocalDateTimeInput, localDateTimeInputToIso, majorToMinor } from './promocode-patch.ts'
 
@@ -27,7 +27,6 @@ const DECIMAL_RE = /^[0-9]+(\.[0-9]+)?$/
 const CURRENCY_RE = /^[A-Z]{3}$/
 const INN_RE = /^\d{10}(\d{2})?$/
 
-const MAX_CATEGORY_LEN = 64
 const MAX_BENEFIT_VALUE_LEN = 64
 const MAX_BENEFIT_LABEL_LEN = 120
 const MAX_TITLE_LEN = 300
@@ -400,7 +399,7 @@ function validateTextListField(
 
 function validateOfferWriteCommon(
   draft: OfferWriteDraft,
-  options: { forbidPersonal: boolean; requireCode: boolean },
+  options: { forbidPersonal: boolean; requireCode: boolean; allowedLegacyCategory?: string | null },
 ): OfferWriteErrors {
   const errors: OfferWriteErrors = {}
 
@@ -419,11 +418,12 @@ function validateOfferWriteCommon(
     errors.code = 'Код: от 2 до 64 латинских букв, цифр, дефисов или подчёркиваний'
   }
 
-  const trimmedCategory = draft.category.trim()
-  if (trimmedCategory === '') {
-    errors.category = 'Укажите категорию каталога'
-  } else if (draft.category.includes('\0') || runeLength(trimmedCategory) > MAX_CATEGORY_LEN) {
-    errors.category = `Категория не должна превышать ${MAX_CATEGORY_LEN} символов`
+  const categoryError = validateAdminCategorySlug(draft.category, {
+    required: true,
+    allowedLegacyCategory: options.allowedLegacyCategory,
+  })
+  if (categoryError) {
+    errors.category = categoryError
   }
 
   validateBenefitFields(draft, errors)
@@ -631,17 +631,25 @@ function validateOfferWriteCommon(
   return errors
 }
 
-export function validatePublishSubmissionDraft(draft: OfferWriteDraft): OfferWriteErrors {
+export function validatePublishSubmissionDraft(
+  draft: OfferWriteDraft,
+  options?: { allowedLegacyCategory?: string | null },
+): OfferWriteErrors {
   return validateOfferWriteCommon(draft, {
     forbidPersonal: true,
     requireCode: draft.offerType === 'promo_code',
+    allowedLegacyCategory: options?.allowedLegacyCategory,
   })
 }
 
-export function validateCreateOfferDraft(draft: OfferWriteDraft): OfferWriteErrors {
+export function validateCreateOfferDraft(
+  draft: OfferWriteDraft,
+  options?: { allowedLegacyCategory?: string | null },
+): OfferWriteErrors {
   return validateOfferWriteCommon(draft, {
     forbidPersonal: draft.publicationStatus === 'published',
     requireCode: draft.offerType === 'promo_code',
+    allowedLegacyCategory: options?.allowedLegacyCategory,
   })
 }
 
