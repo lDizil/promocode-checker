@@ -124,4 +124,42 @@ describe('extractStructuredPromoPayload', () => {
     });
     expect(unrelated).toBeNull();
   });
+
+  it('does not treat percentage strings as RUB minor amounts or neutral message as rejection', () => {
+    const pctStr = extractStructuredPromoPayload(
+      'https://lavka.yandex.ru/api/v2/lavka/v1/cart/v1/apply-promocode',
+      200,
+      {
+        promocode: { valid: true, discount: '20%', percent: 20 },
+      },
+    );
+    expect(pctStr).toMatchObject({
+      applied: true,
+      discountPercent: 20,
+    });
+    expect(pctStr?.discountMinor).toBeUndefined();
+
+    const neutral = extractStructuredPromoPayload(
+      'https://lavka.yandex.ru/api/v2/lavka/v1/cart/v1/apply-promocode',
+      200,
+      {
+        message: 'Бесплатная доставка активирована',
+      },
+    );
+    expect(neutral?.applied).toBeUndefined();
+
+    const nestedWithTopDiscount = extractStructuredPromoPayload(
+      'https://lavka.yandex.ru/api/v2/lavka/v1/cart/v1/apply-promocode',
+      200,
+      {
+        promocode: { valid: true },
+        discount_rub: 150,
+      },
+    );
+    expect(nestedWithTopDiscount).toMatchObject({
+      applied: true,
+      discountMinor: 15_000,
+      currency: 'RUB',
+    });
+  });
 });

@@ -4,6 +4,8 @@ import type { AddressInfo } from 'node:net';
 export type LavkaScenarioMode =
   | 'normal'
   | 'lavka_live_layout'
+  | 'captcha_modal_on_checkout'
+  | 'login_modal'
   | 'sign_in_button'
   | 'smartcaptcha'
   | 'smartcaptcha_on_promo'
@@ -162,9 +164,10 @@ function renderLiveHomeCategoriesHtml(): string {
 <body>
   <header data-testid="profile-button">Профиль</header>
   <main data-testid="main-page-desktop">
-    <a href="/catalog/promo/category/discounts">Скидки и кэшбек</a>
+    <a href="https://evil.example/catalog/technical/category/dairy">Молочный прилавок (внешний)</a>
+    <a href="/catalog/opaque/category/1001">Скидки и кэшбек</a>
+    <a href="/catalog/opaque/category/1002">Зоотовары</a>
     <a href="/catalog/technical/category/flowers">Цветы</a>
-    <a href="/catalog/technical/category/petsgoods">Зоотовары</a>
     <a href="/catalog/technical/category/alcohol">Алкоголь</a>
     <a href="/catalog/technical/category/dairy">Молочный прилавок</a>
   </main>
@@ -178,6 +181,9 @@ function renderLiveCategoryHtml(subtotalMinor: number): string {
 <head><meta charset="utf-8"><title>Молочный прилавок — Яндекс Лавка</title></head>
 <body>
   <header data-testid="profile-button">Профиль</header>
+  <div role="dialog" aria-modal="true" style="display:none" id="hidden-modal">
+    <p>Скрытый диалог</p>
+  </div>
   <div role="dialog" aria-modal="true" data-testid="modal" aria-hidden="false" id="install-modal">
     <div data-testid="install-app-modal">
       <p>Скидка на первый заказ в приложении</p>
@@ -295,7 +301,7 @@ function renderLiveCheckHtml(subtotalMinor: number): string {
       if (data.promocode && data.promocode.valid === false) {
         msg.textContent = data.promocode.error_message;
       } else {
-        msg.textContent = 'Промокод применён';
+        msg.textContent = 'Этот промокод применён';
       }
     }
   </script>
@@ -401,7 +407,15 @@ export async function startYandexLavkaFixtureServer(): Promise<LavkaFixtureServe
       return;
     }
 
-    if (state.mode === 'lavka_live_layout') {
+    if (state.mode === 'login_modal' && pathname === '/' && req.method === 'GET') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(
+        `<html><body><div role="dialog" aria-modal="true" data-testid="modal" aria-hidden="false"><div data-testid="login-wall">Войдите в Яндекс ID, чтобы применить промокод</div><button type="button" aria-label="Закрыть" onclick="this.parentElement.remove()">X</button></div></body></html>`,
+      );
+      return;
+    }
+
+    if (state.mode === 'lavka_live_layout' || state.mode === 'captcha_modal_on_checkout') {
       if (pathname === '/' && req.method === 'GET') {
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
         res.end(renderLiveHomeCategoriesHtml());
@@ -419,20 +433,22 @@ export async function startYandexLavkaFixtureServer(): Promise<LavkaFixtureServe
       }
       if (pathname === '/check' && req.method === 'GET') {
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        if (state.mode === 'captcha_modal_on_checkout') {
+          res.end(
+            `<!doctype html><html lang="ru"><body><div role="dialog" aria-modal="true" data-testid="modal" aria-hidden="false"><div data-testid="smartcaptcha">Вы не робот?</div><iframe src="about:blank"></iframe><button type="button" onclick="this.parentElement.remove()">Понятно</button></div></body></html>`,
+          );
+          return;
+        }
         res.end(renderLiveCheckHtml(cartSubtotalMinor));
         return;
       }
       if (pathname === '/api/v2/lavka/v1/cart/v1/promocodes-list' && req.method === 'POST') {
-        res.writeHead(200, { 'Content-Type': 'application/json' });
+        // Return a 503 with parseable error body to prove PROMO_LIST_NOISE_URL_PATTERN ignores it completely.
+        res.writeHead(503, { 'Content-Type': 'application/json' });
         res.end(
           JSON.stringify({
-            promocodes: [
-              {
-                promocode: 'mbeauty',
-                valid: false,
-                error_message: 'Скидка 10% при заказе товаров по пути из «М.Косметик» на сумму от 700 ₽',
-              },
-            ],
+            applied: false,
+            error_message: 'Фоновый список рекомендаций временно недоступен',
           }),
         );
         return;

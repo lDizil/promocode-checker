@@ -66,7 +66,7 @@ const LAVKA_SELECTORS: StorefrontSelectors = {
     '[data-testid="promo-error"]',
     '[role="alert"][data-promo-status="error"]',
     '.promo-error',
-    'text=/этот\\s+промокод|промокод\\s+(?:не\\s+найден|ист[её]к|не\\s+действует|уже\\s+использован|недоступен|только\\s+для)/i',
+    'text=/этот\\s+промокод\\s+(?:не|только|уже|ист[её]к)|промокод\\s+(?:не\\s+найден|ист[её]к|не\\s+действует|уже\\s+использован|недоступен|только\\s+для)/i',
   ],
   promoRemove: [
     '[data-testid="promocode-field-button"]:has-text("Сбросить")',
@@ -82,39 +82,48 @@ const LAVKA_SELECTORS: StorefrontSelectors = {
     '[data-testid="clear-cart-button"]',
     'button[aria-label*="Очистить корзину" i]',
     'button:has-text("Очистить корзину")',
-    'button:has-text("Очистить")',
   ],
 };
 
 const LAVKA_AUTH_OR_CAPTCHA_MODAL_PATTERN =
-  /(войдите|войти|авториз|парол|смс|капч|captcha|не\s+робот|телефон)/i;
+  /(войдите|войти|авториз|парол|смс|капч|captcha|не\s+робот|телефон|оплат|карт)/i;
 
 async function dismissLavkaPopups(page: Page): Promise<void> {
   try {
-    const dialog = page
-      .locator(
-        '[data-testid="install-app-modal"], [data-testid="demo-catalog-popup"], [role="dialog"][aria-modal="true"], [data-testid="modal"][aria-hidden="false"]',
-      )
-      .first();
-    if (!(await dialog.isVisible().catch(() => false))) {
-      return;
-    }
-    const text = (await dialog.innerText({ timeout: 500 }).catch(() => '')).trim();
-    if (LAVKA_AUTH_OR_CAPTCHA_MODAL_PATTERN.test(text)) {
-      return;
-    }
-    const dismissBtn = dialog
-      .locator(
-        'button:has-text("Понятно"), button:has-text("Хорошо"), button:has-text("Продолжить"), button[aria-label*="Закрыть" i], button[data-testid*="close" i]',
-      )
-      .first();
-    if (await dismissBtn.isVisible().catch(() => false)) {
-      await dismissBtn.click({ timeout: 2000 }).catch(() => {});
-      await page.waitForTimeout(300);
-    }
-    if (await dialog.isVisible().catch(() => false)) {
-      await page.keyboard.press('Escape').catch(() => {});
-      await page.waitForTimeout(300);
+    const dialogs = page.locator(
+      '[data-testid="install-app-modal"], [data-testid="demo-catalog-popup"], [role="dialog"][aria-modal="true"], [data-testid="modal"][aria-hidden="false"]',
+    );
+    const count = await dialogs.count().catch(() => 0);
+    for (let i = 0; i < Math.min(count, 8); i += 1) {
+      const dialog = dialogs.nth(i);
+      if (!(await dialog.isVisible().catch(() => false))) {
+        continue;
+      }
+      // Never auto-dismiss modals that host iframes (e.g. SmartCaptcha, Passport, 3DS) or login/captcha markers.
+      const hasProtectedChild =
+        (await dialog
+          .locator('iframe, [data-testid*="captcha" i], [data-testid="login-wall"], form[action*="passport"]')
+          .count()
+          .catch(() => 1)) > 0;
+      if (hasProtectedChild) {
+        continue;
+      }
+      const text = (await dialog.innerText({ timeout: 500 }).catch(() => '')).trim();
+      if (!text || LAVKA_AUTH_OR_CAPTCHA_MODAL_PATTERN.test(text)) {
+        continue;
+      }
+      const dismissBtn = dialog
+        .locator(
+          'button:has-text("Понятно"), button:has-text("Хорошо"), button[aria-label*="Закрыть" i], button[data-testid*="close" i]',
+        )
+        .first();
+      if (await dismissBtn.isVisible().catch(() => false)) {
+        await dismissBtn.click({ timeout: 2000 }).catch(() => {});
+        await page.waitForTimeout(300);
+      } else {
+        await page.keyboard.press('Escape').catch(() => {});
+        await page.waitForTimeout(300);
+      }
     }
   } catch {
     // Non-fatal popup dismissal.

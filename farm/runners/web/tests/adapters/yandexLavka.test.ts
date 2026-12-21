@@ -457,4 +457,25 @@ describe('YandexLavkaAdapter (real Playwright)', () => {
     expect(result.inconclusive_reason).toBe('needs_reauth');
     expect(result.session_health).toBe('needs_reauth');
   });
+
+  it('never auto-dismisses login or SmartCaptcha iframe dialogs on storefront or /check', async () => {
+    fixture.reset({ mode: 'login_modal' });
+    const loginRes = await executor.execute(makeLavkaJob(), new AbortController().signal);
+    expect(loginRes.outcome).toBe('inconclusive');
+    expect(loginRes.inconclusive_reason).toBe('needs_reauth');
+    expect(loginRes.session_health).toBe('needs_reauth');
+
+    fixture.reset({ mode: 'captcha_modal_on_checkout' });
+    const captchaRes = await executor.execute(
+      makeLavkaJob({
+        code: 'LAVKA250',
+        basket_hint_json: JSON.stringify({ min_order_minor: 90_000 }),
+      }),
+      new AbortController().signal,
+    );
+    expect(captchaRes.outcome).toBe('inconclusive');
+    expect(captchaRes.inconclusive_reason).toBe('captcha');
+    expect(captchaRes.session_health).toBe('captcha');
+    expect(fixture.state.cartClearCount).toBe(1);
+  });
 });

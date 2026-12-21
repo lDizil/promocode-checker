@@ -58,12 +58,38 @@ function parseNumericRubToMinor(val: unknown): number | undefined {
   }
   if (typeof val === 'string') {
     const cleaned = val.replace(/\s+/g, '').replace(',', '.');
+    if (!/^\d+(?:\.\d+)?$/.test(cleaned)) {
+      return undefined;
+    }
     const num = Number.parseFloat(cleaned);
     if (Number.isFinite(num) && num > 0) {
       return Math.round(num * 100);
     }
   }
   return undefined;
+}
+
+function extractAppliedFlag(obj: Record<string, unknown>): boolean | undefined {
+  if (typeof obj.applied === 'boolean') return obj.applied;
+  if (typeof obj.valid === 'boolean') return obj.valid;
+  if (typeof obj.success === 'boolean') return obj.success;
+  if (obj.status === 'applied' || obj.status === 'valid') return true;
+  if (obj.status === 'rejected' || obj.status === 'invalid' || obj.status === 'error') return false;
+  return undefined;
+}
+
+function extractDirectDiscountMinor(obj: Record<string, unknown>): { minor: number; currency: string } | null {
+  const currency = typeof obj.currency === 'string' && obj.currency ? obj.currency : 'RUB';
+  if (typeof obj.discount_minor === 'number' && Number.isFinite(obj.discount_minor) && obj.discount_minor > 0) {
+    return { minor: Math.round(obj.discount_minor), currency };
+  }
+  if (typeof obj.discount_rub === 'number' && Number.isFinite(obj.discount_rub) && obj.discount_rub > 0) {
+    return { minor: Math.round(obj.discount_rub * 100), currency };
+  }
+  if (typeof obj.discount_amount === 'number' && Number.isFinite(obj.discount_amount) && obj.discount_amount > 0) {
+    return { minor: Math.round(obj.discount_amount * 100), currency };
+  }
+  return null;
 }
 
 function extractNestedPromoObject(body: Record<string, unknown>): Record<string, unknown> | null {
@@ -142,45 +168,17 @@ export function extractStructuredPromoPayload(
   const nested = extractNestedPromoObject(body);
   const src = nested ?? body;
 
-  const appliedFlag =
-    typeof src.applied === 'boolean'
-      ? src.applied
-      : typeof src.valid === 'boolean'
-        ? src.valid
-        : typeof src.success === 'boolean'
-          ? src.success
-          : src.status === 'applied' || src.status === 'valid'
-            ? true
-            : src.status === 'rejected' || src.status === 'invalid' || src.status === 'error'
-              ? false
-              : typeof body.applied === 'boolean'
-                ? body.applied
-                : typeof body.valid === 'boolean'
-                  ? body.valid
-                  : typeof body.success === 'boolean'
-                    ? body.success
-                    : body.status === 'applied'
-                      ? true
-                      : body.status === 'rejected'
-                        ? false
-                        : undefined;
+  const appliedFlag = extractAppliedFlag(src) ?? (nested ? extractAppliedFlag(body) : undefined);
 
   if (appliedFlag !== undefined) {
     payload.applied = appliedFlag;
   }
 
-  if (typeof src.discount_minor === 'number' && Number.isFinite(src.discount_minor) && src.discount_minor > 0) {
-    payload.discountMinor = Math.round(src.discount_minor);
-    payload.currency = typeof src.currency === 'string' && src.currency ? src.currency : 'RUB';
-  } else if (typeof src.discount_rub === 'number' && Number.isFinite(src.discount_rub) && src.discount_rub > 0) {
-    payload.discountMinor = Math.round(src.discount_rub * 100);
-    payload.currency = typeof src.currency === 'string' && src.currency ? src.currency : 'RUB';
-  } else if (typeof src.discount_amount === 'number' && Number.isFinite(src.discount_amount) && src.discount_amount > 0) {
-    payload.discountMinor = Math.round(src.discount_amount * 100);
-    payload.currency = typeof src.currency === 'string' && src.currency ? src.currency : 'RUB';
-  } else if (typeof body.discount_minor === 'number' && Number.isFinite(body.discount_minor) && body.discount_minor > 0) {
-    payload.discountMinor = Math.round(body.discount_minor);
-    payload.currency = typeof body.currency === 'string' && body.currency ? body.currency : 'RUB';
+  const directDiscount =
+    extractDirectDiscountMinor(src) ?? (nested ? extractDirectDiscountMinor(body) : null);
+  if (directDiscount) {
+    payload.discountMinor = directDiscount.minor;
+    payload.currency = directDiscount.currency;
   } else {
     const lavkaDiscountMinor = extractLavkaPromoDiscountMinor(body);
     if (lavkaDiscountMinor) {
@@ -195,14 +193,18 @@ export function extractStructuredPromoPayload(
     payload.discountPercent = pctNum;
   }
 
+  const explicitErrorMsg =
+    (typeof src.error_message === 'string' && src.error_message.trim()) ||
+    (typeof src.error === 'string' && src.error.trim()) ||
+    (typeof body.error_message === 'string' && body.error_message.trim()) ||
+    (typeof body.error === 'string' && body.error.trim()) ||
+    undefined;
+
   const msgCandidate =
-    (typeof src.error_message === 'string' && src.error_message) ||
-    (typeof src.error === 'string' && src.error) ||
+    explicitErrorMsg ||
     (typeof src.message === 'string' && src.message) ||
     (typeof src.reason === 'string' && src.reason) ||
     (typeof src.description === 'string' && src.description) ||
-    (typeof body.error_message === 'string' && body.error_message) ||
-    (typeof body.error === 'string' && body.error) ||
     (typeof body.message === 'string' && body.message) ||
     (typeof body.reason === 'string' && body.reason) ||
     (typeof body.description === 'string' && body.description) ||
@@ -220,11 +222,12 @@ export function extractStructuredPromoPayload(
     payload.conditionsNote = noteCandidate;
   }
 
-  // Fallback for apply-promocode responses where Lavka returns valid=undefined with error_message or discount.
+  // Fallback for apply-promocode responses where Lavka omits explicit valid boolean.
+  // Only treat explicit error_message/error (never neutral message/description) as rejection.
   if (payload.applied === undefined && /apply-promocode/i.test(url)) {
     if (payload.discountMinor !== undefined || payload.discountPercent !== undefined) {
       payload.applied = true;
-    } else if (payload.message) {
+    } else if (explicitErrorMsg) {
       payload.applied = false;
     }
   }
@@ -401,8 +404,30 @@ async function selectHintedRetailerIfPresent(
 
 const PREFERRED_GROCERY_CATEGORY_PATTERN =
   /(молоч|бакале|овощ|фрукт|хлеб|булоч|вод|напит|сыр|мяс|готов|сладк|снек|dairy|grocery|bakery|water|vegetable|milk|lavka_ctm)/i;
-const SKIP_CATEGORY_HREF_PATTERN =
-  /(promo|discount|cashback|sale|alcohol|tobacco|pharmacy|adult|pets|zoo|recipe|history|favourit|favorite|flower|bouquet|цвет|букет|home|house|beauty|cosmetic|toy|child|kids|stationery)/i;
+const SKIP_CATEGORY_PATTERN =
+  /(promo|discount|cashback|sale|alcohol|tobacco|pharmacy|adult|pets|zoo|recipe|history|favourit|favorite|flower|bouquet|home|house|beauty|cosmetic|toy|child|kids|stationery|скидк|акци|кэшб[еэ]к|кешб[еэ]к|зоо|животн|аптек|для\s+дома|косметик|красот|детск|игрушк|канц|цвет|букет|алкогол|табак|сигар|рецепт|истори|избранн)/i;
+
+async function clickWithPopupRetry(
+  btn: Locator,
+  page: Page,
+  dismissPopups?: (page: Page) => Promise<void>,
+): Promise<boolean> {
+  if (!(await btn.isVisible().catch(() => false))) {
+    return false;
+  }
+  try {
+    await btn.click({ timeout: 4000 });
+    return true;
+  } catch {
+    await dismissPopups?.(page);
+    try {
+      await btn.click({ timeout: 4000 });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+}
 
 async function navigateToCategoryIfNoProducts(
   ctx: AdapterContext,
@@ -415,6 +440,8 @@ async function navigateToCategoryIfNoProducts(
   if (existingProduct) {
     return;
   }
+
+  const catalogOrigin = new URL(options.catalogUrl).origin;
 
   for (const selector of options.categoryLinkSelectors) {
     const candidates = await ctx.page
@@ -433,30 +460,38 @@ async function navigateToCategoryIfNoProducts(
       continue;
     }
 
-    let preferredHref: string | null = null;
-    let fallbackHref: string | null = null;
+    let preferredUrl: string | null = null;
+    let fallbackUrl: string | null = null;
 
     for (const item of candidates) {
+      let resolved: URL;
+      try {
+        resolved = new URL(item.href, options.catalogUrl);
+      } catch {
+        continue;
+      }
+      if ((resolved.protocol !== 'http:' && resolved.protocol !== 'https:') || resolved.origin !== catalogOrigin) {
+        continue;
+      }
       if (isExcludedItemTitle(`${item.text} ${item.href}`)) {
         continue;
       }
-      if (SKIP_CATEGORY_HREF_PATTERN.test(item.href) || SKIP_CATEGORY_HREF_PATTERN.test(item.text)) {
+      if (SKIP_CATEGORY_PATTERN.test(item.href) || SKIP_CATEGORY_PATTERN.test(item.text)) {
         continue;
       }
-      if (!preferredHref && (PREFERRED_GROCERY_CATEGORY_PATTERN.test(item.text) || PREFERRED_GROCERY_CATEGORY_PATTERN.test(item.href))) {
-        preferredHref = item.href;
+      if (!preferredUrl && (PREFERRED_GROCERY_CATEGORY_PATTERN.test(item.text) || PREFERRED_GROCERY_CATEGORY_PATTERN.test(item.href))) {
+        preferredUrl = resolved.toString();
         break;
       }
-      if (!fallbackHref) {
-        fallbackHref = item.href;
+      if (!fallbackUrl) {
+        fallbackUrl = resolved.toString();
       }
     }
 
-    const chosenHref = preferredHref ?? fallbackHref;
-    if (chosenHref) {
-      const targetUrl = new URL(chosenHref, options.catalogUrl).toString();
-      ctx.trace(`navigating into grocery category: ${sanitizeUrl(targetUrl)}`);
-      await ctx.page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 15_000 });
+    const chosenUrl = preferredUrl ?? fallbackUrl;
+    if (chosenUrl) {
+      ctx.trace(`navigating into grocery category: ${sanitizeUrl(chosenUrl)}`);
+      await ctx.page.goto(chosenUrl, { waitUntil: 'domcontentloaded', timeout: 15_000 });
       await options.dismissPopups?.(ctx.page);
       await findFirstVisible(ctx.page, options.productCardSelectors, 4000);
       return;
@@ -558,13 +593,7 @@ export async function ensureMinimumBasket(
 
       for (const addSel of options.addButtonSelectors) {
         const addBtn = card.locator(addSel).first();
-        if (await addBtn.isVisible().catch(() => false)) {
-          try {
-            await addBtn.click({ timeout: 4000 });
-          } catch {
-            await options.dismissPopups?.(ctx.page);
-            await addBtn.click({ timeout: 4000 }).catch(() => {});
-          }
+        if (await clickWithPopupRetry(addBtn, ctx.page, options.dismissPopups)) {
           // Mark immediately in shared tracker so finally cleanup ALWAYS runs even if a later step throws.
           cleanupState.addedItems = true;
           clicks += 1;
@@ -584,13 +613,7 @@ export async function ensureMinimumBasket(
         let incremented = false;
         for (const incSel of options.incrementButtonSelectors) {
           const incBtn = card.locator(incSel).first();
-          if (await incBtn.isVisible().catch(() => false)) {
-            try {
-              await incBtn.click({ timeout: 4000 });
-            } catch {
-              await options.dismissPopups?.(ctx.page);
-              await incBtn.click({ timeout: 4000 }).catch(() => {});
-            }
+          if (await clickWithPopupRetry(incBtn, ctx.page, options.dismissPopups)) {
             cleanupState.addedItems = true;
             clicks += 1;
             incremented = true;
@@ -657,33 +680,20 @@ export async function interpretPromoResult(
     };
   }
 
-  const errorEl = await findFirstVisible(page, errorSelectors, 400);
-  const errorApi = observer.getLatest() ?? apiPayload;
-  if (errorEl || errorApi?.applied === false) {
-    const domError = errorEl ? (await errorEl.innerText().catch(() => '')).trim() : '';
-    const rawMsg = domError || errorApi?.message || 'Промокод отклонён магазином';
-    const classified = classifyRejectReason(rawMsg);
-    return {
-      outcome: 'rejected',
-      sessionHealth: 'ok',
-      rejectReason: classified.rejectReason,
-      rawReason: classified.rawReason,
-    };
-  }
-
-  const appliedEl = await findFirstVisible(page, appliedSelectors, 400);
-  const appliedApi = observer.getLatest() ?? errorApi;
-  if (appliedEl || appliedApi?.applied === true) {
+  const buildAppliedOutcome = async (
+    appliedEl: Locator | null,
+    api: ObservedPromoApiPayload | null,
+  ): Promise<AdapterOutcome> => {
     const domText = appliedEl ? (await appliedEl.innerText().catch(() => '')).trim() : '';
-    const parsedFromDom = parseDiscount(`${domText} ${appliedApi?.message ?? ''}`);
-    const discountMinor = appliedApi?.discountMinor ?? parsedFromDom.discountMinor;
-    const discountPercent = appliedApi?.discountPercent ?? parsedFromDom.discountPercent;
+    const parsedFromDom = parseDiscount(`${domText} ${api?.message ?? ''}`);
+    const discountMinor = api?.discountMinor ?? parsedFromDom.discountMinor;
+    const discountPercent = api?.discountPercent ?? parsedFromDom.discountPercent;
     const currency =
-      appliedApi?.currency ?? (discountMinor !== undefined ? (parsedFromDom.currency ?? 'RUB') : undefined);
+      api?.currency ?? (discountMinor !== undefined ? (parsedFromDom.currency ?? 'RUB') : undefined);
 
     const noteParts: string[] = [];
-    if (appliedApi?.conditionsNote) {
-      noteParts.push(appliedApi.conditionsNote);
+    if (api?.conditionsNote) {
+      noteParts.push(api.conditionsNote);
     } else if (parsedFromDom.appliedConditionsNote) {
       noteParts.push(parsedFromDom.appliedConditionsNote);
     } else if (domText) {
@@ -701,6 +711,54 @@ export async function interpretPromoResult(
       discountPercent,
       appliedConditionsNote: noteParts.length > 0 ? noteParts.join(' · ') : undefined,
     };
+  };
+
+  const buildRejectedOutcome = async (
+    errorEl: Locator | null,
+    api: ObservedPromoApiPayload | null,
+  ): Promise<AdapterOutcome> => {
+    const domError = errorEl ? (await errorEl.innerText().catch(() => '')).trim() : '';
+    const rawMsg = domError || api?.message || 'Промокод отклонён магазином';
+    const classified = classifyRejectReason(rawMsg);
+    return {
+      outcome: 'rejected',
+      sessionHealth: 'ok',
+      rejectReason: classified.rejectReason,
+      rawReason: classified.rawReason,
+    };
+  };
+
+  // Authoritative promo XHR response takes precedence over loose DOM text matches.
+  if (apiPayload?.applied === true) {
+    const appliedEl = await findFirstVisible(page, appliedSelectors, 300);
+    return buildAppliedOutcome(appliedEl, observer.getLatest() ?? apiPayload);
+  }
+  if (apiPayload?.applied === false) {
+    const errorEl = await findFirstVisible(page, errorSelectors, 300);
+    return buildRejectedOutcome(errorEl, observer.getLatest() ?? apiPayload);
+  }
+
+  const appliedEl = await findFirstVisible(page, appliedSelectors, 350);
+  const apiAfterApplied = observer.getLatest() ?? apiPayload;
+  if (apiAfterApplied?.applied === true) {
+    return buildAppliedOutcome(appliedEl, apiAfterApplied);
+  }
+  if (apiAfterApplied?.applied === false) {
+    const errorEl = await findFirstVisible(page, errorSelectors, 300);
+    return buildRejectedOutcome(errorEl, apiAfterApplied);
+  }
+  if (appliedEl) {
+    return buildAppliedOutcome(appliedEl, apiAfterApplied);
+  }
+
+  const errorEl = await findFirstVisible(page, errorSelectors, 350);
+  const apiAfterError = observer.getLatest() ?? apiAfterApplied;
+  if (apiAfterError?.applied === true) {
+    const freshApplied = await findFirstVisible(page, appliedSelectors, 200);
+    return buildAppliedOutcome(freshApplied, apiAfterError);
+  }
+  if (errorEl || apiAfterError?.applied === false) {
+    return buildRejectedOutcome(errorEl, apiAfterError);
   }
 
   return null;
@@ -908,6 +966,18 @@ export async function runStorefrontPromoCheck(
         await ctx.page.waitForLoadState('domcontentloaded', { timeout: 10_000 }).catch(() => {});
         await ctx.page.waitForTimeout(2000);
         await config.dismissPopups?.(ctx.page);
+        const blockedOnCheckout = await detectPageBlockingState(ctx.page);
+        if (blockedOnCheckout) {
+          return await finishWithPreCleanupScreenshot(ctx, blockedOnCheckout);
+        }
+        if (await config.detectNeedsReauth(ctx.page)) {
+          return await finishWithPreCleanupScreenshot(ctx, {
+            outcome: 'inconclusive',
+            inconclusiveReason: 'needs_reauth',
+            sessionHealth: 'needs_reauth',
+            rawReason: `${config.merchantLabel} login required on checkout screen`,
+          });
+        }
         promoInput = await findFirstVisible(ctx.page, config.selectors.promoInput, 2000);
       }
     }
@@ -959,17 +1029,17 @@ export async function runStorefrontPromoCheck(
         seenPromoApplyApis.push(`${method} ${response.status()} ${url}`);
       }
     };
-    ctx.page.on('response', applyResponseLogger);
 
-    throwIfAborted(ctx.signal);
-    observer.reset();
-    ctx.trace(`entering promo code on ${config.merchantLabel} cart (strictly before checkout/payment)`);
-    await promoInput.fill(ctx.code, { timeout: 4000 });
-    cleanupState.promoAttempted = true;
-    await applyBtn.click({ timeout: 4000 });
-
-    const waitDeadline = Date.now() + 6000;
     try {
+      ctx.page.on('response', applyResponseLogger);
+      throwIfAborted(ctx.signal);
+      observer.reset();
+      ctx.trace(`entering promo code on ${config.merchantLabel} cart (strictly before checkout/payment)`);
+      await promoInput.fill(ctx.code, { timeout: 4000 });
+      cleanupState.promoAttempted = true;
+      await applyBtn.click({ timeout: 4000 });
+
+      const waitDeadline = Date.now() + 6000;
       while (Date.now() < waitDeadline) {
         throwIfAborted(ctx.signal);
 
