@@ -8,6 +8,7 @@ import {
   ADMIN_SUBMISSIONS_PAGE_SIZE,
   toAdminMerchant,
   toAdminMerchantPage,
+  toAdminOffer,
   toAdminOfferPage,
   toAdminSubmission,
   toAdminSubmissionPage,
@@ -23,6 +24,7 @@ import {
   getAdminSession,
   getAdminSubmission,
   getAdminVerificationCapabilities,
+  getStaffOffer,
   listAdminMerchantPromoCodes,
   listAdminMerchants,
   listAdminSubmissions,
@@ -154,6 +156,13 @@ export const adminQueries = {
       retry: false,
     })
   },
+  offer: (id: string) =>
+    queryOptions({
+      queryKey: keys.of('offer', id),
+      queryFn: () => getStaffOffer(id),
+      select: toAdminOffer,
+      retry: false,
+    }),
   verificationCapabilitiesRoot: () => keys.of('verification-capabilities'),
   verificationCapabilities: () =>
     queryOptions({
@@ -173,4 +182,7 @@ export const adminQueries = {
       refetchOnWindowFocus: false,
       retry: false,
     }),
+  farmCheckOfferSyncRoot: () => keys.of('farm-check-offer-sync'),
+  farmCheckOfferSyncKey: (offerId: string, checkId: string, status: string) =>
+    keys.of('farm-check-offer-sync', offerId, checkId, status),
 }

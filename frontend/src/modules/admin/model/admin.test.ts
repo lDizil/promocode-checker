@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
+import { FREE_SUBCATEGORIES, TOP_CATEGORIES } from '@/modules/catalog/index.ts'
+
 import {
   adminLoginResultDto,
   adminMerchantDto,
@@ -17,18 +19,23 @@ import {
 } from '../api/admin.mocks.ts'
 import { getAdminHomeRoute, getAdminNavForRole } from '../ui/admin-nav.ts'
 import {
+  ADMIN_KNOWN_CATEGORIES,
   OFFER_SOURCE_KIND_LABELS,
   canMutateMerchant,
   extractJwtCookieMaxAgeSeconds,
   formatAdminOfferValue,
+  getAdminCategoryOptions,
+  getAdminCategoryTitle,
   getGlobalFlagOverrides,
   isArchivedMerchant,
   isFreeOfferType,
+  isKnownAdminCategorySlug,
   normalizeTokenInput,
   parsePrincipalHint,
   toAdminMerchant,
   toAdminOffer,
   toAdminSubmission,
+  validateAdminCategorySlug,
 } from './admin.ts'
 
 function encodeBase64UrlJson(obj: Record<string, unknown>): string {
@@ -189,6 +196,62 @@ describe('admin model, RBAC & OpenAPI DTO mappers', () => {
 
     const capabilities = adminVerificationCapabilitiesDto.parse(adminVerificationCapabilitiesFixture())
     expect(capabilities.enabled).toBe(true)
-    expect(capabilities.merchants.map((m) => m.merchant_slug)).toEqual(['yandex-lavka', 'kuper', 'samokat'])
+    expect(capabilities.merchants.map((m) => m.merchant_slug)).toEqual([
+      'yandex-lavka',
+      'kuper',
+      'samokat',
+      'wildberries',
+    ])
+  })
+
+  it('keeps ADMIN_KNOWN_CATEGORIES strictly synchronized with catalog branches and validates category slugs', () => {
+    const expectedMain = TOP_CATEGORIES.filter((branch) => branch.slug !== 'all' && branch.slug !== 'free').map(
+      (branch) => branch.slug,
+    )
+    const expectedFree = ['free', ...FREE_SUBCATEGORIES.map((branch) => branch.fullSlug)]
+    const adminSlugs = ADMIN_KNOWN_CATEGORIES.map((item) => item.slug)
+
+    expect(adminSlugs).toEqual([...expectedMain, ...expectedFree, 'other'])
+    expect(ADMIN_KNOWN_CATEGORIES.filter((item) => item.group === 'free').map((item) => item.slug)).toEqual(
+      expectedFree,
+    )
+    for (const top of TOP_CATEGORIES) {
+      if (top.slug === 'all') continue
+      expect(getAdminCategoryTitle(top.slug)).toBe(top.label)
+    }
+    for (const sub of FREE_SUBCATEGORIES) {
+      expect(getAdminCategoryTitle(sub.fullSlug)).toBe(sub.label)
+    }
+
+    expect(isKnownAdminCategorySlug('food')).toBe(true)
+    expect(isKnownAdminCategorySlug('free/cloud')).toBe(true)
+    expect(isKnownAdminCategorySlug('other')).toBe(true)
+    expect(isKnownAdminCategorySlug('custom-slug')).toBe(false)
+
+    expect(getAdminCategoryTitle('food')).toBe('Еда и продукты')
+    expect(getAdminCategoryTitle('free/cloud')).toBe('Облака и VPS')
+    expect(getAdminCategoryTitle('other')).toBe('Другое')
+    expect(getAdminCategoryTitle('')).toBe('Другое')
+    expect(getAdminCategoryTitle('legacy-electronics')).toBe('legacy-electronics')
+
+    expect(getAdminCategoryOptions('food')).toEqual(ADMIN_KNOWN_CATEGORIES)
+    const withLegacy = getAdminCategoryOptions('legacy-electronics')
+    expect(withLegacy[0]).toEqual({
+      slug: 'legacy-electronics',
+      title: 'legacy-electronics (текущая)',
+      group: 'legacy',
+    })
+    expect(withLegacy.length).toBe(ADMIN_KNOWN_CATEGORIES.length + 1)
+
+    expect(validateAdminCategorySlug('food', { required: true })).toBeUndefined()
+    expect(validateAdminCategorySlug('', { required: true })).toMatch(/выберите категорию/i)
+    expect(validateAdminCategorySlug('', { required: false })).toBeUndefined()
+    expect(validateAdminCategorySlug('custom-slug', { required: true })).toMatch(/списка каталога/i)
+    expect(
+      validateAdminCategorySlug('legacy-electronics', {
+        required: true,
+        allowedLegacyCategory: 'legacy-electronics',
+      }),
+    ).toBeUndefined()
   })
 })

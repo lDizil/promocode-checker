@@ -82,4 +82,23 @@ describe('merchant-create validation & request builder', () => {
     }
     expect(validateCreateMerchantDraft(invalidSlugDraft).slug).toBeDefined()
   })
+
+  it('restricts merchant category to canonical slugs while allowing optional empty or explicit legacy slug', () => {
+    const base = {
+      ...createEmptyMerchantDraft('Selectel'),
+      siteUrl: 'https://selectel.ru',
+    }
+
+    expect(validateCreateMerchantDraft({ ...base, category: '' }).category).toBeUndefined()
+    expect(buildCreateMerchantRequest({ ...base, category: '' }).category).toBeUndefined()
+    expect(validateCreateMerchantDraft({ ...base, category: 'other' }).category).toBeUndefined()
+    expect(validateCreateMerchantDraft({ ...base, category: 'free/students' }).category).toBeUndefined()
+    expect(validateCreateMerchantDraft({ ...base, category: 'my-arbitrary-cat' }).category).toMatch(/из списка/i)
+    expect(
+      validateCreateMerchantDraft(
+        { ...base, category: 'legacy-electronics' },
+        { allowedLegacyCategory: 'legacy-electronics' },
+      ).category,
+    ).toBeUndefined()
+  })
 })

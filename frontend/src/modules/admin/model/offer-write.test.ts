@@ -187,4 +187,21 @@ describe('offer-write validators & builders (PublishSubmission, RejectSubmission
       reason: 'Персональный код',
     })
   })
+
+  it('restricts offer category to canonical slugs with optional legacy slug compatibility', () => {
+    const base = {
+      ...createEmptyOfferDraft(MOCK_ADMIN_MERCHANT_IDS.samokat),
+      offerType: 'sale' as const,
+      benefitKind: 'percent' as const,
+      benefitValue: '15',
+    }
+
+    expect(validateCreateOfferDraft({ ...base, category: '' }).category).toMatch(/Выберите категорию/i)
+    expect(validateCreateOfferDraft({ ...base, category: 'custom-unlisted' }).category).toMatch(/из списка/i)
+    expect(validatePublishSubmissionDraft({ ...base, category: 'custom-unlisted' }).category).toMatch(/из списка/i)
+    expect(validateCreateOfferDraft({ ...base, category: 'other' }).category).toBeUndefined()
+    expect(
+      validateCreateOfferDraft({ ...base, category: 'legacy-cat' }, { allowedLegacyCategory: 'legacy-cat' }).category,
+    ).toBeUndefined()
+  })
 })

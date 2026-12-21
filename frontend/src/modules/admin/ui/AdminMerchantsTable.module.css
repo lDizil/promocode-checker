@@ -73,7 +73,24 @@
   gap: var(--space-2);
 }
 
-.numCol {
+.table .merchantCol {
+  min-inline-size: 220px;
+}
+
+.table .statusCol {
+  inline-size: 11%;
+  min-inline-size: 112px;
+  white-space: nowrap;
+}
+
+.table .toggleCol {
+  inline-size: 13%;
+  min-inline-size: 132px;
+}
+
+.table .numCol {
+  inline-size: 11%;
+  min-inline-size: 124px;
   text-align: end;
   white-space: nowrap;
 }
@@ -86,7 +103,9 @@
   font-variant-numeric: tabular-nums;
 }
 
-.actionsCol {
+.table .actionsCol {
+  inline-size: 1%;
+  padding-inline-start: var(--space-6);
   text-align: end;
   white-space: nowrap;
 }
@@ -96,6 +115,16 @@
   align-items: center;
   justify-content: flex-end;
   gap: var(--space-2);
+}
+
+.rowActions :is(a, button) {
+  flex: none;
+  inline-size: max-content;
+  max-inline-size: 100%;
+}
+
+.rowActions svg {
+  flex: none;
 }
 
 .cards {

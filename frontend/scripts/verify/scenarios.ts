@@ -172,8 +172,45 @@ export const scenarios: Scenario[] = [
       await loginAsDemoEditor(page)
       const row = page.locator('tr:visible, article:visible').filter({ hasText: 'SAMOKAT300' }).first()
       await row.waitFor()
-      await row.getByRole('button', { name: 'На ферме', exact: true }).click()
+      await row.getByRole('button', { name: /^(На ферме|Проверить на ферме)$/ }).click()
       await page.getByRole('dialog').waitFor()
+    },
+  },
+  {
+    name: 'admin-create-merchant-drawer',
+    path: '/admin/offers',
+    steps: async (page) => {
+      await loginAsDemoEditor(page)
+      await page.getByRole('heading', { name: 'Офферы каталога', level: 1 }).waitFor()
+      await page.getByRole('button', { name: 'Создать магазин', exact: true }).click()
+      await page.getByRole('dialog', { name: 'Создание магазина' }).waitFor()
+    },
+  },
+  {
+    name: 'admin-create-offer-drawer',
+    path: '/admin/offers',
+    steps: async (page) => {
+      await loginAsDemoEditor(page)
+      await page.getByRole('heading', { name: 'Офферы каталога', level: 1 }).waitFor()
+      await page.getByRole('button', { name: 'Добавить оффер', exact: true }).click()
+      await page.getByRole('dialog', { name: 'Создание оффера' }).waitFor()
+    },
+  },
+  {
+    name: 'admin-farm-check-result',
+    path: '/admin/offers',
+    steps: async (page) => {
+      await loginAsDemoEditor(page)
+      await page.getByRole('heading', { name: 'Checker Farm', level: 2 }).waitFor()
+      const row = page.locator('tr:visible, article:visible').filter({ hasText: 'FREESHIP' }).first()
+      await row.waitFor()
+      await row.getByRole('button', { name: 'Проверить на ферме', exact: true }).click()
+      const dialog = page.getByRole('dialog')
+      await dialog.waitFor()
+      await dialog.getByRole('button', { name: 'Запустить проверку', exact: true }).click()
+      await dialog
+        .getByText('Не удалось проверить · Магазин запросил капчу (антибот-проверка)')
+        .waitFor({ timeout: 15_000 })
     },
   },
 ]

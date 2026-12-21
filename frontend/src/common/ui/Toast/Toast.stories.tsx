@@ -125,3 +125,53 @@ export const Dismiss = meta.story({
     await waitFor(() => expect(canvas.queryByText(MESSAGES.info)).not.toBeInTheDocument())
   },
 })
+
+const BURST_MESSAGES = [
+  'Магазин «Самокат» скрыт из каталога',
+  'Проверка для «Самокат» приостановлена',
+  'Магазин «Яндекс Еда» скрыт из каталога',
+  'Проверка для «Яндекс Еда» возобновлена',
+  'Магазин «Ozon» возвращён в каталог',
+  'Проверка для «Ozon» приостановлена',
+] as const
+
+function BurstDemo() {
+  return (
+    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center' }}>
+      <Button
+        onClick={() => {
+          for (const message of BURST_MESSAGES) {
+            toast.success(message)
+          }
+        }}
+      >
+        Показать 6 уведомлений
+      </Button>
+      <Button variant="secondary" onClick={() => toast.dismiss()}>
+        Очистить все
+      </Button>
+      <Toaster />
+    </div>
+  )
+}
+
+export const BurstStack = meta.story({
+  render: () => <BurstDemo />,
+  play: async ({ canvas, userEvent }) => {
+    toast.dismiss()
+    await userEvent.click(canvas.getByRole('button', { name: 'Показать 6 уведомлений' }))
+    const newest = BURST_MESSAGES[5]
+    await waitFor(() => expect(canvas.getByText(newest)).toBeVisible())
+    await waitFor(() => {
+      const region = canvas.getByRole('region', { name: 'Уведомления' })
+      const activeToasts = region.querySelectorAll('[data-slot="toast"]:not([data-ending-style])')
+      expect(activeToasts.length).toBe(3)
+    })
+    await userEvent.hover(canvas.getByRole('region', { name: 'Уведомления' }))
+    await waitFor(() => {
+      expect(canvas.getByText(BURST_MESSAGES[4])).toBeVisible()
+      expect(canvas.getByText(BURST_MESSAGES[3])).toBeVisible()
+    })
+    toast.dismiss()
+  },
+})

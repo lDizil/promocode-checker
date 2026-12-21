@@ -5,13 +5,27 @@ import { GotchaNote } from '@/common/ui/GotchaNote/index.ts'
 import { icons } from '@/common/ui/Icon/index.ts'
 import { Tag } from '@/common/ui/Tag/index.ts'
 
-import { canMutateMerchant, formatAdminDateTime, type AdminMerchant } from '../model/admin.ts'
+import {
+  CHECK_STATUS_LABELS,
+  VERIFICATION_METHOD_LABELS,
+  canMutateMerchant,
+  formatAdminDateTime,
+  type AdminMerchant,
+  type AdminOffer,
+} from '../model/admin.ts'
+import { getFarmCheckEligibility, type AdminVerificationCapabilities } from '../model/farm-check.ts'
+import { FarmCheckActionButton } from './FarmCheckActionButton.tsx'
+import { checkStatusTone, scoreTone } from './offer-badges.ts'
 import styles from './PromoCodeList.module.css'
 
 export interface PromoCodeListProps {
   merchant: AdminMerchant
   promoCodes: readonly V1PromoCode[]
   loading?: boolean
+  capabilities?: AdminVerificationCapabilities | null
+  capabilitiesLoading?: boolean
+  capabilitiesError?: boolean
+  offersById?: ReadonlyMap<string, AdminOffer>
   onEdit: (promo: V1PromoCode) => void
   onRequestHide: (promo: V1PromoCode) => void
   onManualCheck?: (promo: V1PromoCode) => void
@@ -51,6 +65,10 @@ export function PromoCodeList({
   merchant,
   promoCodes,
   loading = false,
+  capabilities,
+  capabilitiesLoading = false,
+  capabilitiesError = false,
+  offersById,
   onEdit,
   onRequestHide,
   onManualCheck,
@@ -88,80 +106,105 @@ export function PromoCodeList({
 
   return (
     <div className={styles.list}>
-      {promoCodes.map((promo) => (
-        <article key={promo.id} className={styles.item}>
-          <div className={styles.main}>
-            <div className={styles.topRow}>
-              <span className={`text-code ${styles.code}`}>{promo.code}</span>
-              <span className={`text-title ${styles.benefit}`}>{formatBenefit(promo.benefit)}</span>
-              <Tag tone="neutral">{promo.category}</Tag>
-              {promo.latest_check && (
-                <Tag
-                  tone={
-                    promo.latest_check.status === 'applied'
-                      ? 'success'
-                      : promo.latest_check.status === 'rejected'
-                        ? 'danger'
-                        : 'warning'
-                  }
-                >
-                  {promo.latest_check.status === 'applied'
-                    ? 'Сработал'
-                    : promo.latest_check.status === 'rejected'
-                      ? 'Не сработал'
-                      : 'Неопределённо'}
-                </Tag>
+      {promoCodes.map((promo) => {
+        const staffOffer = offersById?.get(promo.id)
+        const verification = staffOffer?.verification
+        const checkStatus = verification?.checkStatus ?? promo.latest_check?.status ?? null
+        const checkMethod = verification?.method ?? promo.latest_check?.method ?? null
+        const checkedAt =
+          verification?.lastCheckedAt ??
+          (promo.latest_check?.finished_at ? new Date(promo.latest_check.finished_at) : null)
+
+        const farmEligibility = onFarmCheck
+          ? getFarmCheckEligibility(
+              {
+                offerType: 'promo_code',
+                code: promo.code,
+                verificationEnabled: promo.verification_enabled && merchant.effectiveVerificationEnabled,
+                verificationMessage: merchant.verificationMessage ?? promo.verification_message ?? null,
+                merchantArchivedAt: merchant.archivedAt,
+                merchantVisibilityStatus: merchant.visibilityStatus,
+                merchantSlug: merchant.slug,
+                merchantName: merchant.name,
+                merchantSiteUrl: merchant.siteUrl,
+                hasCanonicalMerchantSlug: true,
+              },
+              capabilities,
+              { capabilitiesLoading, capabilitiesError },
+            )
+          : null
+
+        return (
+          <article key={promo.id} className={styles.item}>
+            <div className={styles.main}>
+              <div className={styles.topRow}>
+                <span className={`text-code ${styles.code}`}>{promo.code}</span>
+                <span className={`text-title ${styles.benefit}`}>{formatBenefit(promo.benefit)}</span>
+                <Tag tone="neutral">{promo.category}</Tag>
+                {verification !== undefined && (
+                  <Tag tone={scoreTone(verification.score)}>
+                    {verification.score !== null ? `Score ${verification.score}%` : 'Нет score'}
+                  </Tag>
+                )}
+                {checkStatus && <Tag tone={checkStatusTone(checkStatus)}>{CHECK_STATUS_LABELS[checkStatus]}</Tag>}
+                {(!promo.verification_enabled || !merchant.effectiveVerificationEnabled) && (
+                  <Tag tone="warning">Проверка выкл</Tag>
+                )}
+              </div>
+
+              <p className={`text-body-sm ${styles.meta}`}>{formatConditionsSummary(promo)}</p>
+
+              {(checkMethod || checkedAt) && (
+                <p className={`text-caption ${styles.subMeta}`}>
+                  {checkMethod ? VERIFICATION_METHOD_LABELS[checkMethod] : 'Проверка'}
+                  {checkedAt ? ` · ${formatAdminDateTime(checkedAt)}` : ''}
+                </p>
               )}
-              {!promo.verification_enabled && <Tag tone="warning">Проверка выкл</Tag>}
+
+              {(promo.valid_from || promo.valid_until || promo.apply_url) && (
+                <p className={`text-caption ${styles.subMeta}`}>
+                  {promo.valid_from ? `С ${formatAdminDateTime(new Date(promo.valid_from))}` : ''}
+                  {promo.valid_from && promo.valid_until ? ' · ' : ''}
+                  {promo.valid_until ? `До ${formatAdminDateTime(new Date(promo.valid_until))}` : ''}
+                  {(promo.valid_from || promo.valid_until) && promo.apply_url ? ' · ' : ''}
+                  {promo.apply_url}
+                </p>
+              )}
             </div>
 
-            <p className={`text-body-sm ${styles.meta}`}>{formatConditionsSummary(promo)}</p>
-
-            {(promo.valid_from || promo.valid_until || promo.apply_url) && (
-              <p className={`text-caption ${styles.subMeta}`}>
-                {promo.valid_from ? `С ${formatAdminDateTime(new Date(promo.valid_from))}` : ''}
-                {promo.valid_from && promo.valid_until ? ' · ' : ''}
-                {promo.valid_until ? `До ${formatAdminDateTime(new Date(promo.valid_until))}` : ''}
-                {(promo.valid_from || promo.valid_until) && promo.apply_url ? ' · ' : ''}
-                {promo.apply_url}
-              </p>
-            )}
-          </div>
-
-          {mutable && (
-            <div className={styles.actions}>
-              {onFarmCheck && (
-                <Button type="button" variant="secondary" size="sm" icon={icons.Zap} onClick={() => onFarmCheck(promo)}>
-                  На ферме
+            {mutable && (
+              <div className={styles.actions}>
+                {onFarmCheck && farmEligibility && (
+                  <FarmCheckActionButton eligibility={farmEligibility} onClick={() => onFarmCheck(promo)} />
+                )}
+                {onManualCheck && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    icon={icons.ShieldCheck}
+                    onClick={() => onManualCheck(promo)}
+                  >
+                    Ручная проверка
+                  </Button>
+                )}
+                <Button type="button" variant="secondary" size="sm" icon={icons.Pencil} onClick={() => onEdit(promo)}>
+                  Редактировать
                 </Button>
-              )}
-              {onManualCheck && (
                 <Button
                   type="button"
-                  variant="secondary"
+                  variant="danger-ghost"
                   size="sm"
-                  icon={icons.ShieldCheck}
-                  onClick={() => onManualCheck(promo)}
+                  icon={icons.Trash2}
+                  onClick={() => onRequestHide(promo)}
                 >
-                  Ручная проверка
+                  Скрыть
                 </Button>
-              )}
-              <Button type="button" variant="secondary" size="sm" icon={icons.Pencil} onClick={() => onEdit(promo)}>
-                Редактировать
-              </Button>
-              <Button
-                type="button"
-                variant="danger-ghost"
-                size="sm"
-                icon={icons.Trash2}
-                onClick={() => onRequestHide(promo)}
-              >
-                Скрыть
-              </Button>
-            </div>
-          )}
-        </article>
-      ))}
+              </div>
+            )}
+          </article>
+        )
+      })}
     </div>
   )
 }

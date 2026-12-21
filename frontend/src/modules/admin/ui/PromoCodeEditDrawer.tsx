@@ -309,6 +309,7 @@ export function PromoCodeEditDrawer({
       }}
       side="end"
       size="md"
+      scroll="inner"
       label={promo ? `Редактирование промокода ${promo.code}` : 'Редактирование промокода'}
     >
       {promo && (

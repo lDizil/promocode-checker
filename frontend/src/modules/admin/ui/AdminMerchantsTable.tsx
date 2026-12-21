@@ -91,10 +91,18 @@ export function AdminMerchantsTable({
         <table className={styles.table}>
           <thead>
             <tr>
-              <th scope="col">Магазин</th>
-              <th scope="col">Статус</th>
-              <th scope="col">Виден в каталоге</th>
-              <th scope="col">Автопроверка</th>
+              <th scope="col" className={styles.merchantCol}>
+                Магазин
+              </th>
+              <th scope="col" className={styles.statusCol}>
+                Статус
+              </th>
+              <th scope="col" className={styles.toggleCol}>
+                Виден в каталоге
+              </th>
+              <th scope="col" className={styles.toggleCol}>
+                Автопроверка
+              </th>
               <th scope="col" className={styles.numCol}>
                 Коды / проверки
               </th>
@@ -111,7 +119,7 @@ export function AdminMerchantsTable({
               const verPending = pendingVerification.has(merchant.id)
               return (
                 <tr key={merchant.id} data-archived={!mutable || undefined}>
-                  <td>
+                  <td className={styles.merchantCol}>
                     <div className={styles.merchantCell}>
                       <Link
                         to="/admin/merchants/$merchantId"
@@ -126,10 +134,10 @@ export function AdminMerchantsTable({
                       </span>
                     </div>
                   </td>
-                  <td>
+                  <td className={styles.statusCol}>
                     <MerchantStatusBadge merchant={merchant} />
                   </td>
-                  <td>
+                  <td className={styles.toggleCol}>
                     <div className={styles.switchCell}>
                       <Switch
                         label={`Видимость магазина ${merchant.name}`}
@@ -142,7 +150,7 @@ export function AdminMerchantsTable({
                       {overrides.visibilityOverriddenByGlobal && <Tag tone="warning">Глобально выкл</Tag>}
                     </div>
                   </td>
-                  <td>
+                  <td className={styles.toggleCol}>
                     <div className={styles.switchCell}>
                       <Switch
                         label={`Проверка промокодов магазина ${merchant.name}`}

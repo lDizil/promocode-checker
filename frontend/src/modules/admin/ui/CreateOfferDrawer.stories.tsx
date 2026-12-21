@@ -36,7 +36,14 @@ export const CreateFreeCreditOfferWithErid = meta.story({
     onSubmit.mockClear()
     await waitFor(() => expect(canvas.getByRole('dialog')).toBeVisible())
 
+    const categorySelect = canvas.getByLabelText('Категория')
+    await expect(categorySelect).toHaveValue('food')
+
     await userEvent.click(canvas.getByRole('button', { name: 'Грант / бонусный счёт' }))
+    await expect(categorySelect).toHaveValue('free')
+    await userEvent.selectOptions(categorySelect, 'free/cloud')
+    await expect(categorySelect).toHaveValue('free/cloud')
+
     await userEvent.click(canvas.getByRole('button', { name: 'Грант / счёт' }))
     await userEvent.type(canvas.getByLabelText('Числовое значение'), '5000')
     await userEvent.type(canvas.getByLabelText('Длительность выгоды (дней)'), '60')
@@ -53,7 +60,7 @@ export const CreateFreeCreditOfferWithErid = meta.story({
     expect(payload).toMatchObject({
       merchant_id: MOCK_ADMIN_MERCHANT_IDS.samokat,
       offer_type: 'free_credit',
-      category: 'free',
+      category: 'free/cloud',
       benefit: { kind: 'credit', value: '5000', currency: 'RUB', duration_days: 60 },
       source_kind: 'user_forward',
       publication_status: 'published',

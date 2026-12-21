@@ -21,13 +21,6 @@
   padding-block: var(--space-5) var(--space-4);
 }
 
-.brandBadges {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-}
-
 .sidebarNav {
   margin-block-start: var(--space-2);
 }
@@ -40,7 +33,7 @@
 
 .sidebarFooter {
   display: grid;
-  gap: var(--space-4);
+  gap: var(--space-3);
   margin-block-start: auto;
   padding-block-start: var(--space-4);
   border-block-start: 1px solid var(--color-border);
@@ -65,33 +58,24 @@
 
 .sessionCard {
   display: grid;
-  gap: var(--space-3);
-  padding: var(--space-3);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-surface-1);
+  gap: var(--space-2);
 }
 
-.sessionMeta {
+.sessionRow {
   display: grid;
   gap: var(--space-1);
   min-inline-size: 0;
 }
 
-.sessionHeaderRow {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-1);
-}
-
-.sessionLabel,
-.sessionExpiry {
-  color: var(--color-text-muted);
+.sessionRole {
+  color: var(--color-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .sessionSubject {
+  color: var(--color-text-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -127,10 +111,6 @@
 
 .topbar {
   display: none;
-}
-
-.topbarTitle {
-  color: var(--color-text-muted);
 }
 
 .topbarActions {
@@ -200,9 +180,9 @@
   .topbar {
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    justify-content: flex-end;
     gap: var(--space-4);
-    block-size: 72px;
+    block-size: 64px;
     padding-inline: var(--space-8);
     border-block-end: 1px solid var(--color-border);
   }

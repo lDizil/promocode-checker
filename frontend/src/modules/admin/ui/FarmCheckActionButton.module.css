@@ -1,0 +1,28 @@
+.root {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+
+.root button {
+  inline-size: max-content;
+  max-inline-size: 100%;
+}
+
+.root button svg {
+  flex: none;
+}
+
+.alignEnd {
+  justify-items: end;
+  text-align: end;
+}
+
+.hint {
+  margin: 0;
+  max-inline-size: 26ch;
+  color: var(--color-text-muted);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

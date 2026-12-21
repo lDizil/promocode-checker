@@ -13,8 +13,10 @@ import {
   formatAdminOfferValue,
   type AdminOffer,
 } from '../model/admin.ts'
-import { getOfferFarmCheckEligibility } from '../model/farm-check.ts'
+import { getFarmCheckEligibility, type AdminVerificationCapabilities } from '../model/farm-check.ts'
 import styles from './AdminOffersList.module.css'
+import { FarmCheckActionButton } from './FarmCheckActionButton.tsx'
+import { checkStatusTone, scoreTone } from './offer-badges.ts'
 
 export interface AdminOffersListProps {
   offers: readonly AdminOffer[]
@@ -23,23 +25,13 @@ export interface AdminOffersListProps {
   offset: number
   hasMore: boolean
   hasFilters?: boolean
+  capabilities?: AdminVerificationCapabilities | null
+  capabilitiesLoading?: boolean
+  capabilitiesError?: boolean
   onManualCheck: (offer: AdminOffer) => void
   onFarmCheck?: (offer: AdminOffer) => void
   onPageChange: (nextOffset: number) => void
   onResetFilters?: () => void
-}
-
-function scoreTone(score: number | null): TagTone {
-  if (score === null) return 'neutral'
-  if (score >= 75) return 'success'
-  if (score >= 40) return 'warning'
-  return 'danger'
-}
-
-function checkStatusTone(status: AdminOffer['verification']['checkStatus']): TagTone {
-  if (status === 'applied') return 'success'
-  if (status === 'rejected') return 'danger'
-  return 'warning'
 }
 
 function lifecycleTone(lifecycle: AdminOffer['lifecycle']): TagTone {
@@ -55,6 +47,9 @@ export function AdminOffersList({
   offset,
   hasMore,
   hasFilters = false,
+  capabilities,
+  capabilitiesLoading = false,
+  capabilitiesError = false,
   onManualCheck,
   onFarmCheck,
   onPageChange,
@@ -84,6 +79,21 @@ export function AdminOffersList({
   const from = offset + 1
   const to = offset + offers.length
 
+  const resolveFarmEligibility = (offer: AdminOffer) =>
+    getFarmCheckEligibility(
+      {
+        offerType: offer.type,
+        code: offer.code,
+        verificationEnabled: offer.verificationEnabled,
+        verificationMessage: offer.verificationMessage,
+        merchantSlug: offer.merchantSlug,
+        merchantName: offer.merchantName,
+        merchantSiteUrl: offer.merchantSiteUrl,
+      },
+      capabilities,
+      { capabilitiesLoading, capabilitiesError },
+    )
+
   return (
     <div className={styles.container}>
       <div className={styles.tableWrap}>
@@ -101,220 +111,202 @@ export function AdminOffersList({
             </tr>
           </thead>
           <tbody>
-            {offers.map((offer) => (
-              <tr key={offer.id}>
-                <td>
-                  <div className={styles.cellStack}>
-                    <div className={styles.tagRow}>
-                      <Tag tone="partner">{OFFER_TYPE_LABELS[offer.type]}</Tag>
-                      <Tag tone={lifecycleTone(offer.lifecycle)}>{OFFER_LIFECYCLE_LABELS[offer.lifecycle]}</Tag>
-                    </div>
-                    {offer.code ? (
-                      <span className={`text-code ${styles.codeBadge}`}>{offer.code}</span>
-                    ) : (
-                      <span className={`text-caption ${styles.mutedText}`}>Без промокода</span>
-                    )}
-                    <span className={`text-body-sm-strong ${styles.offerTitle}`}>{offer.title}</span>
-                    <span className={`text-caption ${styles.mutedText}`}>
-                      Выгода: {formatAdminOfferValue(offer.value)}
-                    </span>
-                  </div>
-                </td>
-
-                <td>
-                  <div className={styles.cellStack}>
-                    <span className="text-title">{offer.merchantName}</span>
-                    <span className={`text-caption ${styles.mutedText}`}>
-                      {offer.category} ({offer.categorySlug})
-                    </span>
-                  </div>
-                </td>
-
-                <td>
-                  <div className={styles.cellStack}>
-                    <div className={styles.tagRow}>
-                      <Tag tone={scoreTone(offer.verification.score)}>
-                        {offer.verification.score !== null ? `Score ${offer.verification.score}%` : 'Нет score'}
-                      </Tag>
-                    </div>
-                    <span className={`text-caption ${styles.mutedText} ${styles.statsNums}`}>
-                      7 дн.: +{offer.verification.success7d} сраб. / −{offer.verification.fail7d} сбоев
-                    </span>
-                  </div>
-                </td>
-
-                <td>
-                  <div className={styles.cellStack}>
-                    <div className={styles.tagRow}>
-                      {offer.verification.checkStatus ? (
-                        <Tag tone={checkStatusTone(offer.verification.checkStatus)}>
-                          {CHECK_STATUS_LABELS[offer.verification.checkStatus]}
-                        </Tag>
-                      ) : (
-                        <Tag tone="neutral">Не проверялся</Tag>
-                      )}
-                      {!offer.verificationEnabled && <Tag tone="warning">Проверка выкл</Tag>}
-                    </div>
-                    <span className={`text-caption ${styles.mutedText}`}>
-                      {offer.verification.method
-                        ? VERIFICATION_METHOD_LABELS[offer.verification.method]
-                        : 'Метод не задан'}
-                      {offer.verification.lastCheckedAt
-                        ? ` · ${formatAdminDateTime(offer.verification.lastCheckedAt)}`
-                        : ''}
-                    </span>
-                  </div>
-                </td>
-
-                <td>
-                  <div className={styles.cellStack}>
-                    {offer.source ? (
-                      <>
-                        <span className="text-body-sm">{OFFER_SOURCE_KIND_LABELS[offer.source.kind]}</span>
-                        {offer.source.name && (
-                          <span className={`text-caption ${styles.mutedText}`}>{offer.source.name}</span>
-                        )}
-                        {offer.source.url && (
-                          <a
-                            href={offer.source.url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className={`text-caption ${styles.sourceLink}`}
-                          >
-                            <span>Источник</span>
-                            <Icon icon={icons.ExternalLink} size={16} />
-                          </a>
-                        )}
-                      </>
-                    ) : (
-                      <span className={`text-caption ${styles.mutedText}`}>Источник не указан</span>
-                    )}
-
-                    {offer.adMarking && (
+            {offers.map((offer) => {
+              const farmEligibility = onFarmCheck ? resolveFarmEligibility(offer) : null
+              return (
+                <tr key={offer.id}>
+                  <td>
+                    <div className={styles.cellStack}>
                       <div className={styles.tagRow}>
-                        <Tag tone="neutral">Реклама · erid: {offer.adMarking.erid}</Tag>
+                        <Tag tone="partner">{OFFER_TYPE_LABELS[offer.type]}</Tag>
+                        <Tag tone={lifecycleTone(offer.lifecycle)}>{OFFER_LIFECYCLE_LABELS[offer.lifecycle]}</Tag>
                       </div>
-                    )}
-                  </div>
-                </td>
+                      {offer.code ? (
+                        <span className={`text-code ${styles.codeBadge}`}>{offer.code}</span>
+                      ) : (
+                        <span className={`text-caption ${styles.mutedText}`}>Без промокода</span>
+                      )}
+                      <span className={`text-body-sm-strong ${styles.offerTitle}`}>{offer.title}</span>
+                      <span className={`text-caption ${styles.mutedText}`}>
+                        Выгода: {formatAdminOfferValue(offer.value)}
+                      </span>
+                    </div>
+                  </td>
 
-                <td className={styles.actionsCol}>
-                  <div className={styles.rowActions}>
-                    {onFarmCheck &&
-                      (() => {
-                        const eligibility = getOfferFarmCheckEligibility(offer)
-                        return (
-                          <span className={styles.actionTooltip} title={eligibility.reason ?? undefined}>
-                            <Button
-                              type="button"
-                              variant="secondary"
-                              size="sm"
-                              icon={icons.Zap}
-                              disabled={!eligibility.allowed}
-                              onClick={() => onFarmCheck(offer)}
+                  <td>
+                    <div className={styles.cellStack}>
+                      <span className="text-title">{offer.merchantName}</span>
+                      <span className={`text-caption ${styles.mutedText}`}>
+                        {offer.category} ({offer.categorySlug})
+                      </span>
+                    </div>
+                  </td>
+
+                  <td>
+                    <div className={styles.cellStack}>
+                      <div className={styles.tagRow}>
+                        <Tag tone={scoreTone(offer.verification.score)}>
+                          {offer.verification.score !== null ? `Score ${offer.verification.score}%` : 'Нет score'}
+                        </Tag>
+                      </div>
+                      <span className={`text-caption ${styles.mutedText} ${styles.statsNums}`}>
+                        7 дн.: +{offer.verification.success7d} сраб. / −{offer.verification.fail7d} сбоев
+                      </span>
+                    </div>
+                  </td>
+
+                  <td>
+                    <div className={styles.cellStack}>
+                      <div className={styles.tagRow}>
+                        {offer.verification.checkStatus ? (
+                          <Tag tone={checkStatusTone(offer.verification.checkStatus)}>
+                            {CHECK_STATUS_LABELS[offer.verification.checkStatus]}
+                          </Tag>
+                        ) : (
+                          <Tag tone="neutral">Не проверялся</Tag>
+                        )}
+                        {!offer.verificationEnabled && <Tag tone="warning">Проверка выкл</Tag>}
+                      </div>
+                      <span className={`text-caption ${styles.mutedText}`}>
+                        {offer.verification.method
+                          ? VERIFICATION_METHOD_LABELS[offer.verification.method]
+                          : 'Метод не задан'}
+                        {offer.verification.lastCheckedAt
+                          ? ` · ${formatAdminDateTime(offer.verification.lastCheckedAt)}`
+                          : ''}
+                      </span>
+                    </div>
+                  </td>
+
+                  <td>
+                    <div className={styles.cellStack}>
+                      {offer.source ? (
+                        <>
+                          <span className="text-body-sm">{OFFER_SOURCE_KIND_LABELS[offer.source.kind]}</span>
+                          {offer.source.name && (
+                            <span className={`text-caption ${styles.mutedText}`}>{offer.source.name}</span>
+                          )}
+                          {offer.source.url && (
+                            <a
+                              href={offer.source.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className={`text-caption ${styles.sourceLink}`}
                             >
-                              На ферме
-                            </Button>
-                          </span>
-                        )
-                      })()}
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      size="sm"
-                      icon={icons.ShieldCheck}
-                      onClick={() => onManualCheck(offer)}
-                    >
-                      Ручная проверка
-                    </Button>
-                  </div>
-                </td>
-              </tr>
-            ))}
+                              <span>Источник</span>
+                              <Icon icon={icons.ExternalLink} size={16} />
+                            </a>
+                          )}
+                        </>
+                      ) : (
+                        <span className={`text-caption ${styles.mutedText}`}>Источник не указан</span>
+                      )}
+
+                      {offer.adMarking && (
+                        <div className={styles.tagRow}>
+                          <Tag tone="neutral">Реклама · erid: {offer.adMarking.erid}</Tag>
+                        </div>
+                      )}
+                    </div>
+                  </td>
+
+                  <td className={styles.actionsCol}>
+                    <div className={styles.actionStack}>
+                      {onFarmCheck && farmEligibility && (
+                        <FarmCheckActionButton
+                          eligibility={farmEligibility}
+                          align="end"
+                          onClick={() => onFarmCheck(offer)}
+                        />
+                      )}
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        icon={icons.ShieldCheck}
+                        onClick={() => onManualCheck(offer)}
+                      >
+                        Ручная проверка
+                      </Button>
+                    </div>
+                  </td>
+                </tr>
+              )
+            })}
           </tbody>
         </table>
       </div>
 
       <div className={styles.cards}>
-        {offers.map((offer) => (
-          <article key={offer.id} className={styles.card}>
-            <div className={styles.cardHead}>
-              <div className={styles.cellStack}>
-                <div className={styles.tagRow}>
-                  <Tag tone="partner">{OFFER_TYPE_LABELS[offer.type]}</Tag>
-                  <Tag tone={lifecycleTone(offer.lifecycle)}>{OFFER_LIFECYCLE_LABELS[offer.lifecycle]}</Tag>
+        {offers.map((offer) => {
+          const farmEligibility = onFarmCheck ? resolveFarmEligibility(offer) : null
+          return (
+            <article key={offer.id} className={styles.card}>
+              <div className={styles.cardHead}>
+                <div className={styles.cellStack}>
+                  <div className={styles.tagRow}>
+                    <Tag tone="partner">{OFFER_TYPE_LABELS[offer.type]}</Tag>
+                    <Tag tone={lifecycleTone(offer.lifecycle)}>{OFFER_LIFECYCLE_LABELS[offer.lifecycle]}</Tag>
+                  </div>
+                  {offer.code && <span className={`text-code ${styles.codeBadge}`}>{offer.code}</span>}
+                  <span className="text-title">{offer.merchantName}</span>
                 </div>
-                {offer.code && <span className={`text-code ${styles.codeBadge}`}>{offer.code}</span>}
-                <span className="text-title">{offer.merchantName}</span>
+                <Tag tone={scoreTone(offer.verification.score)}>
+                  {offer.verification.score !== null ? `Score ${offer.verification.score}%` : 'Нет score'}
+                </Tag>
               </div>
-              <Tag tone={scoreTone(offer.verification.score)}>
-                {offer.verification.score !== null ? `Score ${offer.verification.score}%` : 'Нет score'}
-              </Tag>
-            </div>
 
-            <div className={styles.cardBody}>
-              <span className={`text-body-sm-strong ${styles.offerTitle}`}>{offer.title}</span>
-              <span className={`text-caption ${styles.mutedText}`}>
-                Выгода: {formatAdminOfferValue(offer.value)} · {offer.category} ({offer.categorySlug})
-              </span>
+              <div className={styles.cardBody}>
+                <span className={`text-body-sm-strong ${styles.offerTitle}`}>{offer.title}</span>
+                <span className={`text-caption ${styles.mutedText}`}>
+                  Выгода: {formatAdminOfferValue(offer.value)} · {offer.category} ({offer.categorySlug})
+                </span>
 
-              <div className={styles.tagRow}>
-                {offer.verification.checkStatus ? (
-                  <Tag tone={checkStatusTone(offer.verification.checkStatus)}>
-                    {CHECK_STATUS_LABELS[offer.verification.checkStatus]}
-                  </Tag>
-                ) : (
-                  <Tag tone="neutral">Не проверялся</Tag>
+                <div className={styles.tagRow}>
+                  {offer.verification.checkStatus ? (
+                    <Tag tone={checkStatusTone(offer.verification.checkStatus)}>
+                      {CHECK_STATUS_LABELS[offer.verification.checkStatus]}
+                    </Tag>
+                  ) : (
+                    <Tag tone="neutral">Не проверялся</Tag>
+                  )}
+                  {!offer.verificationEnabled && <Tag tone="warning">Проверка выкл</Tag>}
+                  {offer.adMarking && <Tag tone="neutral">erid: {offer.adMarking.erid}</Tag>}
+                </div>
+
+                <p className={`text-caption ${styles.mutedText} ${styles.statsNums}`}>
+                  7 дн.: +{offer.verification.success7d} / −{offer.verification.fail7d}
+                  {offer.verification.method ? ` · ${VERIFICATION_METHOD_LABELS[offer.verification.method]}` : ''}
+                  {offer.verification.lastCheckedAt
+                    ? ` · ${formatAdminDateTime(offer.verification.lastCheckedAt)}`
+                    : ''}
+                </p>
+
+                <p className={`text-caption ${styles.mutedText}`}>
+                  Источник:{' '}
+                  {offer.source
+                    ? `${OFFER_SOURCE_KIND_LABELS[offer.source.kind]}${offer.source.name ? ` (${offer.source.name})` : ''}`
+                    : 'не указан'}
+                </p>
+              </div>
+
+              <div className={styles.cardActions}>
+                {onFarmCheck && farmEligibility && (
+                  <FarmCheckActionButton eligibility={farmEligibility} onClick={() => onFarmCheck(offer)} />
                 )}
-                {!offer.verificationEnabled && <Tag tone="warning">Проверка выкл</Tag>}
-                {offer.adMarking && <Tag tone="neutral">erid: {offer.adMarking.erid}</Tag>}
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  icon={icons.ShieldCheck}
+                  onClick={() => onManualCheck(offer)}
+                >
+                  Ручная проверка
+                </Button>
               </div>
-
-              <p className={`text-caption ${styles.mutedText} ${styles.statsNums}`}>
-                7 дн.: +{offer.verification.success7d} / −{offer.verification.fail7d}
-                {offer.verification.method ? ` · ${VERIFICATION_METHOD_LABELS[offer.verification.method]}` : ''}
-                {offer.verification.lastCheckedAt ? ` · ${formatAdminDateTime(offer.verification.lastCheckedAt)}` : ''}
-              </p>
-
-              <p className={`text-caption ${styles.mutedText}`}>
-                Источник:{' '}
-                {offer.source
-                  ? `${OFFER_SOURCE_KIND_LABELS[offer.source.kind]}${offer.source.name ? ` (${offer.source.name})` : ''}`
-                  : 'не указан'}
-              </p>
-            </div>
-
-            <div className={styles.cardActions}>
-              {onFarmCheck &&
-                (() => {
-                  const eligibility = getOfferFarmCheckEligibility(offer)
-                  return (
-                    <span className={styles.actionTooltip} title={eligibility.reason ?? undefined}>
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="sm"
-                        icon={icons.Zap}
-                        disabled={!eligibility.allowed}
-                        onClick={() => onFarmCheck(offer)}
-                      >
-                        На ферме
-                      </Button>
-                    </span>
-                  )
-                })()}
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                icon={icons.ShieldCheck}
-                onClick={() => onManualCheck(offer)}
-              >
-                Ручная проверка
-              </Button>
-            </div>
-          </article>
-        ))}
+            </article>
+          )
+        })}
       </div>
 
       {(offset > 0 || hasMore) && (

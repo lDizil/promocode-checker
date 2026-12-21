@@ -141,6 +141,7 @@ export {
   useAdminSubmissions,
   useAdminVerificationCapabilities,
   useStaffMerchants,
+  useStaffOffer,
   useStaffOffers,
 } from './hooks/useAdminQueries.ts'
 export {
@@ -149,7 +150,7 @@ export {
   type SubmissionStatusFilterValue,
 } from './hooks/useAdminSubmissionsFilters.ts'
 export { useDebouncedValue } from './hooks/useDebouncedValue.ts'
-export { useFarmCheckDrawer } from './hooks/useFarmCheckDrawer.ts'
+export { useFarmCheckDrawer, type UseFarmCheckDrawerOptions } from './hooks/useFarmCheckDrawer.ts'
 export {
   ADMIN_KNOWN_CATEGORIES,
   ADMIN_MERCHANTS_PAGE_SIZE,
@@ -172,9 +173,12 @@ export {
   formatAdminDate,
   formatAdminDateTime,
   formatAdminOfferValue,
+  getAdminCategoryOptions,
+  getAdminCategoryTitle,
   getGlobalFlagOverrides,
   isArchivedMerchant,
   isFreeOfferType,
+  isKnownAdminCategorySlug,
   normalizeTokenInput,
   parsePrincipalHint,
   toAdminMerchant,
@@ -184,6 +188,9 @@ export {
   toAdminSubmission,
   toAdminSubmissionPage,
   toStaffMerchant,
+  validateAdminCategorySlug,
+  type AdminCategoryGroup,
+  type AdminCategoryOption,
   type AdminMerchant,
   type AdminMerchantFilter,
   type AdminMerchantPage,
@@ -199,22 +206,37 @@ export {
 export {
   FARM_CHECK_POLL_INTERVAL_MS,
   FARM_CHECK_STATUS_LABELS,
+  FARM_CIRCUIT_STATE_LABELS,
   FARM_CUSTOMER_TYPE_LABELS,
   FARM_DEFAULT_REGION,
   FARM_INCONCLUSIVE_REASON_LABELS,
   FARM_PLATFORM_LABELS,
   FARM_REJECT_REASON_LABELS,
   buildStartFarmCheckRequest,
+  canCancelFarmCheck,
   createFarmCheckDraft,
   describeMerchantFarmAvailability,
+  findMerchantCapability,
   formatFarmCheckDiscount,
   formatFarmCheckErrorMessage,
+  formatFarmCheckOutcome,
+  formatFarmCircuitState,
+  formatFarmDiscount,
   formatFarmInconclusiveReason,
   formatFarmRejectReason,
   formatSessionsCount,
+  getAvailableFarmCustomerTypes,
+  getAvailableFarmPlatforms,
+  getAvailableFarmRegions,
+  getDefaultFarmCheckParams,
+  getFarmCapabilitiesErrorMessage,
+  getFarmCapabilitiesStats,
+  getFarmCheckEligibility,
   getFarmCheckRefetchInterval,
+  getMerchantFarmEligibility,
   getOfferFarmCheckEligibility,
   hasFarmCheckErrors,
+  isFarmCapabilityReady,
   isFarmCheckActive,
   isFarmCheckDecisive,
   isFarmCheckTerminal,
@@ -224,21 +246,35 @@ export {
   resolveDefaultFarmCustomerType,
   resolveDefaultFarmPlatform,
   resolveOfferMerchantSlug,
+  submissionToFarmCheckTarget,
   summarizeFarmCapabilities,
   toAdminFarmCapabilityMerchant,
   toAdminFarmCheck,
   toAdminVerificationCapabilities,
   validateFarmCheckDraft,
+  validateFarmRegion,
   type AdminFarmCapabilityMerchant,
   type AdminFarmCheck,
+  type AdminFarmCheckDiscount,
   type AdminVerificationCapabilities,
+  type FarmCapabilitiesStats,
   type FarmCapabilitiesSummary,
   type FarmCheckDraft,
   type FarmCheckEligibility,
+  type FarmCheckEligibilityTarget,
+  type FarmCheckErrorContext,
   type FarmCheckErrors,
   type FarmCheckPollingState,
+  type FarmCheckPresentation,
+  type FarmCheckTarget,
+  type FarmCheckTone,
+  type FarmEligibilityReasonCode,
+  type FarmMerchantCapability,
+  type FarmMerchantEligibilityTarget,
+  type FarmMerchantLookupTarget,
   type MerchantFarmAvailability,
   type MerchantFarmAvailabilityKind,
+  type OfferFarmEligibility,
 } from './model/farm-check.ts'
 export {
   buildManualCheckRequest,
@@ -293,6 +329,7 @@ export {
   type PromoCodeEditDraft,
   type PromoCodeEditErrors,
 } from './model/promocode-patch.ts'
+export { AdminCategorySelect, type AdminCategorySelectProps } from './ui/AdminCategorySelect.tsx'
 export { AdminLoginCard, type AdminLoginCardProps } from './ui/AdminLoginCard.tsx'
 export { AdminMerchantsTable, type AdminMerchantsTableProps } from './ui/AdminMerchantsTable.tsx'
 export { AdminMerchantsToolbar, type AdminMerchantsToolbarProps } from './ui/AdminMerchantsToolbar.tsx'
@@ -311,12 +348,18 @@ export {
 export { ArchiveMerchantDialog, type ArchiveMerchantDialogProps } from './ui/ArchiveMerchantDialog.tsx'
 export { CreateMerchantDrawer, type CreateMerchantDrawerProps } from './ui/CreateMerchantDrawer.tsx'
 export { CreateOfferDrawer, type CreateOfferDrawerProps } from './ui/CreateOfferDrawer.tsx'
-export { FarmCheckDrawer, type FarmCheckDrawerProps, type FarmCheckTarget } from './ui/FarmCheckDrawer.tsx'
-export { FarmStatusSummary, type FarmStatusSummaryProps } from './ui/FarmStatusSummary.tsx'
+export {
+  FarmCapabilitiesBanner,
+  type FarmCapabilitiesBannerProps,
+  type FarmMerchantFocus,
+} from './ui/FarmCapabilitiesBanner.tsx'
+export { FarmCheckActionButton, type FarmCheckActionButtonProps } from './ui/FarmCheckActionButton.tsx'
+export { FarmCheckDrawer, type FarmCheckDrawerProps } from './ui/FarmCheckDrawer.tsx'
 export { ManualCheckDrawer, type ManualCheckDrawerProps, type ManualCheckTarget } from './ui/ManualCheckDrawer.tsx'
 export { MerchantEditForm, type MerchantEditFormProps } from './ui/MerchantEditForm.tsx'
 export { MerchantStatusBadge, type MerchantStatusBadgeProps } from './ui/MerchantStatusBadge.tsx'
 export { PromoCodeEditDrawer, type PromoCodeEditDrawerProps } from './ui/PromoCodeEditDrawer.tsx'
 export { PromoCodeList, type PromoCodeListProps } from './ui/PromoCodeList.tsx'
+export { PublishedOfferFarmBanner, type PublishedOfferFarmBannerProps } from './ui/PublishedOfferFarmBanner.tsx'
 export { PublishSubmissionDrawer, type PublishSubmissionDrawerProps } from './ui/PublishSubmissionDrawer.tsx'
 export { RejectSubmissionDialog, type RejectSubmissionDialogProps } from './ui/RejectSubmissionDialog.tsx'

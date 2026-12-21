@@ -1,1 +1,1 @@
-export { Drawer, type DrawerProps, type DrawerSide, type DrawerSize } from './Drawer.tsx'
+export { Drawer, type DrawerProps, type DrawerScroll, type DrawerSide, type DrawerSize } from './Drawer.tsx'

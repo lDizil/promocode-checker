@@ -16,6 +16,7 @@ import { bindToastActivity } from './toast-activity.ts'
 
 /** DESIGN_SPEC 3.25: a toast disappears after 4 s. */
 const TOAST_DURATION = 4000
+const DEFAULT_MAX_VISIBLE = 3
 
 /**
  * Queue behind `<Toaster />`. It is ui-sdk's toaster with the 4 s default, so every method works:
@@ -29,25 +30,39 @@ export interface ToasterProps {
   /** Defaults to the spec position: bottom, start-aligned (bottom-left on desktop). */
   side?: 'top' | 'bottom'
   align?: 'start' | 'center' | 'end'
+  /** Maximum number of visible cards in the stack at once; older ones queue cleanly. */
+  maxVisible?: number
   className?: string
 }
 
 /** DESIGN_SPEC 3.25: mounts once near the app root; messages go through `toast`. */
-export function Toaster({ side = 'bottom', align = 'start', className }: ToasterProps) {
+export function Toaster({
+  side = 'bottom',
+  align = 'start',
+  maxVisible = DEFAULT_MAX_VISIBLE,
+  className,
+}: ToasterProps) {
   return (
     <ToastRegion
       toaster={toast}
       side={side}
       align={align}
+      maxVisible={maxVisible}
       className={[styles.region, className].filter(Boolean).join(' ')}
       aria-label="Уведомления"
+      pendingAnnouncement="Выполняется действие…"
       ref={bindToastActivity}
     >
       {(data) => {
         const icon = data.type === 'success' ? Check : data.type === 'error' ? TriangleAlert : Info
 
         return (
-          <ToastPart className={styles.toast}>
+          <ToastPart
+            className={styles.toast}
+            render={(props, state) => (
+              <li {...props} inert={state.leaving || (!state.expanded && state.index > 0) || undefined} />
+            )}
+          >
             <span className={styles.icon}>
               <Icon icon={icon} size={20} />
             </span>

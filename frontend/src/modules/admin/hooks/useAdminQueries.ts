@@ -11,13 +11,18 @@ export function useAdminSession() {
   return useQuery(adminQueries.session())
 }
 
-function useHandleUnauthorizedQueryError(error: unknown) {
+export function useHandleUnauthorizedQueryError(error: unknown) {
   const queryClient = useQueryClient()
   useEffect(() => {
     if (isAdminApiError(error) && error.status === 401) {
       const next: AdminSession = { authenticated: false, reason: 'expired' }
       queryClient.setQueryData(adminQueries.session().queryKey, () => next)
+      void queryClient.invalidateQueries({ queryKey: adminQueries.merchantsRoot() })
+      void queryClient.invalidateQueries({ queryKey: adminQueries.submissionsRoot() })
+      void queryClient.invalidateQueries({ queryKey: adminQueries.offersRoot() })
+      void queryClient.invalidateQueries({ queryKey: adminQueries.verificationCapabilitiesRoot() })
       queryClient.removeQueries({ queryKey: adminQueries.farmCheckRoot() })
+      queryClient.removeQueries({ queryKey: adminQueries.farmCheckOfferSyncRoot() })
     }
   }, [error, queryClient])
 }
@@ -57,13 +62,25 @@ export function useStaffOffers(filter: AdminOfferFilter) {
   return query
 }
 
-export function useAdminVerificationCapabilities() {
-  const query = useQuery(adminQueries.verificationCapabilities())
+export function useStaffOffer(offerId: string | null) {
+  const query = useQuery({
+    ...adminQueries.offer(offerId ?? ''),
+    enabled: Boolean(offerId),
+  })
   useHandleUnauthorizedQueryError(query.error)
   return query
 }
 
-export function useAdminFarmCheckQuery(checkId: string | null, enabled = true, merchantId?: string) {
+export function useAdminVerificationCapabilities(options?: { enabled?: boolean }) {
+  const query = useQuery({
+    ...adminQueries.verificationCapabilities(),
+    enabled: options?.enabled ?? true,
+  })
+  useHandleUnauthorizedQueryError(query.error)
+  return query
+}
+
+export function useAdminFarmCheckQuery(checkId: string | null, enabled = true, merchantId?: string, offerId?: string) {
   const queryClient = useQueryClient()
 
   const query = useQuery({
@@ -78,8 +95,8 @@ export function useAdminFarmCheckQuery(checkId: string | null, enabled = true, m
   useEffect(() => {
     const data = query.data
     if (!data || !isFarmCheckDecisive(data.status)) return
-    invalidateAfterFarmCheckOutcome(queryClient, data.id, merchantId)
-  }, [merchantId, query.data, queryClient])
+    invalidateAfterFarmCheckOutcome(queryClient, data.id, merchantId, offerId ?? data.offerId)
+  }, [merchantId, offerId, query.data, queryClient])
 
   return query
 }
