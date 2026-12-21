@@ -38,6 +38,7 @@ export interface StorefrontSelectors {
   incrementButtons: readonly string[];
   subtotal: readonly string[];
   promoToggle: readonly string[];
+  checkoutEntry?: readonly string[];
   promoInput: readonly string[];
   promoApply: readonly string[];
   promoApplied: readonly string[];
@@ -45,57 +46,165 @@ export interface StorefrontSelectors {
   promoRemove: readonly string[];
   cartClear: readonly string[];
   retailerLinks?: readonly string[];
+  categoryLinks?: readonly string[];
 }
 
 const PROMO_API_URL_PATTERN = /(promo|promocode|coupon|promotions|discount)/i;
+const PROMO_LIST_NOISE_URL_PATTERN = /promocodes?-list/i;
 
-function extractStructuredPromoPayload(
+function parseNumericRubToMinor(val: unknown): number | undefined {
+  if (typeof val === 'number' && Number.isFinite(val) && val > 0) {
+    return Math.round(val * 100);
+  }
+  if (typeof val === 'string') {
+    const cleaned = val.replace(/\s+/g, '').replace(',', '.');
+    if (!/^\d+(?:\.\d+)?$/.test(cleaned)) {
+      return undefined;
+    }
+    const num = Number.parseFloat(cleaned);
+    if (Number.isFinite(num) && num > 0) {
+      return Math.round(num * 100);
+    }
+  }
+  return undefined;
+}
+
+function extractAppliedFlag(obj: Record<string, unknown>): boolean | undefined {
+  if (typeof obj.applied === 'boolean') return obj.applied;
+  if (typeof obj.valid === 'boolean') return obj.valid;
+  if (typeof obj.success === 'boolean') return obj.success;
+  if (obj.status === 'applied' || obj.status === 'valid') return true;
+  if (obj.status === 'rejected' || obj.status === 'invalid' || obj.status === 'error') return false;
+  return undefined;
+}
+
+function extractDirectDiscountMinor(obj: Record<string, unknown>): { minor: number; currency: string } | null {
+  const currency = typeof obj.currency === 'string' && obj.currency ? obj.currency : 'RUB';
+  if (typeof obj.discount_minor === 'number' && Number.isFinite(obj.discount_minor) && obj.discount_minor > 0) {
+    return { minor: Math.round(obj.discount_minor), currency };
+  }
+  if (typeof obj.discount_rub === 'number' && Number.isFinite(obj.discount_rub) && obj.discount_rub > 0) {
+    return { minor: Math.round(obj.discount_rub * 100), currency };
+  }
+  if (typeof obj.discount_amount === 'number' && Number.isFinite(obj.discount_amount) && obj.discount_amount > 0) {
+    return { minor: Math.round(obj.discount_amount * 100), currency };
+  }
+  return null;
+}
+
+function extractNestedPromoObject(body: Record<string, unknown>): Record<string, unknown> | null {
+  for (const key of ['promocode', 'promo', 'coupon', 'promocode_info']) {
+    const val = body[key];
+    if (val && typeof val === 'object' && !Array.isArray(val)) {
+      return val as Record<string, unknown>;
+    }
+  }
+  const cart = body.cart;
+  if (cart && typeof cart === 'object' && !Array.isArray(cart)) {
+    const nested = (cart as Record<string, unknown>).promocode;
+    if (nested && typeof nested === 'object' && !Array.isArray(nested)) {
+      return nested as Record<string, unknown>;
+    }
+  }
+  return null;
+}
+
+function extractLavkaPromoDiscountMinor(body: Record<string, unknown>): number | undefined {
+  const promoObj = extractNestedPromoObject(body);
+  if (promoObj) {
+    const directVal =
+      parseNumericRubToMinor(promoObj.discount_rub) ??
+      parseNumericRubToMinor(promoObj.discount_amount) ??
+      parseNumericRubToMinor(promoObj.discount) ??
+      parseNumericRubToMinor(promoObj.discount_value);
+    if (directVal) {
+      return directVal;
+    }
+  }
+
+  const detailed = body.detailed_prices;
+  if (Array.isArray(detailed)) {
+    for (const entry of detailed) {
+      if (!entry || typeof entry !== 'object') {
+        continue;
+      }
+      const discounts = (entry as Record<string, unknown>).discounts;
+      if (!Array.isArray(discounts)) {
+        continue;
+      }
+      for (const disc of discounts) {
+        if (!disc || typeof disc !== 'object') {
+          continue;
+        }
+        const rec = disc as Record<string, unknown>;
+        const dType = String(rec.type ?? rec.kind ?? '').toLowerCase();
+        if (dType.includes('promo')) {
+          const valObj = rec.value ?? rec.amount ?? rec.discount;
+          const minor =
+            valObj && typeof valObj === 'object'
+              ? parseNumericRubToMinor((valObj as Record<string, unknown>).value)
+              : parseNumericRubToMinor(valObj);
+          if (minor) {
+            return minor;
+          }
+        }
+      }
+    }
+  }
+
+  const topDiscount = body.promocode_discount ?? body.promo_discount;
+  if (topDiscount && typeof topDiscount === 'object') {
+    return parseNumericRubToMinor((topDiscount as Record<string, unknown>).value);
+  }
+  return parseNumericRubToMinor(topDiscount);
+}
+
+export function extractStructuredPromoPayload(
   url: string,
   status: number,
   body: Record<string, unknown>,
 ): ObservedPromoApiPayload | null {
   const payload: ObservedPromoApiPayload = { status, url: sanitizeUrl(url) };
+  const nested = extractNestedPromoObject(body);
+  const src = nested ?? body;
 
-  const appliedFlag =
-    typeof body.applied === 'boolean'
-      ? body.applied
-      : typeof body.valid === 'boolean'
-        ? body.valid
-        : typeof body.success === 'boolean'
-          ? body.success
-          : body.status === 'applied'
-            ? true
-            : body.status === 'rejected'
-              ? false
-              : undefined;
+  const appliedFlag = extractAppliedFlag(src) ?? (nested ? extractAppliedFlag(body) : undefined);
 
   if (appliedFlag !== undefined) {
     payload.applied = appliedFlag;
   }
 
-  if (typeof body.discount_minor === 'number' && Number.isFinite(body.discount_minor) && body.discount_minor > 0) {
-    payload.discountMinor = Math.round(body.discount_minor);
-    payload.currency = typeof body.currency === 'string' && body.currency ? body.currency : 'RUB';
-  } else if (typeof body.discount_rub === 'number' && Number.isFinite(body.discount_rub) && body.discount_rub > 0) {
-    payload.discountMinor = Math.round(body.discount_rub * 100);
-    payload.currency = typeof body.currency === 'string' && body.currency ? body.currency : 'RUB';
-  } else if (typeof body.discount_amount === 'number' && Number.isFinite(body.discount_amount) && body.discount_amount > 0) {
-    payload.discountMinor = Math.round(body.discount_amount * 100);
-    payload.currency = typeof body.currency === 'string' && body.currency ? body.currency : 'RUB';
+  const directDiscount =
+    extractDirectDiscountMinor(src) ?? (nested ? extractDirectDiscountMinor(body) : null);
+  if (directDiscount) {
+    payload.discountMinor = directDiscount.minor;
+    payload.currency = directDiscount.currency;
+  } else {
+    const lavkaDiscountMinor = extractLavkaPromoDiscountMinor(body);
+    if (lavkaDiscountMinor) {
+      payload.discountMinor = lavkaDiscountMinor;
+      payload.currency = 'RUB';
+    }
   }
 
-  if (
-    typeof body.discount_percent === 'number' &&
-    Number.isFinite(body.discount_percent) &&
-    body.discount_percent > 0 &&
-    body.discount_percent <= 100
-  ) {
-    payload.discountPercent = body.discount_percent;
+  const pctCandidate = src.discount_percent ?? src.percent ?? body.discount_percent;
+  const pctNum = typeof pctCandidate === 'number' ? pctCandidate : typeof pctCandidate === 'string' ? Number.parseFloat(pctCandidate) : NaN;
+  if (Number.isFinite(pctNum) && pctNum > 0 && pctNum <= 100) {
+    payload.discountPercent = pctNum;
   }
+
+  const explicitErrorMsg =
+    (typeof src.error_message === 'string' && src.error_message.trim()) ||
+    (typeof src.error === 'string' && src.error.trim()) ||
+    (typeof body.error_message === 'string' && body.error_message.trim()) ||
+    (typeof body.error === 'string' && body.error.trim()) ||
+    undefined;
 
   const msgCandidate =
-    (typeof body.error_message === 'string' && body.error_message) ||
-    (typeof body.error === 'string' && body.error) ||
+    explicitErrorMsg ||
+    (typeof src.message === 'string' && src.message) ||
+    (typeof src.reason === 'string' && src.reason) ||
+    (typeof src.description === 'string' && src.description) ||
     (typeof body.message === 'string' && body.message) ||
     (typeof body.reason === 'string' && body.reason) ||
     (typeof body.description === 'string' && body.description) ||
@@ -104,8 +213,23 @@ function extractStructuredPromoPayload(
     payload.message = msgCandidate;
   }
 
-  if (typeof body.conditions_note === 'string' && body.conditions_note.trim()) {
-    payload.conditionsNote = body.conditions_note.trim();
+  const noteCandidate =
+    (typeof src.conditions_note === 'string' && src.conditions_note.trim()) ||
+    (typeof src.title === 'string' && src.title.trim()) ||
+    (typeof body.conditions_note === 'string' && body.conditions_note.trim()) ||
+    undefined;
+  if (noteCandidate) {
+    payload.conditionsNote = noteCandidate;
+  }
+
+  // Fallback for apply-promocode responses where Lavka omits explicit valid boolean.
+  // Only treat explicit error_message/error (never neutral message/description) as rejection.
+  if (payload.applied === undefined && /apply-promocode/i.test(url)) {
+    if (payload.discountMinor !== undefined || payload.discountPercent !== undefined) {
+      payload.applied = true;
+    } else if (explicitErrorMsg) {
+      payload.applied = false;
+    }
   }
 
   if (
@@ -129,7 +253,7 @@ export function attachPromoResponseObserver(page: Page): PromoResponseObserver {
       return;
     }
     const url = response.url();
-    if (!PROMO_API_URL_PATTERN.test(url)) {
+    if (!PROMO_API_URL_PATTERN.test(url) || PROMO_LIST_NOISE_URL_PATTERN.test(url)) {
       return;
     }
     const status = response.status();
@@ -214,14 +338,14 @@ export async function readCartSubtotalMinor(
     const loc = page.locator(selector).first();
     try {
       if (await loc.isVisible()) {
-        const attrVal = await loc.getAttribute('data-subtotal-minor');
+        const attrVal = await loc.getAttribute('data-subtotal-minor', { timeout: 500 }).catch(() => null);
         if (attrVal) {
           const parsedAttr = Number.parseInt(attrVal, 10);
           if (Number.isFinite(parsedAttr) && parsedAttr >= 0) {
             return parsedAttr;
           }
         }
-        const text = (await loc.innerText()).trim();
+        const text = (await loc.innerText({ timeout: 500 }).catch(() => '')).trim();
         const minor = parseRubPriceToMinor(text);
         if (minor !== undefined) {
           return minor;
@@ -245,6 +369,8 @@ export interface BasketPreparationOptions {
   incrementButtonSelectors: readonly string[];
   subtotalSelectors: readonly string[];
   retailerLinkSelectors?: readonly string[];
+  categoryLinkSelectors?: readonly string[];
+  dismissPopups?: (page: Page) => Promise<void>;
   maxClicks?: number;
 }
 
@@ -276,12 +402,110 @@ async function selectHintedRetailerIfPresent(
   }
 }
 
+const PREFERRED_GROCERY_CATEGORY_PATTERN =
+  /(молоч|бакале|овощ|фрукт|хлеб|булоч|вод|напит|сыр|мяс|готов|сладк|снек|dairy|grocery|bakery|water|vegetable|milk|lavka_ctm)/i;
+const SKIP_CATEGORY_PATTERN =
+  /(promo|discount|cashback|sale|alcohol|tobacco|pharmacy|adult|pets|zoo|recipe|history|favourit|favorite|flower|bouquet|home|house|beauty|cosmetic|toy|child|kids|stationery|скидк|акци|кэшб[еэ]к|кешб[еэ]к|зоо|животн|аптек|для\s+дома|косметик|красот|детск|игрушк|канц|цвет|букет|алкогол|табак|сигар|рецепт|истори|избранн)/i;
+
+async function clickWithPopupRetry(
+  btn: Locator,
+  page: Page,
+  dismissPopups?: (page: Page) => Promise<void>,
+): Promise<boolean> {
+  if (!(await btn.isVisible().catch(() => false))) {
+    return false;
+  }
+  try {
+    await btn.click({ timeout: 4000 });
+    return true;
+  } catch {
+    await dismissPopups?.(page);
+    try {
+      await btn.click({ timeout: 4000 });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+}
+
+async function navigateToCategoryIfNoProducts(
+  ctx: AdapterContext,
+  options: BasketPreparationOptions,
+): Promise<void> {
+  if (!options.categoryLinkSelectors?.length) {
+    return;
+  }
+  const existingProduct = await findFirstVisible(ctx.page, options.productCardSelectors, 1500);
+  if (existingProduct) {
+    return;
+  }
+
+  const catalogOrigin = new URL(options.catalogUrl).origin;
+
+  for (const selector of options.categoryLinkSelectors) {
+    const candidates = await ctx.page
+      .evaluate((sel) => {
+        const els = [...document.querySelectorAll(sel)].slice(0, 120);
+        return els
+          .map((el) => ({
+            href: (el.getAttribute('href') ?? '').trim(),
+            text: ((el as HTMLElement).innerText ?? el.textContent ?? '').trim().slice(0, 120),
+          }))
+          .filter((item) => item.href.length > 0);
+      }, selector)
+      .catch(() => []);
+
+    if (candidates.length === 0) {
+      continue;
+    }
+
+    let preferredUrl: string | null = null;
+    let fallbackUrl: string | null = null;
+
+    for (const item of candidates) {
+      let resolved: URL;
+      try {
+        resolved = new URL(item.href, options.catalogUrl);
+      } catch {
+        continue;
+      }
+      if ((resolved.protocol !== 'http:' && resolved.protocol !== 'https:') || resolved.origin !== catalogOrigin) {
+        continue;
+      }
+      if (isExcludedItemTitle(`${item.text} ${item.href}`)) {
+        continue;
+      }
+      if (SKIP_CATEGORY_PATTERN.test(item.href) || SKIP_CATEGORY_PATTERN.test(item.text)) {
+        continue;
+      }
+      if (!preferredUrl && (PREFERRED_GROCERY_CATEGORY_PATTERN.test(item.text) || PREFERRED_GROCERY_CATEGORY_PATTERN.test(item.href))) {
+        preferredUrl = resolved.toString();
+        break;
+      }
+      if (!fallbackUrl) {
+        fallbackUrl = resolved.toString();
+      }
+    }
+
+    const chosenUrl = preferredUrl ?? fallbackUrl;
+    if (chosenUrl) {
+      ctx.trace(`navigating into grocery category: ${sanitizeUrl(chosenUrl)}`);
+      await ctx.page.goto(chosenUrl, { waitUntil: 'domcontentloaded', timeout: 15_000 });
+      await options.dismissPopups?.(ctx.page);
+      await findFirstVisible(ctx.page, options.productCardSelectors, 4000);
+      return;
+    }
+  }
+}
+
 export async function ensureMinimumBasket(
   options: BasketPreparationOptions,
 ): Promise<{ addedItems: boolean; subtotalMinor: number }> {
   const { ctx, targetSubtotalMinor, cleanupState } = options;
   const maxClicks = options.maxClicks ?? 12;
 
+  await options.dismissPopups?.(ctx.page);
   let subtotalMinor = await readCartSubtotalMinor(ctx.page, options.subtotalSelectors);
   if (subtotalMinor >= targetSubtotalMinor) {
     ctx.trace(`cart already meets target subtotal (${subtotalMinor} >= ${targetSubtotalMinor})`);
@@ -302,13 +526,15 @@ export async function ensureMinimumBasket(
     await ctx.page.goto(options.catalogUrl, { waitUntil: 'domcontentloaded', timeout: 15_000 });
   }
 
+  await options.dismissPopups?.(ctx.page);
   await selectHintedRetailerIfPresent(ctx, options.retailerLinkSelectors);
+  await navigateToCategoryIfNoProducts(ctx, options);
 
   const categoryHint = ctx.basketHint.category?.trim().toLowerCase();
   let clicks = 0;
 
-  // Locate eligible non-excluded product cards; prioritize basketHint.category when provided,
-  // while always enforcing §1.8 exclusions.
+  // Locate eligible non-excluded product cards; prioritize non-discounted cards and basketHint.category
+  // when provided, while always enforcing §1.8 exclusions.
   for (const cardSelector of options.productCardSelectors) {
     const cards = ctx.page.locator(cardSelector);
     const count = await cards.count().catch(() => 0);
@@ -316,29 +542,48 @@ export async function ensureMinimumBasket(
       continue;
     }
 
-    const preferredIndices: number[] = [];
+    const cardMeta = await ctx.page
+      .evaluate((sel) => {
+        const els = [...document.querySelectorAll(sel)].slice(0, 40);
+        return els.map((el, idx) => {
+          const rect = el.getBoundingClientRect();
+          return {
+            idx,
+            titleText: ((el as HTMLElement).innerText ?? el.textContent ?? '').trim().slice(0, 200),
+            categoryAttr: el.getAttribute('data-category') ?? '',
+            hasOldPrice: Boolean(el.querySelector('[data-testid="price-old-text"]')),
+            visible: rect.width > 0 && rect.height > 0,
+          };
+        });
+      }, cardSelector)
+      .catch(() => []);
+
+    const preferredRegularIndices: number[] = [];
+    const regularIndices: number[] = [];
     const fallbackIndices: number[] = [];
 
-    for (let i = 0; i < count; i += 1) {
-      const card = cards.nth(i);
-      const titleText = (await card.innerText().catch(() => '')).trim();
-      const categoryAttr = (await card.getAttribute('data-category').catch(() => '')) ?? '';
-      if (isExcludedItemTitle(`${titleText} ${categoryAttr}`)) {
-        ctx.trace(`skipping excluded product card #${i}`);
+    for (const item of cardMeta) {
+      if (!item.visible) {
         continue;
       }
-      if (
-        categoryHint &&
-        (categoryAttr.toLowerCase().includes(categoryHint) ||
-          titleText.toLowerCase().includes(categoryHint))
-      ) {
-        preferredIndices.push(i);
+      if (isExcludedItemTitle(`${item.titleText} ${item.categoryAttr}`)) {
+        ctx.trace(`skipping excluded product card #${item.idx}`);
+        continue;
+      }
+      const matchesHint =
+        Boolean(categoryHint) &&
+        (item.categoryAttr.toLowerCase().includes(categoryHint!) ||
+          item.titleText.toLowerCase().includes(categoryHint!));
+      if (matchesHint && !item.hasOldPrice) {
+        preferredRegularIndices.push(item.idx);
+      } else if (!item.hasOldPrice) {
+        regularIndices.push(item.idx);
       } else {
-        fallbackIndices.push(i);
+        fallbackIndices.push(item.idx);
       }
     }
 
-    const orderedIndices = [...preferredIndices, ...fallbackIndices];
+    const orderedIndices = [...preferredRegularIndices, ...regularIndices, ...fallbackIndices];
     for (const idx of orderedIndices) {
       if (clicks >= maxClicks) {
         break;
@@ -348,12 +593,12 @@ export async function ensureMinimumBasket(
 
       for (const addSel of options.addButtonSelectors) {
         const addBtn = card.locator(addSel).first();
-        if (await addBtn.isVisible().catch(() => false)) {
-          await addBtn.click({ timeout: 4000 });
+        if (await clickWithPopupRetry(addBtn, ctx.page, options.dismissPopups)) {
           // Mark immediately in shared tracker so finally cleanup ALWAYS runs even if a later step throws.
           cleanupState.addedItems = true;
           clicks += 1;
-          await ctx.page.waitForTimeout(250);
+          await ctx.page.waitForTimeout(450);
+          await options.dismissPopups?.(ctx.page);
           break;
         }
       }
@@ -368,12 +613,11 @@ export async function ensureMinimumBasket(
         let incremented = false;
         for (const incSel of options.incrementButtonSelectors) {
           const incBtn = card.locator(incSel).first();
-          if (await incBtn.isVisible().catch(() => false)) {
-            await incBtn.click({ timeout: 4000 });
+          if (await clickWithPopupRetry(incBtn, ctx.page, options.dismissPopups)) {
             cleanupState.addedItems = true;
             clicks += 1;
             incremented = true;
-            await ctx.page.waitForTimeout(250);
+            await ctx.page.waitForTimeout(400);
             break;
           }
         }
@@ -381,7 +625,10 @@ export async function ensureMinimumBasket(
           break;
         }
         const nextSubtotal = await readCartSubtotalMinor(ctx.page, options.subtotalSelectors);
-        if (nextSubtotal <= subtotalMinor) {
+        if (subtotalMinor > 0 && nextSubtotal <= subtotalMinor) {
+          break;
+        }
+        if (nextSubtotal === 0 && clicks >= 4) {
           break;
         }
         subtotalMinor = nextSubtotal;
@@ -399,6 +646,8 @@ export async function ensureMinimumBasket(
 
   // Navigate to cart screen and re-read subtotal.
   await ctx.page.goto(options.cartUrl, { waitUntil: 'domcontentloaded', timeout: 15_000 });
+  await options.dismissPopups?.(ctx.page);
+  await findFirstVisible(ctx.page, options.subtotalSelectors, 2500);
   subtotalMinor = await readCartSubtotalMinor(ctx.page, options.subtotalSelectors);
   ctx.trace(
     `cart ready after basket prep: subtotal=${subtotalMinor}, addedItems=${cleanupState.addedItems}`,
@@ -431,20 +680,20 @@ export async function interpretPromoResult(
     };
   }
 
-  const appliedEl = await findFirstVisible(page, appliedSelectors, 400);
-  const errorEl = await findFirstVisible(page, errorSelectors, 400);
-
-  if (appliedEl || apiPayload?.applied === true) {
+  const buildAppliedOutcome = async (
+    appliedEl: Locator | null,
+    api: ObservedPromoApiPayload | null,
+  ): Promise<AdapterOutcome> => {
     const domText = appliedEl ? (await appliedEl.innerText().catch(() => '')).trim() : '';
-    const parsedFromDom = parseDiscount(`${domText} ${apiPayload?.message ?? ''}`);
-    const discountMinor = apiPayload?.discountMinor ?? parsedFromDom.discountMinor;
-    const discountPercent = apiPayload?.discountPercent ?? parsedFromDom.discountPercent;
+    const parsedFromDom = parseDiscount(`${domText} ${api?.message ?? ''}`);
+    const discountMinor = api?.discountMinor ?? parsedFromDom.discountMinor;
+    const discountPercent = api?.discountPercent ?? parsedFromDom.discountPercent;
     const currency =
-      apiPayload?.currency ?? (discountMinor !== undefined ? (parsedFromDom.currency ?? 'RUB') : undefined);
+      api?.currency ?? (discountMinor !== undefined ? (parsedFromDom.currency ?? 'RUB') : undefined);
 
     const noteParts: string[] = [];
-    if (apiPayload?.conditionsNote) {
-      noteParts.push(apiPayload.conditionsNote);
+    if (api?.conditionsNote) {
+      noteParts.push(api.conditionsNote);
     } else if (parsedFromDom.appliedConditionsNote) {
       noteParts.push(parsedFromDom.appliedConditionsNote);
     } else if (domText) {
@@ -462,11 +711,14 @@ export async function interpretPromoResult(
       discountPercent,
       appliedConditionsNote: noteParts.length > 0 ? noteParts.join(' · ') : undefined,
     };
-  }
+  };
 
-  if (errorEl || apiPayload?.applied === false) {
+  const buildRejectedOutcome = async (
+    errorEl: Locator | null,
+    api: ObservedPromoApiPayload | null,
+  ): Promise<AdapterOutcome> => {
     const domError = errorEl ? (await errorEl.innerText().catch(() => '')).trim() : '';
-    const rawMsg = domError || apiPayload?.message || 'Промокод отклонён магазином';
+    const rawMsg = domError || api?.message || 'Промокод отклонён магазином';
     const classified = classifyRejectReason(rawMsg);
     return {
       outcome: 'rejected',
@@ -474,6 +726,39 @@ export async function interpretPromoResult(
       rejectReason: classified.rejectReason,
       rawReason: classified.rawReason,
     };
+  };
+
+  // Authoritative promo XHR response takes precedence over loose DOM text matches.
+  if (apiPayload?.applied === true) {
+    const appliedEl = await findFirstVisible(page, appliedSelectors, 300);
+    return buildAppliedOutcome(appliedEl, observer.getLatest() ?? apiPayload);
+  }
+  if (apiPayload?.applied === false) {
+    const errorEl = await findFirstVisible(page, errorSelectors, 300);
+    return buildRejectedOutcome(errorEl, observer.getLatest() ?? apiPayload);
+  }
+
+  const appliedEl = await findFirstVisible(page, appliedSelectors, 350);
+  const apiAfterApplied = observer.getLatest() ?? apiPayload;
+  if (apiAfterApplied?.applied === true) {
+    return buildAppliedOutcome(appliedEl, apiAfterApplied);
+  }
+  if (apiAfterApplied?.applied === false) {
+    const errorEl = await findFirstVisible(page, errorSelectors, 300);
+    return buildRejectedOutcome(errorEl, apiAfterApplied);
+  }
+  if (appliedEl) {
+    return buildAppliedOutcome(appliedEl, apiAfterApplied);
+  }
+
+  const errorEl = await findFirstVisible(page, errorSelectors, 350);
+  const apiAfterError = observer.getLatest() ?? apiAfterApplied;
+  if (apiAfterError?.applied === true) {
+    const freshApplied = await findFirstVisible(page, appliedSelectors, 200);
+    return buildAppliedOutcome(freshApplied, apiAfterError);
+  }
+  if (errorEl || apiAfterError?.applied === false) {
+    return buildRejectedOutcome(errorEl, apiAfterError);
   }
 
   return null;
@@ -520,6 +805,13 @@ export async function runBoundedCartCleanup(options: {
         ctx.trace('cleanup: clearing test basket items');
         await clearBtn.click({ timeout: 3000 });
         await page.waitForTimeout(350);
+        const confirmClear = page
+          .locator('[role="dialog"] button:has-text("Очистить"), [data-testid="modal"] button:has-text("Очистить"), [role="dialog"] button:has-text("Да")')
+          .first();
+        if (await confirmClear.isVisible().catch(() => false)) {
+          await confirmClear.click({ timeout: 2000 }).catch(() => {});
+          await page.waitForTimeout(350);
+        }
       }
     } catch (err) {
       ctx.logger.warn('cleanup: failed to clear added basket items', {
@@ -536,6 +828,30 @@ export interface StorefrontFlowConfig {
   selectors: StorefrontSelectors;
   detectNeedsReauth(page: Page): Promise<boolean>;
   afterNavigate?(ctx: AdapterContext, stage: 'home' | 'cart'): Promise<AdapterOutcome | null>;
+  dismissPopups?(page: Page): Promise<void>;
+}
+
+async function traceCartDiagnosticDom(ctx: AdapterContext): Promise<void> {
+  try {
+    const diag = await ctx.page.evaluate(() => {
+      const testids = [...new Set([...document.querySelectorAll('[data-testid]')].map((e) => e.getAttribute('data-testid')).filter(Boolean))].slice(0, 40);
+      const inputs = [...document.querySelectorAll('input')].slice(0, 12).map((i) => ({
+        name: i.name || undefined,
+        testid: i.getAttribute('data-testid') || undefined,
+      }));
+      const promoButtons = [...document.querySelectorAll('button')]
+        .filter((b) => /промокод|примен|очист|удал|сброс|promo|clear/i.test(`${b.innerText || ''} ${b.getAttribute('data-testid') || ''}`))
+        .slice(0, 12)
+        .map((b) => ({
+          text: (b.innerText || '').trim().slice(0, 40),
+          testid: b.getAttribute('data-testid') || undefined,
+        }));
+      return { url: location.pathname, testids, inputs, promoButtons };
+    });
+    ctx.trace(`cart dom diag: ${JSON.stringify(diag)}`);
+  } catch {
+    // Best-effort diagnostics only.
+  }
 }
 
 async function finishWithPreCleanupScreenshot(
@@ -624,6 +940,8 @@ export async function runStorefrontPromoCheck(
       incrementButtonSelectors: config.selectors.incrementButtons,
       subtotalSelectors: config.selectors.subtotal,
       retailerLinkSelectors: config.selectors.retailerLinks,
+      categoryLinkSelectors: config.selectors.categoryLinks,
+      dismissPopups: config.dismissPopups,
     });
 
     const blockedAfterBasket = await detectPageBlockingState(ctx.page);
@@ -640,8 +958,31 @@ export async function runStorefrontPromoCheck(
     }
 
     let promoInput = await findFirstVisible(ctx.page, config.selectors.promoInput, 1200);
+    if (!promoInput && config.selectors.checkoutEntry?.length) {
+      const checkoutBtn = await findFirstVisible(ctx.page, config.selectors.checkoutEntry, 1500);
+      if (checkoutBtn) {
+        ctx.trace(`opening pre-payment checkout screen on ${config.merchantLabel} to reach promo code field`);
+        await checkoutBtn.click({ timeout: 4000 });
+        await ctx.page.waitForLoadState('domcontentloaded', { timeout: 10_000 }).catch(() => {});
+        await ctx.page.waitForTimeout(2000);
+        await config.dismissPopups?.(ctx.page);
+        const blockedOnCheckout = await detectPageBlockingState(ctx.page);
+        if (blockedOnCheckout) {
+          return await finishWithPreCleanupScreenshot(ctx, blockedOnCheckout);
+        }
+        if (await config.detectNeedsReauth(ctx.page)) {
+          return await finishWithPreCleanupScreenshot(ctx, {
+            outcome: 'inconclusive',
+            inconclusiveReason: 'needs_reauth',
+            sessionHealth: 'needs_reauth',
+            rawReason: `${config.merchantLabel} login required on checkout screen`,
+          });
+        }
+        promoInput = await findFirstVisible(ctx.page, config.selectors.promoInput, 2000);
+      }
+    }
     if (!promoInput) {
-      const toggle = await findFirstVisible(ctx.page, config.selectors.promoToggle, 1200);
+      const toggle = await findFirstVisible(ctx.page, config.selectors.promoToggle, 1500);
       if (toggle) {
         await toggle.click({ timeout: 3000 });
         promoInput = await findFirstVisible(ctx.page, config.selectors.promoInput, 2000);
@@ -657,6 +998,7 @@ export async function runStorefrontPromoCheck(
           rawReason: `${config.merchantLabel} requires login to reveal promo code field`,
         });
       }
+      await traceCartDiagnosticDom(ctx);
       return await finishWithPreCleanupScreenshot(ctx, {
         outcome: 'inconclusive',
         inconclusiveReason: 'internal_error',
@@ -667,6 +1009,7 @@ export async function runStorefrontPromoCheck(
 
     const applyBtn = await findFirstVisible(ctx.page, config.selectors.promoApply, 2000);
     if (!applyBtn) {
+      await traceCartDiagnosticDom(ctx);
       return await finishWithPreCleanupScreenshot(ctx, {
         outcome: 'inconclusive',
         inconclusiveReason: 'internal_error',
@@ -675,44 +1018,65 @@ export async function runStorefrontPromoCheck(
       });
     }
 
-    throwIfAborted(ctx.signal);
-    observer.reset();
-    ctx.trace(`entering promo code on ${config.merchantLabel} cart (strictly before checkout/payment)`);
-    await promoInput.fill(ctx.code, { timeout: 4000 });
-    cleanupState.promoAttempted = true;
-    await applyBtn.click({ timeout: 4000 });
+    const seenPromoApplyApis: string[] = [];
+    const applyResponseLogger = (response: Response): void => {
+      const method = response.request().method().toUpperCase();
+      if (method !== 'POST' && method !== 'PUT' && method !== 'PATCH') {
+        return;
+      }
+      const url = sanitizeUrl(response.url());
+      if (seenPromoApplyApis.length < 10) {
+        seenPromoApplyApis.push(`${method} ${response.status()} ${url}`);
+      }
+    };
 
-    const waitDeadline = Date.now() + 6000;
-    while (Date.now() < waitDeadline) {
+    try {
+      ctx.page.on('response', applyResponseLogger);
       throwIfAborted(ctx.signal);
+      observer.reset();
+      ctx.trace(`entering promo code on ${config.merchantLabel} cart (strictly before checkout/payment)`);
+      await promoInput.fill(ctx.code, { timeout: 4000 });
+      cleanupState.promoAttempted = true;
+      await applyBtn.click({ timeout: 4000 });
 
-      const blocking = await detectPageBlockingState(ctx.page);
-      if (blocking) {
-        return await finishWithPreCleanupScreenshot(ctx, blocking);
-      }
-      if (await config.detectNeedsReauth(ctx.page)) {
-        return await finishWithPreCleanupScreenshot(ctx, {
-          outcome: 'inconclusive',
-          inconclusiveReason: 'needs_reauth',
-          sessionHealth: 'needs_reauth',
-          rawReason: `${config.merchantLabel} requested authentication during promo apply`,
-        });
-      }
+      const waitDeadline = Date.now() + 6000;
+      while (Date.now() < waitDeadline) {
+        throwIfAborted(ctx.signal);
 
-      const interpreted = await interpretPromoResult(
-        ctx.page,
-        observer,
-        config.selectors.promoApplied,
-        config.selectors.promoError,
-        basket.subtotalMinor,
-      );
-      if (interpreted) {
-        return await finishWithPreCleanupScreenshot(ctx, interpreted);
-      }
+        const blocking = await detectPageBlockingState(ctx.page);
+        if (blocking) {
+          return await finishWithPreCleanupScreenshot(ctx, blocking);
+        }
+        if (await config.detectNeedsReauth(ctx.page)) {
+          return await finishWithPreCleanupScreenshot(ctx, {
+            outcome: 'inconclusive',
+            inconclusiveReason: 'needs_reauth',
+            sessionHealth: 'needs_reauth',
+            rawReason: `${config.merchantLabel} requested authentication during promo apply`,
+          });
+        }
 
-      await ctx.page.waitForTimeout(200);
+        const interpreted = await interpretPromoResult(
+          ctx.page,
+          observer,
+          config.selectors.promoApplied,
+          config.selectors.promoError,
+          basket.subtotalMinor,
+        );
+        if (interpreted) {
+          return await finishWithPreCleanupScreenshot(ctx, interpreted);
+        }
+
+        await ctx.page.waitForTimeout(200);
+      }
+    } finally {
+      ctx.page.off('response', applyResponseLogger);
     }
 
+    if (seenPromoApplyApis.length > 0) {
+      ctx.trace(`promo apply responses: ${seenPromoApplyApis.join(' | ')}`);
+    }
+    await traceCartDiagnosticDom(ctx);
     return await finishWithPreCleanupScreenshot(ctx, {
       outcome: 'inconclusive',
       inconclusiveReason: 'timeout',

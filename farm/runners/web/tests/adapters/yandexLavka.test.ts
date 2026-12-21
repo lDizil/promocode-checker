@@ -407,4 +407,75 @@ describe('YandexLavkaAdapter (real Playwright)', () => {
       await handle.close();
     }
   });
+
+  it('navigates real Lavka category-tile flow, dismisses popups, skips discounted card, parses /apply-promocode (applied & rejected), ignores promocodes-list, and cleans up', async () => {
+    // 1. Live layout -> rejected (new_customers)
+    fixture.reset({ mode: 'lavka_live_layout' });
+    const rejectedRes = await executor.execute(
+      makeLavkaJob({
+        code: 'LAVKAPERF58',
+        basket_hint_json: JSON.stringify({ min_order_minor: 90_000 }),
+      }),
+      new AbortController().signal,
+    );
+
+    expect(rejectedRes.outcome).toBe('rejected');
+    expect(rejectedRes.reject_reason).toBe('new_customers');
+    expect(rejectedRes.raw_reason).toBe('Этот промокод только для первого заказа в Лавке');
+    expect(rejectedRes.session_health).toBe('ok');
+    // Preferred non-discounted regular-cheese over discounted-milk
+    expect(fixture.state.addedProductIds).toContain('regular-cheese');
+    expect(fixture.state.addedProductIds).not.toContain('discounted-milk');
+    expect(fixture.state.promoRemoveCount).toBe(1);
+    expect(fixture.state.cartClearCount).toBe(1);
+    expect(fixture.state.paymentEndpointHits).toBe(0);
+
+    // 2. Live layout -> applied with detailed_prices discount despite noisy promocodes-list
+    fixture.reset({ mode: 'lavka_live_layout' });
+    const appliedRes = await executor.execute(
+      makeLavkaJob({
+        code: 'LAVKA250',
+        basket_hint_json: JSON.stringify({ min_order_minor: 90_000 }),
+      }),
+      new AbortController().signal,
+    );
+
+    expect(appliedRes.outcome).toBe('applied');
+    expect(appliedRes.discount_minor).toBe(25_000);
+    expect(appliedRes.currency).toBe('RUB');
+    expect(appliedRes.session_health).toBe('ok');
+    expect(fixture.state.promoRemoveCount).toBe(1);
+    expect(fixture.state.cartClearCount).toBe(1);
+    expect(fixture.state.paymentEndpointHits).toBe(0);
+  });
+
+  it('detects real Lavka [data-testid="sign-in"] button as needs_reauth', async () => {
+    fixture.reset({ mode: 'sign_in_button' });
+    const result = await executor.execute(makeLavkaJob(), new AbortController().signal);
+
+    expect(result.outcome).toBe('inconclusive');
+    expect(result.inconclusive_reason).toBe('needs_reauth');
+    expect(result.session_health).toBe('needs_reauth');
+  });
+
+  it('never auto-dismisses login or SmartCaptcha iframe dialogs on storefront or /check', async () => {
+    fixture.reset({ mode: 'login_modal' });
+    const loginRes = await executor.execute(makeLavkaJob(), new AbortController().signal);
+    expect(loginRes.outcome).toBe('inconclusive');
+    expect(loginRes.inconclusive_reason).toBe('needs_reauth');
+    expect(loginRes.session_health).toBe('needs_reauth');
+
+    fixture.reset({ mode: 'captcha_modal_on_checkout' });
+    const captchaRes = await executor.execute(
+      makeLavkaJob({
+        code: 'LAVKA250',
+        basket_hint_json: JSON.stringify({ min_order_minor: 90_000 }),
+      }),
+      new AbortController().signal,
+    );
+    expect(captchaRes.outcome).toBe('inconclusive');
+    expect(captchaRes.inconclusive_reason).toBe('captcha');
+    expect(captchaRes.session_health).toBe('captcha');
+    expect(fixture.state.cartClearCount).toBe(1);
+  });
 });

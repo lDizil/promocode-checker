@@ -3,6 +3,10 @@ import type { AddressInfo } from 'node:net';
 
 export type LavkaScenarioMode =
   | 'normal'
+  | 'lavka_live_layout'
+  | 'captcha_modal_on_checkout'
+  | 'login_modal'
+  | 'sign_in_button'
   | 'smartcaptcha'
   | 'smartcaptcha_on_promo'
   | 'promo_empty_503'
@@ -153,6 +157,158 @@ function renderCartHtml(subtotalMinor: number): string {
 </html>`;
 }
 
+function renderLiveHomeCategoriesHtml(): string {
+  return `<!doctype html>
+<html lang="ru">
+<head><meta charset="utf-8"><title>Яндекс Лавка</title></head>
+<body>
+  <header data-testid="profile-button">Профиль</header>
+  <main data-testid="main-page-desktop">
+    <a href="https://evil.example/catalog/technical/category/dairy">Молочный прилавок (внешний)</a>
+    <a href="/catalog/opaque/category/1001">Скидки и кэшбек</a>
+    <a href="/catalog/opaque/category/1002">Зоотовары</a>
+    <a href="/catalog/technical/category/flowers">Цветы</a>
+    <a href="/catalog/technical/category/alcohol">Алкоголь</a>
+    <a href="/catalog/technical/category/dairy">Молочный прилавок</a>
+  </main>
+</body>
+</html>`;
+}
+
+function renderLiveCategoryHtml(subtotalMinor: number): string {
+  return `<!doctype html>
+<html lang="ru">
+<head><meta charset="utf-8"><title>Молочный прилавок — Яндекс Лавка</title></head>
+<body>
+  <header data-testid="profile-button">Профиль</header>
+  <div role="dialog" aria-modal="true" style="display:none" id="hidden-modal">
+    <p>Скрытый диалог</p>
+  </div>
+  <div role="dialog" aria-modal="true" data-testid="modal" aria-hidden="false" id="install-modal">
+    <div data-testid="install-app-modal">
+      <p>Скидка на первый заказ в приложении</p>
+      <button type="button" onclick="document.getElementById('install-modal').remove()">Хорошо</button>
+    </div>
+  </div>
+  <div id="delivery-modal" role="dialog" aria-modal="true" data-testid="modal" aria-hidden="false" style="display:none; position:fixed; inset:0; z-index:999; background:rgba(0,0,0,0.4);">
+    <div>
+      <h2>Доставка будет немного дольше</h2>
+      <p>Потому что курьер заедет в большую лавку.</p>
+      <button type="button" onclick="document.getElementById('delivery-modal').style.display='none'">Понятно</button>
+    </div>
+  </div>
+  <main>
+    <div data-testid="product-card" data-product-id="discounted-milk">
+      <span>Молоко со скидкой 1л</span>
+      <span data-testid="price-text">99 ₽</span>
+      <span data-testid="price-old-text">149 ₽</span>
+      <button type="button" data-testid="add-spin-button" aria-label="Увеличить" onclick="addLiveItem('discounted-milk', 9900)">+</button>
+    </div>
+    <div data-testid="product-card" data-product-id="regular-cheese">
+      <span>Сыр фермерский 400г</span>
+      <span data-testid="price-text">450 ₽</span>
+      <button type="button" data-testid="add-spin-button" aria-label="Увеличить" onclick="addLiveItem('regular-cheese', 45000)">+</button>
+    </div>
+  </main>
+  <button type="button" data-testid="mini-cart-button">В корзину · ${Math.round(subtotalMinor / 100)} ₽</button>
+  <script>
+    let shownDeliveryModal = false;
+    async function addLiveItem(id, priceMinor) {
+      const res = await fetch('/api/v1/cart/items', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, priceMinor }),
+      });
+      const data = await res.json();
+      document.querySelector('[data-testid="mini-cart-button"]').textContent = 'В корзину · ' + Math.round(data.subtotalMinor / 100) + ' ₽';
+      if (!shownDeliveryModal) {
+        shownDeliveryModal = true;
+        document.getElementById('delivery-modal').style.display = 'block';
+      }
+    }
+  </script>
+</body>
+</html>`;
+}
+
+function renderLiveCartHtml(subtotalMinor: number): string {
+  return `<!doctype html>
+<html lang="ru">
+<head><meta charset="utf-8"><title>Корзина — Яндекс Лавка</title></head>
+<body>
+  <header data-testid="profile-button">Профиль</header>
+  <h1>Корзина</h1>
+  <button type="button" data-testid="clear-cart-button" onclick="document.getElementById('clear-dialog').style.display='block'">Очистить корзину</button>
+  <div id="clear-dialog" role="dialog" aria-modal="true" style="display:none">
+    <p>Очистить корзину?</p>
+    <button type="button" onclick="confirmClear()">Очистить</button>
+  </div>
+  <div data-testid="cart-total">Товары ${Math.round(subtotalMinor / 100)} ₽</div>
+  <a href="/check">Перейти к оплате</a>
+  <script>
+    async function confirmClear() {
+      await fetch('/api/v1/cart/items', { method: 'DELETE' });
+      document.getElementById('clear-dialog').style.display = 'none';
+    }
+  </script>
+</body>
+</html>`;
+}
+
+function renderLiveCheckHtml(subtotalMinor: number): string {
+  return `<!doctype html>
+<html lang="ru">
+<head><meta charset="utf-8"><title>Оформление заказа — Яндекс Лавка</title></head>
+<body>
+  <header data-testid="profile-button">Профиль</header>
+  <h1>Оформление заказа</h1>
+  <div data-testid="cart-total">${Math.round(subtotalMinor / 100)} ₽</div>
+  <section>
+    <h2>Промокод</h2>
+    <input type="text" data-testid="promocode-field-input" placeholder="Добавить промокод" />
+    <button type="button" data-testid="promocode-field-button" onclick="onPromoButtonClick()">Применить</button>
+    <div id="promo-msg"></div>
+  </section>
+  <button type="button" onclick="fetch('/lavka/v1/orders/v2/create', { method: 'POST', body: '{}' })">Оплатить</button>
+  <script>
+    let applied = false;
+    async function onPromoButtonClick() {
+      const btn = document.querySelector('[data-testid="promocode-field-button"]');
+      const input = document.querySelector('[data-testid="promocode-field-input"]');
+      if (applied || btn.textContent.trim() === 'Сбросить') {
+        await fetch('/api/v1/cart/promo', { method: 'DELETE' });
+        applied = false;
+        btn.textContent = 'Применить';
+        document.getElementById('promo-msg').textContent = '';
+        return;
+      }
+      const code = input.value;
+      const res = await fetch('/api/v2/lavka/v1/cart/v1/apply-promocode', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code }),
+      });
+      const data = await res.json();
+      // Fire noisy background recommended-promocodes-list request right after apply-promocode (exact real Lavka behavior)
+      await fetch('/api/v2/lavka/v1/cart/v1/promocodes-list', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      btn.textContent = 'Сбросить';
+      applied = true;
+      const msg = document.getElementById('promo-msg');
+      if (data.promocode && data.promocode.valid === false) {
+        msg.textContent = data.promocode.error_message;
+      } else {
+        msg.textContent = 'Этот промокод применён';
+      }
+    }
+  </script>
+</body>
+</html>`;
+}
+
 export async function startYandexLavkaFixtureServer(): Promise<LavkaFixtureServer> {
   const state: LavkaFixtureState = {
     mode: 'normal',
@@ -243,6 +399,91 @@ export async function startYandexLavkaFixtureServer(): Promise<LavkaFixtureServe
       res.writeHead(302, { Location: '/auth/passport' });
       res.end();
       return;
+    }
+
+    if (state.mode === 'sign_in_button' && pathname === '/' && req.method === 'GET') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end('<html><body><button data-testid="sign-in">Войти</button></body></html>');
+      return;
+    }
+
+    if (state.mode === 'login_modal' && pathname === '/' && req.method === 'GET') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(
+        `<html><body><div role="dialog" aria-modal="true" data-testid="modal" aria-hidden="false"><div data-testid="login-wall">Войдите в Яндекс ID, чтобы применить промокод</div><button type="button" aria-label="Закрыть" onclick="this.parentElement.remove()">X</button></div></body></html>`,
+      );
+      return;
+    }
+
+    if (state.mode === 'lavka_live_layout' || state.mode === 'captcha_modal_on_checkout') {
+      if (pathname === '/' && req.method === 'GET') {
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.end(renderLiveHomeCategoriesHtml());
+        return;
+      }
+      if (pathname === '/catalog/technical/category/dairy' && req.method === 'GET') {
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.end(renderLiveCategoryHtml(cartSubtotalMinor));
+        return;
+      }
+      if (pathname === '/cart' && req.method === 'GET') {
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.end(renderLiveCartHtml(cartSubtotalMinor));
+        return;
+      }
+      if (pathname === '/check' && req.method === 'GET') {
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        if (state.mode === 'captcha_modal_on_checkout') {
+          res.end(
+            `<!doctype html><html lang="ru"><body><div role="dialog" aria-modal="true" data-testid="modal" aria-hidden="false"><div data-testid="smartcaptcha">Вы не робот?</div><iframe src="about:blank"></iframe><button type="button" onclick="this.parentElement.remove()">Понятно</button></div></body></html>`,
+          );
+          return;
+        }
+        res.end(renderLiveCheckHtml(cartSubtotalMinor));
+        return;
+      }
+      if (pathname === '/api/v2/lavka/v1/cart/v1/promocodes-list' && req.method === 'POST') {
+        // Return a 503 with parseable error body to prove PROMO_LIST_NOISE_URL_PATTERN ignores it completely.
+        res.writeHead(503, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            applied: false,
+            error_message: 'Фоновый список рекомендаций временно недоступен',
+          }),
+        );
+        return;
+      }
+      if (pathname === '/api/v2/lavka/v1/cart/v1/apply-promocode' && req.method === 'POST') {
+        state.promoApplyCount += 1;
+        const raw = await readBody(req);
+        const body = JSON.parse(raw) as { code: string };
+        const code = body.code.trim().toUpperCase();
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        if (code === 'LAVKA250') {
+          res.end(
+            JSON.stringify({
+              cart_id: 'live-cart-1',
+              detailed_prices: [
+                {
+                  type: 'products',
+                  discounts: [{ type: 'promocode', value: { value: '250' } }],
+                },
+              ],
+            }),
+          );
+          return;
+        }
+        res.end(
+          JSON.stringify({
+            cart_id: 'live-cart-1',
+            promocode: {
+              valid: false,
+              error_message: 'Этот промокод только для первого заказа в Лавке',
+            },
+          }),
+        );
+        return;
+      }
     }
 
     if (pathname === '/' && req.method === 'GET') {
